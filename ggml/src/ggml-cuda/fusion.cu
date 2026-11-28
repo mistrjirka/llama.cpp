@@ -1620,13 +1620,19 @@ static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * cuda_ctx, gg
         !ggml_is_contiguous(down) || down->ne[0] != rank || down->ne[1] != T) {
         return 0;
     }
-    for (const ggml_tensor * t : std::initializer_list<const ggml_tensor *>{ cur, msg, wd, wf, wg, down, dst }) {
+    for (const ggml_tensor * t : { cur, msg, down, static_cast<const ggml_tensor *>(dst) }) {
         if (t->type != GGML_TYPE_F32) {
             return 0;
         }
     }
+    // The distributed Inkling checkpoint stores controller weights in BF16.
+    // Read them directly and keep the existing FP32 accumulation.
+    static const bool legacy = std::getenv("LLAMA_INKLING_LEGACY") != nullptr;
+    if (wd->type != GGML_TYPE_F32 && (legacy || wd->type != GGML_TYPE_BF16)) {
+        return 0;
+    }
     for (const ggml_tensor * w : { wd, wf, wg }) {
-        if (!ggml_is_contiguous(w) || w->ne[2] != 1 || w->ne[3] != 1) {
+        if (w->type != wd->type || !ggml_is_contiguous(w) || w->ne[2] != 1 || w->ne[3] != 1) {
             return 0;
         }
     }

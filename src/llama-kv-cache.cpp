@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -2124,17 +2125,39 @@ bool llama_kv_cache::has_cell_ext() const {
 }
 
 void llama_kv_cache::set_input_relative_pos(ggml_tensor * dst, const llama_ubatch * ubatch, uint32_t extent) const {
-    GGML_ASSERT(dst->type == GGML_TYPE_I32);
-    const int64_t n_kv = dst->ne[0];
-    std::vector<int32_t> data(n_kv * ubatch->n_tokens);
+    GGML_ASSERT(dst->type == GGML_TYPE_I32 && ggml_is_contiguous(dst));
+    GGML_ASSERT(dst->ne[0] <= UINT32_MAX && extent <= INT32_MAX);
+    const uint32_t n_kv = dst->ne[0];
+    // Experimental A/B control. The default uses the exact faster fill.
+    static const bool legacy = std::getenv("LLAMA_INKLING_LEGACY") != nullptr;
+    if (legacy) {
+        std::vector<int32_t> data(size_t(n_kv) * ubatch->n_tokens);
+        for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
+            const auto & cells = v_cells.at(seq_to_stream.at(ubatch->seq_id[i][0]));
+            for (uint32_t j = 0; j < n_kv; ++j) {
+                const int64_t distance = cells.is_empty(j) ? -1 : int64_t(ubatch->pos[i]) - cells.pos_get(j);
+                data[size_t(i)*n_kv + j] = distance >= 0 && distance < extent ? distance : extent;
+            }
+        }
+        ggml_backend_tensor_set(dst, data.data(), 0, ggml_nbytes(dst));
+        return;
+    }
+    const bool host = ggml_backend_buffer_is_host(dst->buffer);
+    std::vector<int32_t> staging;
+    if (!host) {
+        staging.resize(size_t(n_kv) * ubatch->n_tokens);
+    }
+    // As with the attention mask, host graph inputs can be filled directly.
+    // Avoid allocating, clearing and copying a potentially hundreds-of-MiB
+    // temporary matrix. A non-host buffer still uses the normal upload path.
+    auto * data = host ? static_cast<int32_t *>(dst->data) : staging.data();
     for (uint32_t i = 0; i < ubatch->n_tokens; ++i) {
         const auto & cells = v_cells.at(seq_to_stream.at(ubatch->seq_id[i][0]));
-        for (int64_t j = 0; j < n_kv; ++j) {
-            const int64_t distance = cells.is_empty(j) ? -1 : int64_t(ubatch->pos[i]) - cells.pos_get(j);
-            data[i*n_kv + j] = distance >= 0 && distance < extent ? distance : extent;
-        }
+        cells.fill_relative_pos(data + size_t(i)*n_kv, n_kv, ubatch->pos[i], extent);
     }
-    ggml_backend_tensor_set(dst, data.data(), 0, ggml_nbytes(dst));
+    if (!host) {
+        ggml_backend_tensor_set(dst, data, 0, ggml_nbytes(dst));
+    }
 }
 
 void llama_kv_cache::get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const {
