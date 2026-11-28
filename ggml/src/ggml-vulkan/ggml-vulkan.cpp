@@ -16886,6 +16886,9 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
                 if (op->src[5] != nullptr) {
                     return false;
                 }
+                if (ggml_flash_attn_ext_has_relative_bias(op)) {
+                    return false;
+                }
                 if (ggml_flash_attn_ext_has_indexed_bias(op) &&
                     ((uint64_t)ggml_nelements(op->src[6]) > UINT32_MAX || (uint64_t)ggml_nelements(op->src[7]) > UINT32_MAX)) {
                     return false;

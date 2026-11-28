@@ -5635,6 +5635,10 @@ bool ggml_flash_attn_ext_has_indexed_bias(const struct ggml_tensor * a) {
     return a->op == GGML_OP_FLASH_ATTN_EXT && ggml_get_op_params_i32(a, 5) != 0;
 }
 
+bool ggml_flash_attn_ext_has_relative_bias(const struct ggml_tensor * a) {
+    return a->op == GGML_OP_FLASH_ATTN_EXT && ggml_get_op_params_i32(a, 5) == 2;
+}
+
 bool ggml_validate_flash_attn_ext_indexed_bias(const struct ggml_tensor * a) {
     GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT);
     const struct ggml_tensor * table   = a->src[6];
@@ -5655,7 +5659,9 @@ bool ggml_validate_flash_attn_ext_indexed_bias(const struct ggml_tensor * a) {
         table->type == GGML_TYPE_F32 && ggml_is_contiguous(table) && table->ne[0] > 0 && table->ne[1] == q->ne[2] &&
         (q->ne[1] == 0 || q->ne[3] <= INT64_MAX/q->ne[1]) && table->ne[2] == q->ne[1]*q->ne[3] && table->ne[3] == 1 &&
         indices->type == GGML_TYPE_I32 && ggml_is_contiguous(indices) && ggml_is_matrix(indices) &&
-        indices->ne[0] == mask->ne[0] && indices->ne[1] == table->ne[2];
+        (ggml_flash_attn_ext_has_relative_bias(a) ?
+            (!rows && table->ne[0] <= INT32_MAX && indices->ne[0] == mask->ne[0] + q->ne[1] && indices->ne[1] == q->ne[3]) :
+            (indices->ne[0] == mask->ne[0] && indices->ne[1] == table->ne[2]));
 }
 
 void ggml_flash_attn_ext_add_indexed_bias(
@@ -5666,6 +5672,18 @@ void ggml_flash_attn_ext_add_indexed_bias(
     a->src[6] = table;
     a->src[7] = indices;
     ggml_set_op_params_i32(a, 5, table != NULL);
+    GGML_ASSERT(ggml_validate_flash_attn_ext_indexed_bias(a));
+}
+
+void ggml_flash_attn_ext_add_relative_bias(
+        struct ggml_tensor * a,
+        struct ggml_tensor * table,
+        struct ggml_tensor * positions) {
+    GGML_ASSERT(a->op == GGML_OP_FLASH_ATTN_EXT);
+    GGML_ASSERT(table && positions);
+    a->src[6] = table;
+    a->src[7] = positions;
+    ggml_set_op_params_i32(a, 5, 2);
     GGML_ASSERT(ggml_validate_flash_attn_ext_indexed_bias(a));
 }
 

@@ -2322,6 +2322,15 @@ extern "C" {
             struct ggml_tensor * table,
             struct ggml_tensor * indices);
 
+    // Relative bias stores one row of key positions followed by query positions
+    // per stream. Negative positions and clipped distances select the last bin.
+    GGML_API bool ggml_flash_attn_ext_has_relative_bias(const struct ggml_tensor * a);
+
+    GGML_API void ggml_flash_attn_ext_add_relative_bias(
+            struct ggml_tensor * a,
+            struct ggml_tensor * table,
+            struct ggml_tensor * positions);
+
     // TODO: needs to be adapted to ggml_flash_attn_ext
     GGML_API struct ggml_tensor * ggml_flash_attn_back(
             struct ggml_context * ctx,

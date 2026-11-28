@@ -826,6 +826,8 @@ public:
     // distance from the token to the cell, extent for the empty, future and more distant cells
     ggml_tensor * self_rel_pos     = nullptr; // I32 [n_kv,     n_batch]
     ggml_tensor * self_rel_pos_swa = nullptr; // I32 [n_kv_swa, n_batch]
+    ggml_tensor * self_rel_pos_compact = nullptr;
+    ggml_tensor * self_rel_pos_swa_compact = nullptr;
 
     const uint32_t extent;
     const uint32_t extent_swa;
@@ -1361,7 +1363,8 @@ struct llm_graph_context {
             ggml_tensor * bias_table = nullptr,   // [n_bins, n_head_q, n_tokens]
             ggml_tensor * bias_indices = nullptr,
             ggml_tensor * k_scale = nullptr,
-            ggml_tensor * v_scale = nullptr) const;
+            ggml_tensor * v_scale = nullptr,
+            ggml_tensor * bias_pos = nullptr) const;
 
     llm_graph_input_attn_no_cache * build_attn_inp_no_cache() const;
 

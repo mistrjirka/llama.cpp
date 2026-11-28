@@ -26,12 +26,21 @@ struct fattn_indexed_bias {
     int64_t n_bins;
     int64_t n_keys;
     int64_t query_stride;
+    int64_t n_queries; // zero for dense indices; otherwise queries per stream
 
     __device__ fattn_indexed_bias for_head(int64_t first_query, int head) const {
-        return {table + first_query*query_stride + head*n_bins, indices + first_query*n_keys, n_bins, n_keys, query_stride};
+        const int64_t offset = n_queries ? (first_query/n_queries)*(n_keys + n_queries) : first_query*n_keys;
+        return {table + first_query*query_stride + head*n_bins, indices + offset, n_bins, n_keys, query_stride, n_queries};
     }
 
     __device__ float add(float mask, int query, int key) const {
+        if (n_queries) {
+            const int32_t kp = indices[key];
+            const int32_t qp = indices[n_keys + query];
+            const uint32_t distance = uint32_t(qp) - uint32_t(kp);
+            const int bin = kp >= 0 && qp >= 0 && distance < uint32_t(n_bins - 1) ? int(distance) : int(n_bins - 1);
+            return mask + table[query*query_stride + bin];
+        }
         const int bin = indices[query*n_keys + key];
         return bin >= 0 && bin < n_bins ? mask + table[query*query_stride + bin] : mask;
     }
@@ -1624,8 +1633,9 @@ void launch_fattn(
         fattn_indexed_bias{has_bias ? (const float   *) bias_table->data : nullptr,
                            has_bias ? (const int32_t *) bias_indices->data : nullptr,
                            has_bias ? bias_table->ne[0] : 0,
-                           has_bias ? bias_indices->ne[0] : 0,
-                           has_bias ? bias_table->ne[0]*bias_table->ne[1] : 0}
+                           has_bias ? n_kv_cols : 0,
+                           has_bias ? bias_table->ne[0]*bias_table->ne[1] : 0,
+                           ggml_flash_attn_ext_has_relative_bias(dst) ? Q->ne[1] : 0}
     );
     CUDA_CHECK(cudaGetLastError());
 

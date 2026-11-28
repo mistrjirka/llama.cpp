@@ -9025,6 +9025,7 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
     const int64_t rv3 = neq3/nev3;
 
     const int64_t n_bins = bias_table ? bias_table->ne[0] : 0;
+    const bool relative_bias = ggml_flash_attn_ext_has_relative_bias(dst);
 
     // parallelize by q rows using ggml_vec_dot_f32
 
@@ -9091,7 +9092,8 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
 
         // bias rows of this query and head, queries of all streams are flattened
         const float   * bias = bias_table   ? (const float   *) ((const char *) bias_table->data   + (iq3*neq1 + iq1)*bias_table->nb[2] + iq2*bias_table->nb[1]) : nullptr;
-        const int32_t * bins = bias_indices ? (const int32_t *) ((const char *) bias_indices->data + (iq3*neq1 + iq1)*bias_indices->nb[1]) : nullptr;
+        const int32_t * bins = bias_indices ? (const int32_t *) ((const char *) bias_indices->data +
+                (relative_bias ? iq3 : iq3*neq1 + iq1)*bias_indices->nb[1]) : nullptr;
 
         // online softmax / attention
         // loop over n_kv and n_head_kv
@@ -9100,8 +9102,11 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
         for (int64_t ic = ic_start; ic < ic_end; ++ic) {
             float mv = mp ? GGML_CPU_FP16_TO_FP32(mp[ic]) : 0.0f;
             if (bias) {
-                GGML_ASSERT(bins[ic] >= 0 && bins[ic] < n_bins);
-                mv += bias[bins[ic]];
+                const int32_t key = bins[ic];
+                const int64_t distance = relative_bias ? int64_t(bins[nek1 + iq1]) - key : key;
+                const int64_t bin = relative_bias && (key < 0 || distance < 0 || distance >= n_bins - 1) ? n_bins - 1 : distance;
+                GGML_ASSERT(bin >= 0 && bin < n_bins);
+                mv += bias[bin];
             }
             mv *= slope;
             if (mv == -INFINITY) {
@@ -9284,6 +9289,7 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
     const ggml_tensor * bias_table   = dst->src[6];
     const ggml_tensor * bias_indices = dst->src[7];
     const int64_t n_bins = bias_table ? bias_table->ne[0] : 0;
+    const bool relative_bias = ggml_flash_attn_ext_has_relative_bias(dst);
 
     int ir = ir0;
     while (ir < ir1) {
@@ -9364,12 +9370,16 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                 for (int tq = 0; tq < tile_rows; tq++) {
                     const ggml_fp16_t * mp_row = (const ggml_fp16_t *)((const char *) mask->data + (iq1 + tq)*mask->nb[1] + (iq2%mask->ne[2])*mask->nb[2] + (iq3%mask->ne[3])*mask->nb[3]);
                     const float   * bias = bias_table   ? (const float   *) ((const char *) bias_table->data   + (iq3*neq1 + iq1 + tq)*bias_table->nb[2] + iq2*bias_table->nb[1]) : nullptr;
-                    const int32_t * bins = bias_indices ? (const int32_t *) ((const char *) bias_indices->data + (iq3*neq1 + iq1 + tq)*bias_indices->nb[1]) : nullptr;
+                    const int32_t * bins = bias_indices ? (const int32_t *) ((const char *) bias_indices->data +
+                            (relative_bias ? iq3 : iq3*neq1 + iq1 + tq)*bias_indices->nb[1]) : nullptr;
                     for (int tk = 0; tk < kv_tile; tk++) {
                         float m = GGML_CPU_FP16_TO_FP32(mp_row[ic + tk]);
                         if (bias) {
-                            GGML_ASSERT(bins[ic + tk] >= 0 && bins[ic + tk] < n_bins);
-                            m += bias[bins[ic + tk]];
+                            const int32_t key = bins[ic + tk];
+                            const int64_t distance = relative_bias ? int64_t(bins[n_kv_cols + iq1 + tq]) - key : key;
+                            const int64_t bin = relative_bias && (key < 0 || distance < 0 || distance >= n_bins - 1) ? n_bins - 1 : distance;
+                            GGML_ASSERT(bin >= 0 && bin < n_bins);
+                            m += bias[bin];
                         }
                         mask32[tq * KV_TILE_SZ + tk] = slope * m;
                         if (mask32[tq * KV_TILE_SZ + tk] != -INFINITY) {
