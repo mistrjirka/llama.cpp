@@ -1907,7 +1907,7 @@ struct batched_mul_mat_traits<GGML_TYPE_F16> {
 };
 
 template<ggml_type compute_type>
-static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, bool force_f32_output = false) {
     using traits = batched_mul_mat_traits<compute_type>;
     using cuda_t = typename traits::cuda_type;
 
@@ -2010,7 +2010,7 @@ static void ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
     const int cc = ggml_cuda_info().devices[ctx.device].cc;
     bool prefer_f32_output = false;
     if (compute_type == GGML_TYPE_F16) {
-        prefer_f32_output = cc == GGML_CUDA_CC_VOLTA || GGML_CUDA_CC_IS_RDNA4(cc) || GGML_CUDA_CC_IS_CDNA(cc);
+        prefer_f32_output = force_f32_output || cc == GGML_CUDA_CC_VOLTA || GGML_CUDA_CC_IS_RDNA4(cc) || GGML_CUDA_CC_IS_CDNA(cc);
     } else if (compute_type == GGML_TYPE_BF16) {
         prefer_f32_output = !GGML_CUDA_CC_IS_RDNA3(cc) && !GGML_CUDA_CC_IS_RDNA4_M(cc) && !GGML_CUDA_CC_IS_CDNA(cc);
     }
@@ -2146,7 +2146,20 @@ static void ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml
         compute_type = GGML_TYPE_F32;
     }
 
+    // Experimental pre-Ampere path. BF16 is otherwise widened to F32
+    // because these devices have no native BF16 tensor cores. FP16 inputs
+    // allow tensor cores with FP32 accumulation/output, but have a narrower
+    // exponent range, so never select this automatically.
+    static const bool bf16_fp16 = ggml_cuda_env_flag("LLAMA_INKLING_BF16_FP16");
     const char * env_c = getenv("GGML_CUDA_CUBLAS_COMPUTE_TYPE");
+    const bool inkling_fp16 = bf16_fp16 && !env_c && src0->type == GGML_TYPE_BF16 &&
+        (cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) &&
+        (src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16) &&
+        src1->ne[1] > 8 && prec == GGML_PREC_UNDEFINED &&
+        ggml_prec_get_src(dst, 1) == GGML_PREC_UNDEFINED;
+    if (inkling_fp16) {
+        compute_type = GGML_TYPE_F16;
+    }
     if (env_c != nullptr) {
         std::string env_cpp = env_c;
         for (char & c : env_cpp) {
@@ -2197,7 +2210,7 @@ static void ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml
             ggml_cuda_mul_mat_cublas_impl<GGML_TYPE_BF16>(ctx, src0, src1, dst);
             break;
         case GGML_TYPE_F16:
-            ggml_cuda_mul_mat_cublas_impl<GGML_TYPE_F16>(ctx, src0, src1, dst);
+            ggml_cuda_mul_mat_cublas_impl<GGML_TYPE_F16>(ctx, src0, src1, dst, inkling_fp16);
             break;
         default:
             GGML_ABORT("fatal error");
