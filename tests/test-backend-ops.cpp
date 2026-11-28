@@ -5119,6 +5119,7 @@ struct test_depth_mix : public test_case {
 // and forget projections and (cur - tanh(forget)*cur) + tanh(gain)*msg
 struct test_loop_ctrl : public test_case {
     const int64_t n, r, T;
+    const ggml_type wt;
 
     std::string op_desc(ggml_tensor * t) override {
         GGML_UNUSED(t);
@@ -5128,10 +5129,10 @@ struct test_loop_ctrl : public test_case {
     bool run_whole_graph() override { return true; }
 
     std::string vars() override {
-        return VARS_TO_STR3(n, r, T);
+        return VARS_TO_STR4(n, r, T, wt);
     }
 
-    test_loop_ctrl(int64_t n = 2304, int64_t r = 64, int64_t T = 1) : n(n), r(r), T(T) {}
+    test_loop_ctrl(int64_t n = 2304, int64_t r = 64, int64_t T = 1, ggml_type wt = GGML_TYPE_F32) : n(n), r(r), T(T), wt(wt) {}
 
     double max_nmse_err() override {
         return 5e-3;
@@ -5140,9 +5141,9 @@ struct test_loop_ctrl : public test_case {
     ggml_tensor * build_graph(ggml_context * ctx) override {
         ggml_tensor * cur = ggml_scale(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n, T), 1.0f);
         ggml_tensor * msg = ggml_scale(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n, T), 1.0f);
-        ggml_tensor * wd  = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 2*n, r);
-        ggml_tensor * wg  = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, r, n);
-        ggml_tensor * wf  = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, r, n);
+        ggml_tensor * wd  = ggml_new_tensor_2d(ctx, wt, 2*n, r);
+        ggml_tensor * wg  = ggml_new_tensor_2d(ctx, wt, r, n);
+        ggml_tensor * wf  = ggml_new_tensor_2d(ctx, wt, r, n);
         ggml_set_name(cur, "cur");
         ggml_set_name(msg, "msg");
 
@@ -12458,6 +12459,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_depth_mix(2304, 4, 3, 3, false, 4, 1));
     for (int64_t T : { 1, 4, 8 }) {
         test_cases.emplace_back(new test_loop_ctrl(2304, 64, T));
+        test_cases.emplace_back(new test_loop_ctrl(2304, 64, T, GGML_TYPE_BF16));
     }
     test_cases.emplace_back(new test_loop_ctrl(256, 40, 3));
 
@@ -13868,6 +13870,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         test_cases.emplace_back(new test_mul_mat_id_prec_src1_f32(type_a,  8, 2, false,  64, 512, 256));
         test_cases.emplace_back(new test_mul_mat_id_prec_src1_f32(type_a, 16, 4, true,   72,  33, 256));
         test_cases.emplace_back(new test_mul_mat_id_prec_src1_f32(type_a,  4, 2, false,  67, 100, 256));
+    }
+
+    // Pre-Ampere BF16 expert weights with FP32 activations must not need a host-sorted fallback.
+    for (int64_t n : {1, 4, 8}) {
+        for (bool broadcast : {false, true}) {
+            test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_BF16, GGML_TYPE_F32, 16, 8, broadcast, 128, n, 256));
+        }
     }
 
     // FP4 activation precision (default = native W4A4, src1 GGML_PREC_Q8 = W4A8)
