@@ -1682,6 +1682,19 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
         return 0;
     }
 
+
+    static const bool debug = std::getenv("LLAMA_INKLING_CONV_DEBUG") != nullptr;
+    auto reject = [&](int line) {
+        if (debug) {
+            static thread_local unsigned seen[4096] = {};
+            if (seen[line % 4096]++ < 2) {
+                fprintf(stderr, "INKLING_CONV_REJECT line=%d C=%lld Ts=%lld S=%lld name=%s\n",
+                    line, (long long) C, (long long) Ts, (long long) S, cc->name);
+            }
+        }
+        return 0;
+    };
+
     int     idxs[MAX_NODES];
     ggml_op ops[MAX_NODES];
     int     n_sub = 0;
@@ -1704,7 +1717,7 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     int64_t             seq_s   = 0;
     if (cgraph->nodes[k + 1]->op == GGML_OP_ARANGE) {
         if (k + 7 > cgraph->n_nodes) {
-            return 0;
+            return reject(__LINE__);
         }
         const ggml_tensor * win = cgraph->nodes[k];
         const ggml_tensor * ar  = cgraph->nodes[k + 1];
@@ -1724,23 +1737,23 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
             ggml_get_op_params_f32(sb, 0) != -1.0f || ggml_get_op_params_f32(sb, 1) != (float) (n_slots - 1) ||
             cs->src[0] != sb || cs->type != GGML_TYPE_I32 || ord->view_src != cs ||
             ord->view_offs != (size_t) (n_slots - kw)*sizeof(int32_t) || kw < 1 || kw > n_slots || kw > Ts) {
-            return 0;
+            return reject(__LINE__);
         }
         // window w is x[Ts - (kw - 1) + w, +K - 1) of each channel
         if (win->view_src != cc || win->ne[0] != K1 || win->ne[1] != kw || win->ne[2] != C || win->ne[3] != S ||
             win->nb[0] != sizeof(float) || win->nb[1] != sizeof(float) || win->nb[2] != cc->nb[1] || win->nb[3] != cc->nb[2] ||
             win->view_offs != (size_t) (Ts - (kw - 1))*sizeof(float)) {
-            return 0;
+            return reject(__LINE__);
         }
         // SET_ROWS: src[0] the rows, src[1] the indices, src[2] the destination
         if (sr->src[0] != win || sr->src[1] != ord || sr->src[2] != sl || sl->type != GGML_TYPE_F32 || sl->nb[0] != sizeof(float) ||
             sl->ne[0] != K1 || sl->ne[1] != n_slots || sl->ne[2] != C || sl->ne[3] != S) {
-            return 0;
+            return reject(__LINE__);
         }
         // the slot order is a constant the kernel does not need; the cast is its own src[1], so its uses are checked here
         if (ggml_node_get_use_count(cgraph, k + 1) != 1 || ggml_node_get_use_count(cgraph, k + 2) != 1 ||
             ggml_node_get_use_count(cgraph, k + 3) != 1 + (cs->src[1] == cs ? 1 : 0) || ggml_node_get_use_count(cgraph, k + 4) != 1) {
-            return 0;
+            return reject(__LINE__);
         }
         cell   = sl;
         st_idx = k + 6;
@@ -1759,7 +1772,7 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
             tail->ne[2] != S || tail->nb[1] != cc->nb[1] || tail->nb[2] != cc->nb[2] || cpy->src[0] != tail || cpy->src[1] != cell ||
             cell->type != GGML_TYPE_F32 || cell->nb[0] != sizeof(float) || cell->ne[0] != K1*C || ggml_nrows(cell) != S ||
             ggml_get_op_params_i32(cpy, 0) != 0) {
-            return 0;
+            return reject(__LINE__);
         }
         st_idx = k + 2;
         seq_s  = cell->nb[1]/sizeof(float);
@@ -1770,14 +1783,14 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     const int cpy_idx = st_idx;
 
     if (k + 4 > cgraph->n_nodes) {
-        return 0;
+        return reject(__LINE__);
     }
     const ggml_tensor * conv = cgraph->nodes[k];
     const ggml_tensor * w    = conv->src[1];
     const ggml_tensor * out  = cgraph->nodes[k + 1];
     if (conv->op != GGML_OP_SSM_CONV || conv->src[0] != cc || w->type != GGML_TYPE_F32 || !ggml_is_contiguous(w) ||
         w->ne[0] != K || w->ne[1] != C || out->op != GGML_OP_RESHAPE || out->src[0] != conv || out->ne[0] != C || out->ne[1] != Ts*S) {
-        return 0;
+        return reject(__LINE__);
     }
     add_node(k);
     add_node(k + 1);
@@ -1789,7 +1802,7 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     if (cgraph->nodes[k]->op == GGML_OP_VIEW && cgraph->nodes[k]->view_src == cc) {
         for (int64_t lag = 0; lag < K; ++lag) {
             if (k + 9 > cgraph->n_nodes) {
-                return 0;
+                return reject(__LINE__);
             }
             const ggml_tensor * win = cgraph->nodes[k];
             const ggml_tensor * tr  = cgraph->nodes[k + 1];
@@ -1799,7 +1812,7 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
                 win->view_src != cc || win->view_offs != (size_t) (K1 - lag)*sizeof(float) || win->ne[0] != Ts || win->ne[1] != C ||
                 win->ne[2] != S || win->nb[1] != cc->nb[1] || win->nb[2] != cc->nb[2] ||
                 tr->src[0] != win || ct->src[0] != tr || wr->src[0] != ct) {
-                return 0;
+                return reject(__LINE__);
             }
             for (int m = 0; m < 4; ++m) {
                 add_node(k + m);
@@ -1809,12 +1822,12 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
             if (lag == 0) {
                 const ggml_tensor * d3 = cgraph->nodes[k];
                 if (d3->op != GGML_OP_RESHAPE || d3->ne[0] != K || d3->ne[2] != Ts*S) {
-                    return 0;
+                    return reject(__LINE__);
                 }
                 dyn     = d3->src[0];
                 n_heads = d3->ne[1];
                 if (dyn->type != GGML_TYPE_F32 || !ggml_is_contiguous(dyn) || dyn->ne[0] != K*n_heads || n_heads < 1 || C % n_heads != 0) {
-                    return 0;
+                    return reject(__LINE__);
                 }
                 k += 1; // a view of the taps input outside the group
             }
@@ -1828,7 +1841,7 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
                 tap->ne[1] != n_heads || tap->nb[1] != dyn->nb[0]*K || tap->nb[2] != dyn->nb[1] ||
                 wr->ne[0] != C/n_heads || wr->ne[1] != n_heads ||
                 mul->src[0] != wr || mul->src[1] != tap || term->src[0] != mul || add->src[0] != out || add->src[1] != term) {
-                return 0;
+                return reject(__LINE__);
             }
             add_node(k + 1);
             add_node(k + 2);
@@ -1839,13 +1852,13 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     }
 
     if (k + 2 > cgraph->n_nodes) {
-        return 0;
+        return reject(__LINE__);
     }
     const ggml_tensor * res_add = cgraph->nodes[k];
     ggml_tensor *       sc      = cgraph->nodes[k + 1];
     if (res_add->op != GGML_OP_ADD || sc->op != GGML_OP_SCALE || res_add->src[0] != cur || res_add->src[1] != out ||
         sc->src[0] != res_add || !ggml_is_contiguous(sc) || sc->type != GGML_TYPE_F32) {
-        return 0;
+        return reject(__LINE__);
     }
     add_node(k);
     add_node(k + 1);
@@ -1875,7 +1888,7 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     const int n      = k - i;
     const int outs[] = { cpy_idx, k - 1 };
     if (!ggml_can_fuse_subgraph_ext(cgraph, idxs, n_sub, ops, outs, 2)) {
-        return 0;
+        return reject(__LINE__);
     }
 
     // the kernel reads past, cur, w, the taps and the residual and writes the state and dst. a thread reads the residual
@@ -1885,17 +1898,26 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     if ((cur_in_place && Ts > 64) || (!cur_in_place && ggml_cuda_tensors_overlap(cur, dst)) ||
         (resid && resid->data != dst->data && ggml_cuda_tensors_overlap(resid, dst)) ||
         ggml_cuda_tensors_overlap(cell, dst) || (resid && ggml_cuda_tensors_overlap(resid, cell))) {
-        return 0;
+        return reject(__LINE__);
     }
+    // With no rollback, Inkling reads the history from the very cache
+    // cell that it subsequently updates. For a small batch a single
+    // thread owns each (sequence, channel) for the entire time range.
+    // It loads the history into registers before writing that channel's
+    // final state, so exact, disjoint channel-wise aliasing is safe.
+    static const bool disable_alias = std::getenv("LLAMA_INKLING_CONV_NO_ALIAS") != nullptr;
+    const bool past_in_place = !disable_alias && slot_s == 0 && kw == 1 && Ts <= 8 &&
+        past->data == cell->data && past->nb[1] == (size_t) K1*sizeof(float) &&
+        past->nb[2] == (size_t) seq_s*sizeof(float) && seq_s >= C*K1;
     for (const ggml_tensor * t : { cell, (const ggml_tensor *) dst }) {
         for (const ggml_tensor * src : { past, w, dyn }) {
-            if (src && ggml_cuda_tensors_overlap(t, src)) {
-                return 0;
+            if (src && ggml_cuda_tensors_overlap(t, src) && !(t == cell && src == past && past_in_place)) {
+                return reject(__LINE__);
             }
         }
     }
     if (ggml_cuda_tensors_overlap(cell, cur)) {
-        return 0;
+        return reject(__LINE__);
     }
 
     ggml_cuda_short_conv_args args = {};
@@ -1922,6 +1944,13 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * cuda_ctx, g
     args.scale        = ggml_get_op_params_f32(sc, 0);
     args.bias         = ggml_get_op_params_f32(sc, 1);
 
+    if (debug) {
+        static thread_local unsigned successes = 0;
+        if (successes++ < 12) {
+            fprintf(stderr, "INKLING_CONV_FUSED C=%lld Ts=%lld S=%lld alias=%d dyn=%d\n",
+                    (long long) C, (long long) Ts, (long long) S, past_in_place, dyn != nullptr);
+        }
+    }
     ggml_cuda_op_short_conv(*cuda_ctx, args);
     return n - 1;
 }

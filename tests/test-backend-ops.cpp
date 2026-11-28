@@ -4931,6 +4931,7 @@ struct test_short_conv : public test_case {
     const int64_t C, Ts, S, H, n_slots;
     const bool    res;
     const int64_t K; // the conv width
+    const bool alias;
 
     std::vector<ggml_tensor *> verify;
 
@@ -4943,11 +4944,11 @@ struct test_short_conv : public test_case {
     std::vector<ggml_tensor *> fusion_test_nodes() override { return verify; }
 
     std::string vars() override {
-        return VARS_TO_STR7(C, Ts, S, H, n_slots, res, K);
+        return VARS_TO_STR8(C, Ts, S, H, n_slots, res, K, alias);
     }
 
-    test_short_conv(int64_t C = 1024, int64_t Ts = 1, int64_t S = 1, int64_t H = 0, int64_t n_slots = 0, bool res = false, int64_t K = 4)
-        : C(C), Ts(Ts), S(S), H(H), n_slots(n_slots), res(res), K(K) {}
+    test_short_conv(int64_t C = 1024, int64_t Ts = 1, int64_t S = 1, int64_t H = 0, int64_t n_slots = 0, bool res = false, int64_t K = 4, bool alias = false)
+        : C(C), Ts(Ts), S(S), H(H), n_slots(n_slots), res(res), K(K), alias(alias) {}
 
     // the inputs only: the rollback windows are an overlapping view
     void initialize_tensors(ggml_context * ctx) override {
@@ -4963,7 +4964,12 @@ struct test_short_conv : public test_case {
         const int64_t K1 = K - 1;
         const int64_t T  = Ts*S;
 
-        ggml_tensor * hist = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, K1, C + 64, S);
+        GGML_ASSERT(!alias || n_slots == 0);
+        const int64_t n_planes = std::max<int64_t>(1, n_slots);
+        ggml_tensor * state = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K1*(C + 64), S*n_planes);
+        ggml_set_name(state, "state");
+        ggml_tensor * hist = alias ? ggml_reshape_3d(ctx, state, K1, C + 64, S) :
+            ggml_new_tensor_3d(ctx, GGML_TYPE_F32, K1, C + 64, S);
         ggml_tensor * past = ggml_view_3d(ctx, hist, K1, C, S, hist->nb[1], hist->nb[2], 32*hist->nb[1]);
         ggml_tensor * cur  = ggml_scale(ctx, ggml_new_tensor_2d(ctx, GGML_TYPE_F32, C, T), 0.5f);
         ggml_tensor * w    = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K, C);
@@ -4977,9 +4983,6 @@ struct test_short_conv : public test_case {
             }
         }
 
-        const int64_t n_planes = std::max<int64_t>(1, n_slots);
-        ggml_tensor * state = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, K1*(C + 64), S*n_planes);
-        ggml_set_name(state, "state");
         const size_t row_size = state->nb[1];
 
         ggml_tensor * x = ggml_concat(ctx, past, ggml_transpose(ctx, ggml_reshape_3d(ctx, cur, C, Ts, S)), 0);
@@ -12128,6 +12131,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
                         test_cases.emplace_back(new test_short_conv(1024, Ts, S, H, n_slots, res));
                     }
                 }
+            }
+        }
+    }
+    // Actual Inkling decode reads and updates the same recurrent cell.
+    for (int64_t Ts : {1, 4, 8, 33}) {
+        for (int64_t S : {1, 2}) {
+            for (int64_t H : {0, 8}) {
+                test_cases.emplace_back(new test_short_conv(1024, Ts, S, H, 0, true, 4, true));
             }
         }
     }
