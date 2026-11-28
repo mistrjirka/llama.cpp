@@ -544,6 +544,23 @@ public:
         return pos[i];
     }
 
+    // Fill a contiguous row of clipped relative distances. For a nonnegative
+    // query and cell position, unsigned subtraction maps future cells above
+    // INT32_MAX. This avoids signed overflow and permits 32-bit SIMD.
+    void fill_relative_pos(int32_t * dst, uint32_t n, llama_pos query, uint32_t extent) const {
+        assert(n <= pos.size());
+        assert(extent <= INT32_MAX);
+        if (query < 0) {
+            std::fill_n(dst, n, int32_t(extent));
+            return;
+        }
+        for (uint32_t j = 0; j < n; ++j) {
+            const llama_pos key = pos[j];
+            const uint32_t distance = uint32_t(query) - uint32_t(key);
+            dst[j] = key >= 0 && distance < extent ? int32_t(distance) : int32_t(extent);
+        }
+    }
+
     const llama_kv_cell_ext & ext_get(uint32_t i) const {
         assert(i < pos.size());
         assert(pos[i] != -1);

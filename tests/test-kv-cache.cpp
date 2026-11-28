@@ -23,6 +23,29 @@ int main() {
         GGML_ASSERT(ctz64(UINT64_MAX << bit) == bit);
     }
 
+    // Relative positions must retain the exact bin for empty, future,
+    // clipped, out-of-order and extreme cells.
+    {
+        llama_kv_cells cells;
+        cells.resize(11);
+        const std::vector<llama_pos> positions = {-1, 0, 3, 1024, 1023, 1, -1, INT32_MAX, INT32_MAX - 1, 10, 0};
+        for (uint32_t i = 0; i < positions.size(); ++i) {
+            if (positions[i] >= 0) {
+                cells.pos_set(i, positions[i]);
+            }
+        }
+        for (llama_pos query : {INT32_MIN, -1, 0, 1, 1023, 1024, 2048, INT32_MAX}) {
+            for (uint32_t extent : {0u, 1u, 1024u, uint32_t(INT32_MAX)}) {
+                int32_t row[11];
+                cells.fill_relative_pos(row, 11, query, extent);
+                for (uint32_t i = 0; i < positions.size(); ++i) {
+                    const int64_t d = positions[i] < 0 ? -1 : int64_t(query) - positions[i];
+                    GGML_ASSERT(row[i] == (d >= 0 && d < extent ? d : extent));
+                }
+            }
+        }
+    }
+
     llama_backend_init();
 
     {

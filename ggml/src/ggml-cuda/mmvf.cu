@@ -918,7 +918,15 @@ bool ggml_cuda_should_use_mmvf(const ggml_tensor * src0, ggml_type type_src1, in
             case GGML_TYPE_F32:
             case GGML_TYPE_F16:
             case GGML_TYPE_BF16:
-                return ne11 <= MMVF_MAX_BATCH_SIZE && (GGML_CUDA_CC_IS_AMD(cc) || type_src1 == GGML_TYPE_BF16);
+                // Pre-Ampere NVIDIA has no BF16 tensor-core MMF path. The existing
+                // BF16 MMVF kernel can read FP32 activations and route on device,
+                // avoiding the sorted host fallback and permitting CUDA graphs.
+                {
+                    static const bool legacy = std::getenv("LLAMA_INKLING_LEGACY") != nullptr;
+                    return ne11 <= MMVF_MAX_BATCH_SIZE && (GGML_CUDA_CC_IS_AMD(cc) || type_src1 == GGML_TYPE_BF16 ||
+                        (!legacy && type_src0 == GGML_TYPE_BF16 && type_src1 == GGML_TYPE_F32 &&
+                            GGML_CUDA_CC_IS_NVIDIA(cc) && !ampere_mma_available(cc)));
+                }
             case GGML_TYPE_F8_E4M3:
                 return ne11 <= MMVF_MAX_BATCH_SIZE;
             default:
