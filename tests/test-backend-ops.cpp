@@ -14993,6 +14993,17 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
         }
     }
 
+    // Opt-in indexed MMA prefill dispatch boundary, stream-k fixup,
+    // grouped-query padding (3 real heads in a 4-head tile), and no sinks.
+    for (bool compact : {false, true}) {
+        for (int64_t nb : {31, 32, 33, 65}) {
+            test_cases.emplace_back(new test_flash_attn_ext_indexed_bias(
+                128, 2, 3, 1024, nb, 2, 17, false, false, GGML_TYPE_F16, 0.0f, true, false, 0, compact));
+        }
+        test_cases.emplace_back(new test_flash_attn_ext_indexed_bias(
+            128, 8, 3, 4096, 65, 1, 1025, false, true, GGML_TYPE_Q8_0, 0.0f, false, true, 0, compact));
+    }
+
     // flash attention with an indexed bias (Inkling 2 relative-position bias)
     for (bool kv_rows : {false, true}) {
         for (int64_t nb : {1, 7, 65}) {

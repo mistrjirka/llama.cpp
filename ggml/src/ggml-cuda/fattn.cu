@@ -423,6 +423,10 @@ static void ggml_cuda_flash_attn_ext_mma_f16_switch_head_size(ggml_backend_cuda_
 }
 
 static void ggml_cuda_flash_attn_ext_mma_f16(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+    if (ggml_flash_attn_ext_has_indexed_bias(dst)) {
+        ggml_cuda_flash_attn_ext_mma_f16_indexed(ctx, dst);
+        return;
+    }
     const ggml_tensor * K = dst->src[1];
     const ggml_tensor * V = dst->src[2];
 
@@ -673,10 +677,18 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
         return BEST_FATTN_KERNEL_NONE;
     }
 
-    // the tile and vec kernels implement the indexed bias, the mma kernel does not
+    // Experimental learned-bias tensor cores. Leave the established vector
+    // and tile paths alone for unsupported shapes and single-token decode.
     if (ggml_flash_attn_ext_has_indexed_bias(dst)) {
         float logit_softcap;
         memcpy(&logit_softcap, (const float *) KQV->op_params + 2, sizeof(float));
+        static const bool mma_bias = getenv("LLAMA_INKLING_MMA_BIAS") != nullptr;
+        if (mma_bias && GGML_CUDA_CC_IS_NVIDIA(cc) && (volta_mma_available(cc) || turing_mma_available(cc)) &&
+                Q->ne[0] == 128 && V->ne[0] == 128 && Q->ne[1] >= 32 && gqa_ratio == 3 &&
+                gqa_opt_applies && !kv_rows && logit_softcap == 0.0f &&
+                ggml_nelements(dst->src[6]) <= INT32_MAX && ggml_nelements(dst->src[7]) <= INT32_MAX) {
+            return BEST_FATTN_KERNEL_MMA_F16;
+        }
         if (Q->ne[0] != 128 && !(Q->ne[0] == 64 && logit_softcap == 0.0f)) {
             return BEST_FATTN_KERNEL_NONE;
         }
