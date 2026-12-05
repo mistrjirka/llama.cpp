@@ -1,7 +1,6 @@
 #include "../node_context.h"
 #include "../op_table.h"
 #include "../utils.h"
-#include "ggml.h"
 
 #include <memory>
 #include <openvino/op/broadcast.hpp>
@@ -17,7 +16,7 @@ namespace ggml {
 namespace op {
 
 // GGML_OP_REPEAT tiles src[0] to fill the destination shape. Every destination
-// dimension is an integer multiple of the corresponding source dimension.
+// dimension is an integer multiple of the corresponding source dimension (zero included).
 OutputVector translate_repeat(const NodeContext & context) {
     num_inputs_check(context, 1, 2);
 
@@ -31,7 +30,7 @@ OutputVector translate_repeat(const NodeContext & context) {
         const int64_t input_dim = input_shape[axis];
         const int64_t output_dim = output_shape[axis];
 
-        FRONT_END_OP_CONVERSION_CHECK(input_dim > 0 && output_dim > 0 && output_dim % input_dim == 0,
+        FRONT_END_OP_CONVERSION_CHECK(input_dim > 0 && output_dim >= 0 && output_dim % input_dim == 0,
                                       "REPEAT input shape ", input_shape, " cannot tile to match ", output_shape);
 
         repeats[axis] = output_dim / input_dim;

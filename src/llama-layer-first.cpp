@@ -48,6 +48,10 @@ struct lf_slice {
         lf_require(begin<=full.n_tokens && count<=full.n_tokens-begin,"slice outside layer window");
         batch.n_tokens=batch.n_seq_tokens=count;
         batch.token+=begin;batch.n_seq_id+=begin;batch.seq_id+=begin;batch.output+=begin;
+        if (batch.type) { batch.type += begin; }
+        if (batch.span) { batch.span += begin; }
+        if (batch.span_type) { batch.span_type += begin; }
+        if (batch.attn_scope) { batch.attn_scope += begin; }
         positions.resize(size_t(count)*full.n_pos);
         for (uint32_t dim=0;dim<full.n_pos;++dim) {
             std::copy_n(full.pos+size_t(dim)*full.n_tokens+begin,count,positions.data()+size_t(dim)*count);
@@ -132,8 +136,11 @@ bool llama_context::layer_first_supported() const {
     for (bool requested:cparams.embeddings_layer_inp) { if (requested) { return false; } }
     for (int il=0;il<model.hparams.n_layer();++il) {
         const auto & l=model.layers[il];
-        if (!l.ffn_up_exps || !l.ffn_gate_exps || !l.ffn_down_exps || l.ffn_gate_up_exps ||
-            l.ffn_up_exps_s || l.ffn_gate_exps_s || l.ffn_down_exps_s) { return false; }
+        if (!l.ffn_up_exps || !l.ffn_gate_exps || !l.ffn_down_exps || l.ffn_gate_up_exps) { return false; }
+        // Expert leases do not carry the separate weight or input scale tensors.
+        for (const auto * w : {l.ffn_up_exps, l.ffn_gate_exps, l.ffn_down_exps}) {
+            if (model.w_scales.get(w) || model.w_scales.get_input(w)) { return false; }
+        }
     }
     return true;
 }
@@ -145,7 +152,7 @@ llm_graph_result * llama_context::process_ubatch_layer_first(
     bool applied=false;
     try {
         lf_require(layer_first_supported(),"unsupported layer-first context");
-        lf_require(full.token && !full.embd && full.n_seqs==1 && full.n_seqs_unq==1 && full.equal_seqs(),
+        lf_require(full.token && !full.embd && !full.embd_state && !full.embd_row && !full.is_mixed() && full.n_seqs==1 && full.n_seqs_unq==1 && full.equal_seqs(),
                    "layer-first requires one ordinary text sequence");
         for (uint32_t t=0;t<full.n_tokens;++t) {
             lf_require(full.n_seq_id[t]==1 && full.seq_id[t][0]==full.seq_id[0][0],"multiple sequences in layer-first window");
@@ -257,11 +264,13 @@ llm_graph_result * llama_context::process_ubatch_layer_first(
         LLAMA_LOG_INFO("layer-first: window=%zu mixer_chunk=%zu expert_rows=%zu group_limit=%zu host_workspace=%zu weight_budget=%zu\n",
                        n,token_tile,expert_tile,group_limit,host_bytes,weight_limit);
         synchronize();
+        gf_res_prev_active = nullptr;
+        auto * result = get_gf_res_prev();
         std::map<int,size_t> promotion_targets;
         std::map<std::pair<int,size_t>,size_t> promotion_groups;
         if(adaptive_residency || layer_first_residency) {
             ggml_backend_sched_reset(sched.get());
-            gf_res_prev->reset();
+            result->reset();
             if(!layer_first_residency)layer_first_residency=std::make_shared<llama_lf_residency>();
             const size_t spare=adaptive_residency && full_device_bytes+8192<device_limit
                 ? device_limit-full_device_bytes-8192 : 0;
@@ -361,7 +370,6 @@ llm_graph_result * llama_context::process_ubatch_layer_first(
         lf_require(mctx->apply(),"could not apply full layer-first cache window");
         applied=true;
         lf_require(mctx->get_recr()->get_n_rs()==1,"layer-first needs one recurrent state row");
-        auto * result=gf_res_prev.get();
         auto choose_backend=[&](ggml_backend_dev_t device)->ggml_backend_t {
             for (auto & b:backends) { if (ggml_backend_get_device(b.get())==device) { return b.get(); } }
             throw std::runtime_error("no backend for layer-first stage");
@@ -1298,7 +1306,7 @@ llm_graph_result * llama_context::process_ubatch_layer_first(
         status=GGML_STATUS_SUCCESS;return result;
     } catch (const std::exception & e) {
         LLAMA_LOG_ERROR("layer-first: %s\n",e.what());
-        ggml_backend_sched_synchronize(sched.get());ggml_backend_sched_reset(sched.get());gf_res_prev->reset();
+        ggml_backend_sched_synchronize(sched.get());ggml_backend_sched_reset(sched.get());gf_res_prev_active=nullptr;get_gf_res_prev()->reset();
         if (applied) {
             memory->seq_rm(full.seq_id[0][0],-1,-1);
             LLAMA_LOG_ERROR("layer-first: invalidated affected sequence after partial execution\n");
