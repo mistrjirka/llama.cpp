@@ -32,7 +32,7 @@
       "Improved operator error does not establish improved full-model quality or pass the strict output-equivalence gate.",
       "Only the ON path was freshly compiled; OFF branches were source-reviewed and the preserved original build supplies the baseline."
     ],
-    "attention_inputs": "Each process regenerates inputs. Short fixtures use finite masks. The built-in long-Q8 fixture uses randomized -INFINITY/zero block masks. Shapes and configuration are matched, not bit-identical random data."
+    "attention_inputs": "Short and long timing cases both use the test harness init_tensor_kq_mask, with randomized -INFINITY/zero blocks and finite values elsewhere. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput."
   },
   "inkling": {
     "description": "Matched Inkling FP16 running attention accumulation baseline versus experimental FP32 running accumulation, 3 samples per stage, default optimized routing. PP is prompt processing, TG is token generation. Elapsed-time change is computed as baseline tok/s divided by FP32 tok/s minus 1.",
@@ -751,7 +751,7 @@
     "fp32": "fp32-attention-all-all-r1-summary.json",
     "case_manifest": {
       "format": "test-backend-ops --test-file generic exported-op format",
-      "input_kind": "Short cases: synthetic randomized inputs with finite F16 mask bias and no causal or sparse mask. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
+      "input_kind": "Short and long timing cases both use the test harness init_tensor_kq_mask, with randomized -INFINITY/zero blocks and finite values elsewhere. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
       "cases": [
         {
           "name": "qwen_d256_pp64_f16",
@@ -794,7 +794,7 @@
           "v100": "MMA",
           "turing": "MMA, existing GQA6 long-prompt ncols2=2 specialization"
         },
-        "input_kind": "Built-in long-Q8 fixture uses init_tensor_kq_mask with randomized -INFINITY and zero mask blocks. Inputs and masks are regenerated per process; shapes and configuration are matched."
+        "input_kind": "Same randomized block-mask initializer as the short generic cases; no model-specific causal mask."
       },
       "dispatch_note": "Dispatch below is inferred from unchanged fattn.cu routing for these exact shapes, not a profiler trace. No routing overrides are used."
     }
@@ -3115,7 +3115,7 @@
       ],
       "case_manifest": {
         "format": "test-backend-ops --test-file generic exported-op format",
-        "input_kind": "Short cases: synthetic randomized inputs with finite F16 mask bias and no causal or sparse mask. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
+        "input_kind": "Short and long timing cases both use the test harness init_tensor_kq_mask, with randomized -INFINITY/zero blocks and finite values elsewhere. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
         "cases": [
           {
             "name": "qwen_d256_pp64_f16",
@@ -3158,7 +3158,7 @@
             "v100": "MMA",
             "turing": "MMA, existing GQA6 long-prompt ncols2=2 specialization"
           },
-          "input_kind": "Built-in long-Q8 fixture uses init_tensor_kq_mask with randomized -INFINITY and zero mask blocks. Inputs and masks are regenerated per process; shapes and configuration are matched."
+          "input_kind": "Same randomized block-mask initializer as the short generic cases; no model-specific causal mask."
         },
         "dispatch_note": "Dispatch below is inferred from unchanged fattn.cu routing for these exact shapes, not a profiler trace. No routing overrides are used."
       }
@@ -3424,7 +3424,7 @@
       ],
       "case_manifest": {
         "format": "test-backend-ops --test-file generic exported-op format",
-        "input_kind": "Short cases: synthetic randomized inputs with finite F16 mask bias and no causal or sparse mask. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
+        "input_kind": "Short and long timing cases both use the test harness init_tensor_kq_mask, with randomized -INFINITY/zero blocks and finite values elsewhere. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
         "cases": [
           {
             "name": "qwen_d256_pp64_f16",
@@ -3467,7 +3467,7 @@
             "v100": "MMA",
             "turing": "MMA, existing GQA6 long-prompt ncols2=2 specialization"
           },
-          "input_kind": "Built-in long-Q8 fixture uses init_tensor_kq_mask with randomized -INFINITY and zero mask blocks. Inputs and masks are regenerated per process; shapes and configuration are matched."
+          "input_kind": "Same randomized block-mask initializer as the short generic cases; no model-specific causal mask."
         },
         "dispatch_note": "Dispatch below is inferred from unchanged fattn.cu routing for these exact shapes, not a profiler trace. No routing overrides are used."
       }
@@ -4072,5 +4072,15 @@
       "sha256": "7789efddddd54abab90338e2fd3d5eba4e7d709fd2186975b37e0fae9a77041a",
       "bytes": 18950
     }
-  }
+  },
+  "metadata_corrections": [
+    {
+      "date": "2026-12-05",
+      "description": "The prior finite-mask description for short generic FLASH_ATTN fixtures was incorrect. test_generic_op::initialize_tensors also calls init_tensor_kq_mask on source3. Both short and long timing fixtures use randomized blocks. This corrects descriptions only, not timings or original evidence-file hashes.",
+      "source": [
+        "tests/test-backend-ops.cpp:175-215",
+        "tests/test-backend-ops.cpp:11958"
+      ]
+    }
+  ]
 }

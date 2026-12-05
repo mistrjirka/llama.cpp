@@ -580,11 +580,7 @@ static __device__ __forceinline__ void flash_attn_tile_iter(
     // Calculate KQ softmax, write to shared KQ buffer, re-scale VKQ accumulators:
 #pragma unroll
     for (int jc0 = 0; jc0 < cpw; jc0 += KQ_cs) {
-#ifdef FAST_FP16_AVAILABLE
-        __align__(16) half  tmp[nbatch_fa/(np*warp_size)][KQ_cs];
-#else
-        __align__(16) float tmp[nbatch_fa/(np*warp_size)][KQ_cs];
-#endif // FAST_FP16_AVAILABLE
+        __align__(16) T_KQ tmp[nbatch_fa/(np*warp_size)][KQ_cs];
 
 #pragma unroll
         for (int jc1 = 0; jc1 < KQ_cs; ++jc1) {
@@ -599,7 +595,13 @@ static __device__ __forceinline__ void flash_attn_tile_iter(
                 const float val = !oob_check || i0 + (threadIdx.y % np)*warp_size + threadIdx.x < static_cast<uint32_t>(k_VKQ_sup) ?
                     expf(KQ_acc[(i0/(np*warp_size))*cpw + jc] - KQ_max[jc]) : 0.0f;
                 KQ_sum_add += val;
-                tmp[i0/(np*warp_size)][jc1] = val;
+                if constexpr (std::is_same_v<T_vec_dot, half2> && std::is_same_v<T_KQ, float>) {
+                    // Preserve the probability rounding of the half buffer, then
+                    // widen once here instead of once per consuming lane.
+                    tmp[i0/(np*warp_size)][jc1] = __half2float(__float2half_rn(val));
+                } else {
+                    tmp[i0/(np*warp_size)][jc1] = val;
+                }
             }
             KQ_sum[jc] = KQ_sum[jc]*KQ_max_scale + KQ_sum_add;
 
@@ -645,7 +647,8 @@ static __device__ __forceinline__ void flash_attn_tile_iter(
 #pragma unroll
         for (int k1 = 0; k1 < nbatch_V; k1 += np) {
             __align__(16) half2 V_k[(DVp/2)/warp_size];
-            __align__(16) half2 KQ_k[cpw];
+            using T_weight = std::conditional_t<std::is_same_v<T_KQ, float>, float, half2>;
+            __align__(16) T_weight KQ_k[cpw];
 
             constexpr int cpy_ne_D = cpy_ne/2 < (DVp/2)/warp_size ? cpy_ne/2 : (DVp/2)/warp_size;
 #pragma unroll
@@ -656,12 +659,16 @@ static __device__ __forceinline__ void flash_attn_tile_iter(
             for (int jc_VKQ_0 = 0; jc_VKQ_0 < cpw; jc_VKQ_0 += KQ_cs) {
                 const int jc_KQ = jc_VKQ_0/KQ_cs + (threadIdx.y / np)*(cpw/KQ_cs);
 
-                __align__(16) half tmp[KQ_cs];
-                ggml_cuda_memcpy_1<KQ_cs*sizeof(half)>(
+                __align__(16) T_KQ tmp[KQ_cs];
+                ggml_cuda_memcpy_1<KQ_cs*sizeof(T_KQ)>(
                     &tmp, KQ + jc_KQ*(nbatch_fa*KQ_cs) + (k0 + k1 + threadIdx.y % np)*KQ_cs);
 #pragma unroll
                 for (int jc_VKQ_1 = 0; jc_VKQ_1 < KQ_cs; ++jc_VKQ_1) {
-                    KQ_k[jc_VKQ_0+jc_VKQ_1] = __half2half2(tmp[jc_VKQ_1]);
+                    if constexpr (std::is_same_v<T_KQ, float>) {
+                        KQ_k[jc_VKQ_0+jc_VKQ_1] = tmp[jc_VKQ_1];
+                    } else {
+                        KQ_k[jc_VKQ_0+jc_VKQ_1] = __half2half2(tmp[jc_VKQ_1]);
+                    }
                 }
             }
 
@@ -671,10 +678,16 @@ static __device__ __forceinline__ void flash_attn_tile_iter(
                 for (int jc_VKQ_0 = 0; jc_VKQ_0 < cpw; ++jc_VKQ_0) {
 #ifdef GGML_CUDA_FA_TILE_FP32_ACC
                     const float2 value = __half22float2(V_k[i0/warp_size]);
-                    const float2 weight = __half22float2(KQ_k[jc_VKQ_0]);
                     float2 & acc = VKQ[jc_VKQ_0*((DVp/2)/warp_size) + i0/warp_size];
-                    acc.x = fmaf(value.x, weight.x, acc.x);
-                    acc.y = fmaf(value.y, weight.y, acc.y);
+                    if constexpr (std::is_same_v<T_KQ, float>) {
+                        const float weight = KQ_k[jc_VKQ_0];
+                        acc.x = fmaf(value.x, weight, acc.x);
+                        acc.y = fmaf(value.y, weight, acc.y);
+                    } else {
+                        const float2 weight = __half22float2(KQ_k[jc_VKQ_0]);
+                        acc.x = fmaf(value.x, weight.x, acc.x);
+                        acc.y = fmaf(value.y, weight.y, acc.y);
+                    }
 #else
                     VKQ[jc_VKQ_0*((DVp/2)/warp_size) + i0/warp_size] += V_k[i0/warp_size]*KQ_k[jc_VKQ_0];
 #endif
@@ -844,7 +857,14 @@ static __global__ void flash_attn_tile(
 #else
     __shared__ half2 KV_tmp[nbatch_fa * (nbatch_K/2 + cpy_ne) + DVp-DV];
 #endif
-    __shared__ half  KQ[ncols * nbatch_fa];
+#if defined(GGML_CUDA_FA_TILE_FP32_ACC) && __CUDA_ARCH__ == 700
+    // Keep half-rounded probabilities in float shared storage for the Volta
+    // indexed-bias prompt tile. Q/K/V staging and the tile geometry stay unchanged.
+    using T_KQ_shared = std::conditional_t<DKQ == 128 && DV == 128 && bias_indexed && ncols == 32, float, half>;
+#else
+    using T_KQ_shared = half;
+#endif
+    __shared__ T_KQ_shared KQ[ncols * nbatch_fa];
 #ifdef GGML_CUDA_FA_TILE_FP32_ACC
     __align__(16) float2 VKQ[cpw * ((DVp/2)/warp_size)] = {{0.0f, 0.0f}};
 #else

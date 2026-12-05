@@ -2,6 +2,8 @@
 
 Measured on 2026-12-05. Code commit: `045dff3d8e7f26b8f4fea0dfa4931dbfc8eaf2cf`.
 
+Follow-up: [V100 Inkling 100K tuning](inkling-v100-fp32-tuning-20261205.md) reduces the cached-prompt penalty to 12.32% in a new matched comparison. The measurements below describe the original implementation.
+
 FP32 value accumulation adds 4.21% prompt-processing time for Inkling on V100 at 8K cached context, 1.66% on RTX 2080 Ti at 8K, and 13.35% on V100 at 100K. Generation speed is unchanged within the observed variation. Independent attention error falls by 3.71x to 11.68x. The strict Qwen output-equivalence gate still fails.
 
 The option is experimental and defaults to OFF. The V100 D256 matrix-attention implementation has a large register-spill cost, so these results do not support enabling it globally without further work.
@@ -43,7 +45,7 @@ The three samples establish an observed cost, not a confidence interval. Generat
 
 ## Isolated D256 attention timings
 
-These use synthetic inputs with identical shapes, with three process repetitions per shape and GPU. They measure attention operations, not full Qwen inference. The short F16 cases have 24 query heads and two KV heads. The long Q8 case has 12 query heads and two KV heads. The short fixtures have finite masks and no causal or sparse mask. The built-in long-Q8 fixture uses randomized -INFINITY and zero mask blocks. Each process regenerates inputs, so these are matched shapes and configurations, not bit-identical random data.
+These use synthetic inputs with identical shapes, with three process repetitions per shape and GPU. They measure attention operations, not full Qwen inference. The short F16 cases have 24 query heads and two KV heads. The long Q8 case has 12 query heads and two KV heads. Both the short generic fixtures and the built-in long-Q8 fixture use the test harness randomized block masks, including -INFINITY and zero blocks. These are not model-derived causal masks. Each process regenerates inputs, so these are matched shapes and configurations, not bit-identical random data. The earlier finite-mask description of the short fixtures was corrected after checking test_generic_op::initialize_tensors and init_tensor_kq_mask.
 
 Dispatch labels follow the unchanged routing code for the recorded shapes and cleared environment. They were not captured with a runtime profiler.
 
