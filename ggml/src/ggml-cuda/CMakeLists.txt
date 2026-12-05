@@ -131,6 +131,11 @@ if (CUDAToolkit_FOUND)
 
     target_link_libraries(ggml-cuda PRIVATE ${CMAKE_DL_LIBS})
 
+    if (GGML_CUDA_FA_FP32_ACC)
+        target_compile_definitions(ggml-cuda PRIVATE GGML_CUDA_FA_FP32_ACC)
+        message(STATUS "NVIDIA FlashAttention F32 value accumulation enabled")
+    endif()
+
     if (GGML_CUDA_GRAPHS)
         add_compile_definitions(GGML_CUDA_USE_GRAPHS)
     endif()
