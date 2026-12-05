@@ -1,0 +1,4076 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-05",
+  "timezone": "Europe/Prague",
+  "experiment": "FP32 FlashAttention value accumulation",
+  "source_commit": "045dff3d8e7f26b8f4fea0dfa4931dbfc8eaf2cf",
+  "source_parent": "2feb0e07d6bdbda59e397bbd9ff3b0b71a14eb10",
+  "baseline_binary_embedded_commit": "2e827683e",
+  "baseline_source_equivalence": "No differences under ggml, src, include, common, tools or tests between baseline binary code commit 2e827683e and source parent 2feb0e07d.",
+  "candidate_binary_embedded_commit": "2feb0e07d",
+  "candidate_source_patch_sha256": "6dd2c7807cb39b34291cec7eaaa154b3f774e18434c489a419dae4c54af5b23b",
+  "build_option": {
+    "name": "GGML_CUDA_FA_FP32_ACC",
+    "default": "OFF",
+    "measured_candidate": "ON",
+    "supported_tested_architectures": [
+      "SM70",
+      "SM75"
+    ]
+  },
+  "scope": "NVIDIA MMA and TILE value accumulation, online rescaling, sink rescaling and output combine. KV/input/probability staging is unchanged. VEC generation already uses float accumulation.",
+  "raw_directory": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205",
+  "methodology": {
+    "timing": "Three repetitions per stage or shape. GPU timing workloads ran sequentially without concurrent compute. Baseline model binaries match the frozen snapshot. Both variants use matching per-build shared libraries and unchanged binary hashes.",
+    "slowdown_definition": "baseline tokens_per_second / candidate tokens_per_second - 1, or candidate microseconds / baseline microseconds - 1",
+    "spread": "Reported plus/minus values are sample standard deviations across three observations, not confidence intervals.",
+    "limits": [
+      "Synthetic attention timings are not Qwen model throughput.",
+      "Dispatch is inferred from exact input shapes and unchanged source routing, not a profiler trace.",
+      "Compiler stack and instruction counts are static evidence, not measured dynamic spill traffic.",
+      "The two-layer Qwen slice is a numerical diagnostic, not a model-quality benchmark.",
+      "Improved operator error does not establish improved full-model quality or pass the strict output-equivalence gate.",
+      "Only the ON path was freshly compiled; OFF branches were source-reviewed and the preserved original build supplies the baseline."
+    ],
+    "attention_inputs": "Each process regenerates inputs. Short fixtures use finite masks. The built-in long-Q8 fixture uses randomized -INFINITY/zero block masks. Shapes and configuration are matched, not bit-identical random data."
+  },
+  "inkling": {
+    "description": "Matched Inkling FP16 running attention accumulation baseline versus experimental FP32 running accumulation, 3 samples per stage, default optimized routing. PP is prompt processing, TG is token generation. Elapsed-time change is computed as baseline tok/s divided by FP32 tok/s minus 1.",
+    "model": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+    "configuration": {
+      "cache_k": "q8_0",
+      "cache_v": "q8_0",
+      "flash_attention": "on",
+      "gpu_layers": 99,
+      "batch": 2048,
+      "threads": 24,
+      "repetitions": 3
+    },
+    "results": [
+      {
+        "case": "v100-8k",
+        "stage": "PP",
+        "prompt_tokens": 512,
+        "generation_tokens": 0,
+        "cached_tokens": 8192,
+        "ubatch": 512,
+        "baseline": {
+          "mean_tok_s": 837.13186,
+          "stdev_tok_s": 8.981504,
+          "samples_tok_s": [
+            826.813,
+            843.19,
+            841.392
+          ],
+          "mean_ns": 611659347,
+          "stdev_ns": 6601614,
+          "samples_ns": [
+            619245228,
+            607217638,
+            608515177
+          ],
+          "build_commit": "2e827683e"
+        },
+        "fp32": {
+          "mean_tok_s": 803.300641,
+          "stdev_tok_s": 9.051424,
+          "samples_tok_s": [
+            793.391,
+            811.133,
+            805.378
+          ],
+          "mean_ns": 637424490,
+          "stdev_ns": 7209207,
+          "samples_ns": [
+            645331050,
+            631215822,
+            635726599
+          ],
+          "build_commit": "2feb0e07d"
+        },
+        "elapsed_time_ratio": 1.0421152645389211,
+        "elapsed_time_increase_pct": 4.2115264538921116,
+        "throughput_change_pct": -4.041324983139449
+      },
+      {
+        "case": "v100-8k",
+        "stage": "TG",
+        "prompt_tokens": 0,
+        "generation_tokens": 64,
+        "cached_tokens": 8192,
+        "ubatch": 512,
+        "baseline": {
+          "mean_tok_s": 47.599131,
+          "stdev_tok_s": 0.34083,
+          "samples_tok_s": [
+            47.2056,
+            47.7901,
+            47.8017
+          ],
+          "mean_ns": 1344608505,
+          "stdev_ns": 9668034,
+          "samples_ns": [
+            1355770469,
+            1339189208,
+            1338865840
+          ],
+          "build_commit": "2e827683e"
+        },
+        "fp32": {
+          "mean_tok_s": 47.70563,
+          "stdev_tok_s": 0.339195,
+          "samples_tok_s": [
+            47.314,
+            47.9008,
+            47.9022
+          ],
+          "mean_ns": 1341606123,
+          "stdev_ns": 9578372,
+          "samples_ns": [
+            1352666253,
+            1336095249,
+            1336056867
+          ],
+          "build_commit": "2feb0e07d"
+        },
+        "elapsed_time_ratio": 0.9977675800529204,
+        "elapsed_time_increase_pct": -0.2232419947079567,
+        "throughput_change_pct": 0.22374147965011915
+      },
+      {
+        "case": "turing-8k",
+        "stage": "PP",
+        "prompt_tokens": 512,
+        "generation_tokens": 0,
+        "cached_tokens": 8192,
+        "ubatch": 128,
+        "baseline": {
+          "mean_tok_s": 484.848951,
+          "stdev_tok_s": 1.229534,
+          "samples_tok_s": [
+            484.489,
+            486.218,
+            483.84
+          ],
+          "mean_ns": 1056003508,
+          "stdev_ns": 2675210,
+          "samples_ns": [
+            1056784048,
+            1053024837,
+            1058201639
+          ],
+          "build_commit": "2e827683e"
+        },
+        "fp32": {
+          "mean_tok_s": 476.943705,
+          "stdev_tok_s": 1.21435,
+          "samples_tok_s": [
+            476.294,
+            478.345,
+            476.192
+          ],
+          "mean_ns": 1073506588,
+          "stdev_ns": 2729283,
+          "samples_ns": [
+            1074966276,
+            1070357866,
+            1075195622
+          ],
+          "build_commit": "2feb0e07d"
+        },
+        "elapsed_time_ratio": 1.0165747989062985,
+        "elapsed_time_increase_pct": 1.6574798906298538,
+        "throughput_change_pct": -1.630455419919008
+      },
+      {
+        "case": "turing-8k",
+        "stage": "TG",
+        "prompt_tokens": 0,
+        "generation_tokens": 64,
+        "cached_tokens": 8192,
+        "ubatch": 128,
+        "baseline": {
+          "mean_tok_s": 53.321637,
+          "stdev_tok_s": 0.419166,
+          "samples_tok_s": [
+            52.8377,
+            53.5705,
+            53.5567
+          ],
+          "mean_ns": 1200312891,
+          "stdev_ns": 9478735,
+          "samples_ns": [
+            1211256540,
+            1194686682,
+            1194995451
+          ],
+          "build_commit": "2e827683e"
+        },
+        "fp32": {
+          "mean_tok_s": 53.124009,
+          "stdev_tok_s": 0.428172,
+          "samples_tok_s": [
+            52.6296,
+            53.369,
+            53.3735
+          ],
+          "mean_ns": 1204780768,
+          "stdev_ns": 9755826,
+          "samples_ns": [
+            1216045604,
+            1199198915,
+            1199097786
+          ],
+          "build_commit": "2feb0e07d"
+        },
+        "elapsed_time_ratio": 1.0037201258662538,
+        "elapsed_time_increase_pct": 0.37201258662538095,
+        "throughput_change_pct": -0.37063378230491884
+      },
+      {
+        "case": "v100-100k",
+        "stage": "PP",
+        "prompt_tokens": 1024,
+        "generation_tokens": 0,
+        "cached_tokens": 100000,
+        "ubatch": 512,
+        "baseline": {
+          "mean_tok_s": 432.532364,
+          "stdev_tok_s": 0.991105,
+          "samples_tok_s": [
+            433.606,
+            432.337,
+            431.653
+          ],
+          "mean_ns": 2367461182,
+          "stdev_ns": 5421289,
+          "samples_ns": [
+            2361588556,
+            2368520110,
+            2372274880
+          ],
+          "build_commit": "2e827683e"
+        },
+        "fp32": {
+          "mean_tok_s": 381.575745,
+          "stdev_tok_s": 1.859091,
+          "samples_tok_s": [
+            379.779,
+            381.457,
+            383.492
+          ],
+          "mean_ns": 2683651179,
+          "stdev_ns": 13069179,
+          "samples_ns": [
+            2696304138,
+            2684447229,
+            2670202170
+          ],
+          "build_commit": "2feb0e07d"
+        },
+        "elapsed_time_ratio": 1.1335426050206623,
+        "elapsed_time_increase_pct": 13.354260502066229,
+        "throughput_change_pct": -11.780995652847837
+      },
+      {
+        "case": "v100-100k",
+        "stage": "TG",
+        "prompt_tokens": 0,
+        "generation_tokens": 64,
+        "cached_tokens": 100000,
+        "ubatch": 512,
+        "baseline": {
+          "mean_tok_s": 37.959006,
+          "stdev_tok_s": 0.20713,
+          "samples_tok_s": [
+            37.72,
+            38.0855,
+            38.0715
+          ],
+          "mean_ns": 1686062982,
+          "stdev_ns": 9229224,
+          "samples_ns": [
+            1696714009,
+            1680428748,
+            1681046189
+          ],
+          "build_commit": "2e827683e"
+        },
+        "fp32": {
+          "mean_tok_s": 38.005619,
+          "stdev_tok_s": 0.23223,
+          "samples_tok_s": [
+            37.7375,
+            38.1409,
+            38.1385
+          ],
+          "mean_ns": 1684003609,
+          "stdev_ns": 10326401,
+          "samples_ns": [
+            1695927364,
+            1677990652,
+            1678092811
+          ],
+          "build_commit": "2feb0e07d"
+        },
+        "elapsed_time_ratio": 0.9987735234624122,
+        "elapsed_time_increase_pct": -0.1226476537587784,
+        "throughput_change_pct": 0.12279826294714358
+      }
+    ],
+    "runs": [
+      {
+        "case": "v100-8k",
+        "baseline_metadata": "current-v100-8k-r1.meta.json",
+        "fp32_metadata": "fp32-v100-8k-r1.meta.json",
+        "baseline_process_wall_seconds": 22.362864387920126,
+        "fp32_process_wall_seconds": 22.662916915025562,
+        "baseline_command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-bench",
+          "-m",
+          "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+          "-p",
+          "512",
+          "-n",
+          "64",
+          "-d",
+          "8192",
+          "-ngl",
+          "99",
+          "-fa",
+          "on",
+          "-ctk",
+          "q8_0",
+          "-ctv",
+          "q8_0",
+          "-b",
+          "2048",
+          "-ub",
+          "512",
+          "-t",
+          "24",
+          "-r",
+          "3",
+          "--progress",
+          "-o",
+          "jsonl"
+        ],
+        "fp32_command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "-m",
+          "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+          "-p",
+          "512",
+          "-n",
+          "64",
+          "-d",
+          "8192",
+          "-ngl",
+          "99",
+          "-fa",
+          "on",
+          "-ctk",
+          "q8_0",
+          "-ctv",
+          "q8_0",
+          "-b",
+          "2048",
+          "-ub",
+          "512",
+          "-t",
+          "24",
+          "-r",
+          "3",
+          "--progress",
+          "-o",
+          "jsonl"
+        ],
+        "baseline_binary_identity": {
+          "llama-bench": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-bench",
+            "sha256": "c82ecaebebd020ac56dcc224574d4e1711cdbf450b0ce34ab6087b0c011fc151",
+            "bytes": 15992
+          },
+          "libllama-bench-impl.so": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libllama-bench-impl.so",
+            "sha256": "59bf15c639e99537dec46807eaf27436250450925d6af50fc2e8e5492f2b0296",
+            "bytes": 464384
+          },
+          "libllama.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libllama.so.1.1.1",
+            "sha256": "4b30d3bbf1d5eab490c3bea0bdf0550afd77748d3f31fd1ad83353fc89c660d9",
+            "bytes": 6486136
+          },
+          "libggml-cuda.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libggml-cuda.so.1.2.0",
+            "sha256": "7f73dfb6bf013e835f39f2e537e419c4598442624f07ecea246171751143fe42",
+            "bytes": 75302352
+          },
+          "libggml-base.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libggml-base.so.1.2.0",
+            "sha256": "a570c833aae19a55492f50ce6c6e1be82bdc9cc11d62694348370e211d12bf1a",
+            "bytes": 988688
+          }
+        },
+        "fp32_binary_identity": {
+          "llama-bench": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+            "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+            "bytes": 15992
+          },
+          "libllama-bench-impl.so": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+            "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+            "bytes": 464384
+          },
+          "libllama.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+            "sha256": "16e8060dba7efb931c1f5b6f1819495fb2e670686d34e568b785a58ece710a3b",
+            "bytes": 6486136
+          },
+          "libggml-cuda.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+            "sha256": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+            "bytes": 77866448
+          },
+          "libggml-base.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+            "sha256": "5b33dcfc6cf549467bbeac7b44661bdfb3f142fc5898c01a4214384933861962",
+            "bytes": 988688
+          }
+        }
+      },
+      {
+        "case": "turing-8k",
+        "baseline_metadata": "current-turing-8k-r1.meta.json",
+        "fp32_metadata": "fp32-turing-8k-r1.meta.json",
+        "baseline_process_wall_seconds": 30.628419062122703,
+        "fp32_process_wall_seconds": 30.929736747872084,
+        "baseline_command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-bench",
+          "-m",
+          "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+          "-p",
+          "512",
+          "-n",
+          "64",
+          "-d",
+          "8192",
+          "-ngl",
+          "99",
+          "-fa",
+          "on",
+          "-ctk",
+          "q8_0",
+          "-ctv",
+          "q8_0",
+          "-b",
+          "2048",
+          "-ub",
+          "128",
+          "-t",
+          "24",
+          "-r",
+          "3",
+          "--progress",
+          "-o",
+          "jsonl"
+        ],
+        "fp32_command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "-m",
+          "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+          "-p",
+          "512",
+          "-n",
+          "64",
+          "-d",
+          "8192",
+          "-ngl",
+          "99",
+          "-fa",
+          "on",
+          "-ctk",
+          "q8_0",
+          "-ctv",
+          "q8_0",
+          "-b",
+          "2048",
+          "-ub",
+          "128",
+          "-t",
+          "24",
+          "-r",
+          "3",
+          "--progress",
+          "-o",
+          "jsonl"
+        ],
+        "baseline_binary_identity": {
+          "llama-bench": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-bench",
+            "sha256": "c82ecaebebd020ac56dcc224574d4e1711cdbf450b0ce34ab6087b0c011fc151",
+            "bytes": 15992
+          },
+          "libllama-bench-impl.so": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libllama-bench-impl.so",
+            "sha256": "59bf15c639e99537dec46807eaf27436250450925d6af50fc2e8e5492f2b0296",
+            "bytes": 464384
+          },
+          "libllama.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libllama.so.1.1.1",
+            "sha256": "4b30d3bbf1d5eab490c3bea0bdf0550afd77748d3f31fd1ad83353fc89c660d9",
+            "bytes": 6486136
+          },
+          "libggml-cuda.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libggml-cuda.so.1.2.0",
+            "sha256": "7f73dfb6bf013e835f39f2e537e419c4598442624f07ecea246171751143fe42",
+            "bytes": 75302352
+          },
+          "libggml-base.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libggml-base.so.1.2.0",
+            "sha256": "a570c833aae19a55492f50ce6c6e1be82bdc9cc11d62694348370e211d12bf1a",
+            "bytes": 988688
+          }
+        },
+        "fp32_binary_identity": {
+          "llama-bench": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+            "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+            "bytes": 15992
+          },
+          "libllama-bench-impl.so": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+            "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+            "bytes": 464384
+          },
+          "libllama.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+            "sha256": "16e8060dba7efb931c1f5b6f1819495fb2e670686d34e568b785a58ece710a3b",
+            "bytes": 6486136
+          },
+          "libggml-cuda.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+            "sha256": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+            "bytes": 77866448
+          },
+          "libggml-base.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+            "sha256": "5b33dcfc6cf549467bbeac7b44661bdfb3f142fc5898c01a4214384933861962",
+            "bytes": 988688
+          }
+        }
+      },
+      {
+        "case": "v100-100k",
+        "baseline_metadata": "current-v100-100k-r1.meta.json",
+        "fp32_metadata": "fp32-v100-100k-r1.meta.json",
+        "baseline_process_wall_seconds": 193.08478125790134,
+        "fp32_process_wall_seconds": 210.90971139608882,
+        "baseline_command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-bench",
+          "-m",
+          "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+          "-p",
+          "1024",
+          "-n",
+          "64",
+          "-d",
+          "100000",
+          "-ngl",
+          "99",
+          "-fa",
+          "on",
+          "-ctk",
+          "q8_0",
+          "-ctv",
+          "q8_0",
+          "-b",
+          "2048",
+          "-ub",
+          "512",
+          "-t",
+          "24",
+          "-r",
+          "3",
+          "--progress",
+          "-o",
+          "jsonl"
+        ],
+        "fp32_command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "-m",
+          "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+          "-p",
+          "1024",
+          "-n",
+          "64",
+          "-d",
+          "100000",
+          "-ngl",
+          "99",
+          "-fa",
+          "on",
+          "-ctk",
+          "q8_0",
+          "-ctv",
+          "q8_0",
+          "-b",
+          "2048",
+          "-ub",
+          "512",
+          "-t",
+          "24",
+          "-r",
+          "3",
+          "--progress",
+          "-o",
+          "jsonl"
+        ],
+        "baseline_binary_identity": {
+          "llama-bench": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-bench",
+            "sha256": "c82ecaebebd020ac56dcc224574d4e1711cdbf450b0ce34ab6087b0c011fc151",
+            "bytes": 15992
+          },
+          "libllama-bench-impl.so": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libllama-bench-impl.so",
+            "sha256": "59bf15c639e99537dec46807eaf27436250450925d6af50fc2e8e5492f2b0296",
+            "bytes": 464384
+          },
+          "libllama.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libllama.so.1.1.1",
+            "sha256": "4b30d3bbf1d5eab490c3bea0bdf0550afd77748d3f31fd1ad83353fc89c660d9",
+            "bytes": 6486136
+          },
+          "libggml-cuda.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libggml-cuda.so.1.2.0",
+            "sha256": "7f73dfb6bf013e835f39f2e537e419c4598442624f07ecea246171751143fe42",
+            "bytes": 75302352
+          },
+          "libggml-base.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/libggml-base.so.1.2.0",
+            "sha256": "a570c833aae19a55492f50ce6c6e1be82bdc9cc11d62694348370e211d12bf1a",
+            "bytes": 988688
+          }
+        },
+        "fp32_binary_identity": {
+          "llama-bench": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+            "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+            "bytes": 15992
+          },
+          "libllama-bench-impl.so": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+            "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+            "bytes": 464384
+          },
+          "libllama.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+            "sha256": "16e8060dba7efb931c1f5b6f1819495fb2e670686d34e568b785a58ece710a3b",
+            "bytes": 6486136
+          },
+          "libggml-cuda.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+            "sha256": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+            "bytes": 77866448
+          },
+          "libggml-base.so.1": {
+            "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+            "sha256": "5b33dcfc6cf549467bbeac7b44661bdfb3f142fc5898c01a4214384933861962",
+            "bytes": 988688
+          }
+        }
+      }
+    ]
+  },
+  "attention": {
+    "results": [
+      {
+        "gpu": "v100",
+        "name": "qwen_d256_pp64_f16",
+        "baseline_us": 114.964964,
+        "baseline_stdev_us": 1.5770975682528345,
+        "fp32_us": 342.530894,
+        "fp32_stdev_us": 1.9912129829586427,
+        "time_increase_pct": 197.9437230981084,
+        "time_ratio": 2.979437230981084
+      },
+      {
+        "gpu": "v100",
+        "name": "qwen_d256_gather32_f16",
+        "baseline_us": 52.274043666666664,
+        "baseline_stdev_us": 0.13088796332869593,
+        "fp32_us": 55.54566466666667,
+        "fp32_stdev_us": 1.3184674183696528,
+        "time_increase_pct": 6.258595605999018,
+        "time_ratio": 1.0625859560599902
+      },
+      {
+        "gpu": "v100",
+        "name": "qwen_d256_long_q8",
+        "baseline_us": 27198.315315333333,
+        "baseline_stdev_us": 53.9656662318837,
+        "fp32_us": 97249.242424,
+        "fp32_stdev_us": 146.1171653227515,
+        "time_increase_pct": 257.5561254309554,
+        "time_ratio": 3.575561254309554
+      },
+      {
+        "gpu": "turing",
+        "name": "qwen_d256_pp64_f16",
+        "baseline_us": 103.47647,
+        "baseline_stdev_us": 2.7918632174966964,
+        "fp32_us": 129.36100566666667,
+        "fp32_stdev_us": 1.9170713506206085,
+        "time_increase_pct": 25.01490016683663,
+        "time_ratio": 1.2501490016683663
+      },
+      {
+        "gpu": "turing",
+        "name": "qwen_d256_gather32_f16",
+        "baseline_us": 59.190876333333335,
+        "baseline_stdev_us": 0.0583734079554522,
+        "fp32_us": 61.36687333333333,
+        "fp32_stdev_us": 0.09208995341693509,
+        "time_increase_pct": 3.6762371750434397,
+        "time_ratio": 1.0367623717504344
+      },
+      {
+        "gpu": "turing",
+        "name": "qwen_d256_long_q8",
+        "baseline_us": 33858.666666666664,
+        "baseline_stdev_us": 486.4910002593396,
+        "fp32_us": 36176.797619,
+        "fp32_stdev_us": 333.0563288489339,
+        "time_increase_pct": 6.846492140860039,
+        "time_ratio": 1.0684649214086004
+      }
+    ],
+    "baseline": "baseline-attention-all-all-r1-summary.json",
+    "fp32": "fp32-attention-all-all-r1-summary.json",
+    "case_manifest": {
+      "format": "test-backend-ops --test-file generic exported-op format",
+      "input_kind": "Short cases: synthetic randomized inputs with finite F16 mask bias and no causal or sparse mask. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
+      "cases": [
+        {
+          "name": "qwen_d256_pp64_f16",
+          "queries": 64,
+          "cache_rows": 1280,
+          "query_heads": 24,
+          "kv_heads": 2,
+          "streams": 1,
+          "cache_type": "f16",
+          "expected_dispatch": {
+            "v100": "MMA FP16 input",
+            "turing": "MMA FP16 input"
+          }
+        },
+        {
+          "name": "qwen_d256_gather32_f16",
+          "queries": 1,
+          "cache_rows": 256,
+          "query_heads": 24,
+          "kv_heads": 2,
+          "streams": 32,
+          "cache_type": "f16",
+          "expected_dispatch": {
+            "v100": "TILE, because 1 query times ncols2=4 is <=16",
+            "turing": "MMA FP16 input"
+          }
+        }
+      ],
+      "precision_request": 10,
+      "op_id": 71,
+      "long_q8_existing_case": {
+        "regex": "^hsk=256,hsv=256,nh=2,nr23=\\[6,1\\],kv=101120,nb=1000,",
+        "source": "tests/test-backend-ops.cpp make_test_cases_perf long-context production geometry",
+        "queries": 1000,
+        "cache_rows": 101120,
+        "query_heads": 12,
+        "kv_heads": 2,
+        "cache_type": "q8_0",
+        "expected_dispatch": {
+          "v100": "MMA",
+          "turing": "MMA, existing GQA6 long-prompt ncols2=2 specialization"
+        },
+        "input_kind": "Built-in long-Q8 fixture uses init_tensor_kq_mask with randomized -INFINITY and zero mask blocks. Inputs and masks are regenerated per process; shapes and configuration are matched."
+      },
+      "dispatch_note": "Dispatch below is inferred from unchanged fattn.cu routing for these exact shapes, not a profiler trace. No routing overrides are used."
+    }
+  },
+  "precision": {
+    "gpus": {
+      "v100": [
+        {
+          "case": "tile_q8_random7",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000121425515764,
+              "relative_l2": 0.00159155337347,
+              "nmse": 2.53304214061e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.67782081442e-05,
+              "relative_l2": 0.000269679173799,
+              "nmse": 7.27268567809e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 5.901654736810462
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000122680159139,
+              "relative_l2": 0.0015819602774,
+              "nmse": 2.50259831927e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.26134701554e-05,
+              "relative_l2": 0.000199840257215,
+              "nmse": 3.99361284036e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 7.916124105555135
+          }
+        },
+        {
+          "case": "tile_q8_rows7",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000174097942473,
+              "relative_l2": 0.00165439379571,
+              "nmse": 2.73701883128e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.89027789416e-05,
+              "relative_l2": 0.000276226579081,
+              "nmse": 7.63011229908e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 5.989263600968933
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000169040838441,
+              "relative_l2": 0.0016419441632,
+              "nmse": 2.69598063507e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.43391650891e-05,
+              "relative_l2": 0.00020477858526,
+              "nmse": 4.1934268981e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 8.018143894857378
+          }
+        },
+        {
+          "case": "tile_q8_uniform4",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000358406072235,
+              "relative_l2": 0.000523711787018,
+              "nmse": 2.74274035862e-07,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 3.66079914038e-05,
+              "relative_l2": 0.000142738482323,
+              "nmse": 2.0374274336e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 3.669030092620035
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000358734353424,
+              "relative_l2": 0.000523559170446,
+              "nmse": 2.74114204958e-07,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 3.54950844372e-05,
+              "relative_l2": 0.000141296536347,
+              "nmse": 1.99647111835e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 3.7053928141609127
+          }
+        },
+        {
+          "case": "tile_q8_random64",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.00014601748217,
+              "relative_l2": 0.00214714199683,
+              "nmse": 4.61021875456e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.52396847889e-05,
+              "relative_l2": 0.000265406999855,
+              "nmse": 7.04408755723e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 8.089997618763068
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000143045715783,
+              "relative_l2": 0.00214074350172,
+              "nmse": 4.58278274015e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.10871296355e-05,
+              "relative_l2": 0.000198174948273,
+              "nmse": 3.9273310123e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 10.80229120973946
+          }
+        },
+        {
+          "case": "mma_f16_normal64",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000133392690467,
+              "relative_l2": 0.00131548834311,
+              "nmse": 1.73050958085e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.59417627549e-05,
+              "relative_l2": 0.000202578028564,
+              "nmse": 4.10378576568e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 6.493736524316114
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000132414178588,
+              "relative_l2": 0.00131509548232,
+              "nmse": 1.72947612762e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.54637701865e-05,
+              "relative_l2": 0.000200169405011,
+              "nmse": 4.00677907023e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 6.569912531077019
+          }
+        },
+        {
+          "case": "mma_f16_gather64",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.00028475116353,
+              "relative_l2": 0.00241025692569,
+              "nmse": 5.80933844784e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.70247976766e-05,
+              "relative_l2": 0.00021229884209,
+              "nmse": 4.50707983527e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 11.353132697107306
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000284292943902,
+              "relative_l2": 0.00241007163799,
+              "nmse": 5.80844530022e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.67318953091e-05,
+              "relative_l2": 0.000210013081765,
+              "nmse": 4.41054945126e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 11.47581673358242
+          }
+        }
+      ],
+      "turing": [
+        {
+          "case": "tile_q8_random7",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000188733001702,
+              "relative_l2": 0.001735025347,
+              "nmse": 3.01031295473e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.6783829829e-05,
+              "relative_l2": 0.00026948534383,
+              "nmse": 7.26223505394e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 6.438292050845295
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000186864552256,
+              "relative_l2": 0.00172471175826,
+              "nmse": 2.97463064909e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.29982937395e-05,
+              "relative_l2": 0.000199760470246,
+              "nmse": 3.99042454728e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 8.63389917002128
+          }
+        },
+        {
+          "case": "tile_q8_rows7",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000142860232832,
+              "relative_l2": 0.00176021304434,
+              "nmse": 3.09834996147e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.8483683783e-05,
+              "relative_l2": 0.000276735287776,
+              "nmse": 7.65824195007e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 6.360638205868357
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000146839379497,
+              "relative_l2": 0.00175366224651,
+              "nmse": 3.07533127484e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.41547632193e-05,
+              "relative_l2": 0.000204415764826,
+              "nmse": 4.17858049092e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 8.578899225325054
+          }
+        },
+        {
+          "case": "tile_q8_uniform4",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000411727576037,
+              "relative_l2": 0.000589446505879,
+              "nmse": 3.47447183293e-07,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 3.67640891406e-05,
+              "relative_l2": 0.000143175750553,
+              "nmse": 2.04992955465e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 4.11694371150373
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000411433779251,
+              "relative_l2": 0.000589319759405,
+              "nmse": 3.47297778826e-07,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 3.56440960491e-05,
+              "relative_l2": 0.000141733846515,
+              "nmse": 2.00884832478e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 4.157932448003032
+          }
+        },
+        {
+          "case": "tile_q8_random64",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000151051051863,
+              "relative_l2": 0.00235010410066,
+              "nmse": 5.52298928394e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.58399221882e-05,
+              "relative_l2": 0.000266178508614,
+              "nmse": 7.08509984481e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 8.829052777014445
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000151856499016,
+              "relative_l2": 0.00234384332359,
+              "nmse": 5.49360152554e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.06775788598e-05,
+              "relative_l2": 0.000200756723932,
+              "nmse": 4.03032622038e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 11.67504269687078
+          }
+        },
+        {
+          "case": "mma_f16_normal64",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000150514927093,
+              "relative_l2": 0.0012707946505,
+              "nmse": 1.61491904374e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.72996976143e-05,
+              "relative_l2": 0.000208295536162,
+              "nmse": 4.3387030385e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 6.100921190704974
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.00015042693847,
+              "relative_l2": 0.00127050068036,
+              "nmse": 1.61417197881e-06,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.67417843495e-05,
+              "relative_l2": 0.000205848237562,
+              "nmse": 4.23734969075e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 6.172026029503091
+          }
+        },
+        {
+          "case": "mma_f16_gather64",
+          "raw_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000101267901953,
+              "relative_l2": 0.000920253204704,
+              "nmse": 8.46865960768e-07,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.78192827815e-05,
+              "relative_l2": 0.00020932977075,
+              "nmse": 4.38189529222e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 4.39618885267422
+          },
+          "effective_input_fp64": {
+            "baseline": {
+              "max_abs": 0.000100664240432,
+              "relative_l2": 0.000919681939544,
+              "nmse": 8.45814869924e-07,
+              "finite": true
+            },
+            "fp32": {
+              "max_abs": 1.80751935807e-05,
+              "relative_l2": 0.000206827047544,
+              "nmse": 4.27774275957e-08,
+              "finite": true
+            },
+            "relative_l2_improvement_factor": 4.4466231591317795
+          }
+        }
+      ]
+    },
+    "methodology": "precision-methodology.json"
+  },
+  "qwen_fixture": {
+    "fixed_gates": {
+      "max_abs": 0.02,
+      "relative_l2": 0.001,
+      "finite": true,
+      "argmax_agreement": true
+    },
+    "gpus": {
+      "v100": {
+        "runtime_all_modes_pass": true,
+        "seconds": 5.2695068379398435,
+        "baseline_normal_vs_gather": {
+          "candidate": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/volta-gather-r1.bin",
+          "pass": false,
+          "phases": [
+            {
+              "phase": "prefill",
+              "finite": true,
+              "max_abs": 0.02328050136566162,
+              "relative_l2": 0.005684130865076906,
+              "argmax_agreement": true,
+              "reference_argmax": 144853,
+              "candidate_argmax": 144853,
+              "reference_top_two_margin": 0.04003000259399414,
+              "candidate_top_two_margin": 0.04010725021362305,
+              "pass": false
+            },
+            {
+              "phase": "decode",
+              "finite": true,
+              "max_abs": 0.028505802154541016,
+              "relative_l2": 0.009438082896248354,
+              "argmax_agreement": true,
+              "reference_argmax": 215138,
+              "candidate_argmax": 215138,
+              "reference_top_two_margin": 0.021171092987060547,
+              "candidate_top_two_margin": 0.029715776443481445,
+              "pass": false
+            }
+          ]
+        },
+        "fp32_normal_vs_gather": {
+          "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-gather-r1.bin",
+          "pass": false,
+          "phases": [
+            {
+              "phase": "prefill",
+              "finite": true,
+              "max_abs": 0.02361530065536499,
+              "relative_l2": 0.0050088861958228125,
+              "argmax_agreement": true,
+              "reference_argmax": 144853,
+              "candidate_argmax": 144853,
+              "reference_top_two_margin": 0.04242229461669922,
+              "candidate_top_two_margin": 0.05020451545715332,
+              "pass": false
+            },
+            {
+              "phase": "decode",
+              "finite": true,
+              "max_abs": 0.024157077074050903,
+              "relative_l2": 0.0066634784544880735,
+              "argmax_agreement": true,
+              "reference_argmax": 215138,
+              "candidate_argmax": 215138,
+              "reference_top_two_margin": 0.025738239288330078,
+              "candidate_top_two_margin": 0.03074026107788086,
+              "pass": false
+            }
+          ]
+        },
+        "all_candidate_mode_parity": {
+          "reference": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-normal-r1.bin",
+          "gates": {
+            "max_abs": 0.02,
+            "relative_l2": 0.001,
+            "finite": true,
+            "argmax_agreement": true
+          },
+          "results": [
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02361530065536499,
+                  "relative_l2": 0.0050088861958228125,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04242229461669922,
+                  "candidate_top_two_margin": 0.05020451545715332,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.024157077074050903,
+                  "relative_l2": 0.0066634784544880735,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.025738239288330078,
+                  "candidate_top_two_margin": 0.03074026107788086,
+                  "pass": false
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-layer-first-r1.bin",
+              "pass": true,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.0,
+                  "relative_l2": 0.0,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04242229461669922,
+                  "candidate_top_two_margin": 0.04242229461669922,
+                  "pass": true
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.0,
+                  "relative_l2": 0.0,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.025738239288330078,
+                  "candidate_top_two_margin": 0.025738239288330078,
+                  "pass": true
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-layer-first-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02361530065536499,
+                  "relative_l2": 0.0050088861958228125,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04242229461669922,
+                  "candidate_top_two_margin": 0.05020451545715332,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.024157077074050903,
+                  "relative_l2": 0.0066634784544880735,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.025738239288330078,
+                  "candidate_top_two_margin": 0.03074026107788086,
+                  "pass": false
+                }
+              ]
+            }
+          ],
+          "pass": false
+        },
+        "before_after_mode_parity": [
+          {
+            "mode": "gather",
+            "baseline_pass": false,
+            "fp32_pass": false,
+            "phases": [
+              {
+                "phase": "prefill",
+                "baseline_max_abs": 0.02328050136566162,
+                "fp32_max_abs": 0.02361530065536499,
+                "baseline_relative_l2": 0.005684130865076906,
+                "fp32_relative_l2": 0.0050088861958228125,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              },
+              {
+                "phase": "decode",
+                "baseline_max_abs": 0.028505802154541016,
+                "fp32_max_abs": 0.024157077074050903,
+                "baseline_relative_l2": 0.009438082896248354,
+                "fp32_relative_l2": 0.0066634784544880735,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              }
+            ]
+          },
+          {
+            "mode": "layer-first",
+            "baseline_pass": true,
+            "fp32_pass": true,
+            "phases": [
+              {
+                "phase": "prefill",
+                "baseline_max_abs": 0.0,
+                "fp32_max_abs": 0.0,
+                "baseline_relative_l2": 0.0,
+                "fp32_relative_l2": 0.0,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": true
+              },
+              {
+                "phase": "decode",
+                "baseline_max_abs": 0.0,
+                "fp32_max_abs": 0.0,
+                "baseline_relative_l2": 0.0,
+                "fp32_relative_l2": 0.0,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": true
+              }
+            ]
+          },
+          {
+            "mode": "layer-first-gather",
+            "baseline_pass": false,
+            "fp32_pass": false,
+            "phases": [
+              {
+                "phase": "prefill",
+                "baseline_max_abs": 0.02328050136566162,
+                "fp32_max_abs": 0.02361530065536499,
+                "baseline_relative_l2": 0.005684130865076906,
+                "fp32_relative_l2": 0.0050088861958228125,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              },
+              {
+                "phase": "decode",
+                "baseline_max_abs": 0.028505802154541016,
+                "fp32_max_abs": 0.024157077074050903,
+                "baseline_relative_l2": 0.009438082896248354,
+                "fp32_relative_l2": 0.0066634784544880735,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              }
+            ]
+          }
+        ],
+        "baseline_source": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/fixture-volta-run-summary.json",
+        "normal_drift_report": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-normal-drift-r1.json"
+      },
+      "turing": {
+        "runtime_all_modes_pass": true,
+        "seconds": 5.669922108063474,
+        "baseline_normal_vs_gather": {
+          "candidate": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/gather-r2.bin",
+          "pass": false,
+          "phases": [
+            {
+              "phase": "prefill",
+              "finite": true,
+              "max_abs": 0.028384804725646973,
+              "relative_l2": 0.0069623294804544945,
+              "argmax_agreement": true,
+              "reference_argmax": 144853,
+              "candidate_argmax": 144853,
+              "reference_top_two_margin": 0.0658259391784668,
+              "candidate_top_two_margin": 0.06139540672302246,
+              "pass": false
+            },
+            {
+              "phase": "decode",
+              "finite": true,
+              "max_abs": 0.02159249782562256,
+              "relative_l2": 0.0058428087188305495,
+              "argmax_agreement": true,
+              "reference_argmax": 215138,
+              "candidate_argmax": 215138,
+              "reference_top_two_margin": 0.04736018180847168,
+              "candidate_top_two_margin": 0.04844260215759277,
+              "pass": false
+            }
+          ]
+        },
+        "fp32_normal_vs_gather": {
+          "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-gather-r1.bin",
+          "pass": false,
+          "phases": [
+            {
+              "phase": "prefill",
+              "finite": true,
+              "max_abs": 0.024586409330368042,
+              "relative_l2": 0.005523590619247117,
+              "argmax_agreement": true,
+              "reference_argmax": 144853,
+              "candidate_argmax": 144853,
+              "reference_top_two_margin": 0.06717514991760254,
+              "candidate_top_two_margin": 0.06800413131713867,
+              "pass": false
+            },
+            {
+              "phase": "decode",
+              "finite": true,
+              "max_abs": 0.029974937438964844,
+              "relative_l2": 0.007415862996161508,
+              "argmax_agreement": true,
+              "reference_argmax": 215138,
+              "candidate_argmax": 215138,
+              "reference_top_two_margin": 0.04278898239135742,
+              "candidate_top_two_margin": 0.04501819610595703,
+              "pass": false
+            }
+          ]
+        },
+        "all_candidate_mode_parity": {
+          "reference": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-normal-r1.bin",
+          "gates": {
+            "max_abs": 0.02,
+            "relative_l2": 0.001,
+            "finite": true,
+            "argmax_agreement": true
+          },
+          "results": [
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.024586409330368042,
+                  "relative_l2": 0.005523590619247117,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.06717514991760254,
+                  "candidate_top_two_margin": 0.06800413131713867,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.029974937438964844,
+                  "relative_l2": 0.007415862996161508,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04278898239135742,
+                  "candidate_top_two_margin": 0.04501819610595703,
+                  "pass": false
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-layer-first-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.023614495992660522,
+                  "relative_l2": 0.005408326232681717,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.06717514991760254,
+                  "candidate_top_two_margin": 0.0656576156616211,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.023228973150253296,
+                  "relative_l2": 0.006750316790397485,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04278898239135742,
+                  "candidate_top_two_margin": 0.046437740325927734,
+                  "pass": false
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-layer-first-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02380421757698059,
+                  "relative_l2": 0.006258174922362857,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.06717514991760254,
+                  "candidate_top_two_margin": 0.06041312217712402,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.02342391014099121,
+                  "relative_l2": 0.006243608958056799,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04278898239135742,
+                  "candidate_top_two_margin": 0.048059940338134766,
+                  "pass": false
+                }
+              ]
+            }
+          ],
+          "pass": false
+        },
+        "before_after_mode_parity": [
+          {
+            "mode": "gather",
+            "baseline_pass": false,
+            "fp32_pass": false,
+            "phases": [
+              {
+                "phase": "prefill",
+                "baseline_max_abs": 0.028384804725646973,
+                "fp32_max_abs": 0.024586409330368042,
+                "baseline_relative_l2": 0.0069623294804544945,
+                "fp32_relative_l2": 0.005523590619247117,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              },
+              {
+                "phase": "decode",
+                "baseline_max_abs": 0.02159249782562256,
+                "fp32_max_abs": 0.029974937438964844,
+                "baseline_relative_l2": 0.0058428087188305495,
+                "fp32_relative_l2": 0.007415862996161508,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              }
+            ]
+          },
+          {
+            "mode": "layer-first",
+            "baseline_pass": false,
+            "fp32_pass": false,
+            "phases": [
+              {
+                "phase": "prefill",
+                "baseline_max_abs": 0.02156485617160797,
+                "fp32_max_abs": 0.023614495992660522,
+                "baseline_relative_l2": 0.005287396786710364,
+                "fp32_relative_l2": 0.005408326232681717,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              },
+              {
+                "phase": "decode",
+                "baseline_max_abs": 0.025693416595458984,
+                "fp32_max_abs": 0.023228973150253296,
+                "baseline_relative_l2": 0.0068783112377048495,
+                "fp32_relative_l2": 0.006750316790397485,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              }
+            ]
+          },
+          {
+            "mode": "layer-first-gather",
+            "baseline_pass": false,
+            "fp32_pass": false,
+            "phases": [
+              {
+                "phase": "prefill",
+                "baseline_max_abs": 0.02429342269897461,
+                "fp32_max_abs": 0.02380421757698059,
+                "baseline_relative_l2": 0.005677220849814844,
+                "fp32_relative_l2": 0.006258174922362857,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              },
+              {
+                "phase": "decode",
+                "baseline_max_abs": 0.01755702495574951,
+                "fp32_max_abs": 0.02342391014099121,
+                "baseline_relative_l2": 0.005080788705708234,
+                "fp32_relative_l2": 0.006243608958056799,
+                "finite": true,
+                "argmax_agreement": true,
+                "fp32_pass": false
+              }
+            ]
+          }
+        ],
+        "baseline_source": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-validation-summary.json",
+        "normal_drift_report": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-normal-drift-r1.json"
+      }
+    },
+    "normal_drift_note": "Candidate versus original normal drift is preserved separately and is not an accuracy oracle.",
+    "conclusion": "FP32 accumulation improves standalone operator agreement with FP64, but does not restore strict end-to-end Qwen mode parity. Final-logit parity changes are not monotonic."
+  },
+  "evidence": {
+    "build-comparison-r1.json": {
+      "current": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_ARCHITECTURES": "70-real;75-real",
+        "CMAKE_CUDA_COMPILER": "/opt/cuda/bin/nvcc",
+        "CMAKE_CUDA_FLAGS": "",
+        "CMAKE_CUDA_FLAGS_DEBUG": "-g",
+        "CMAKE_CUDA_FLAGS_MINSIZEREL": "-O1 -DNDEBUG",
+        "CMAKE_CUDA_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_CUDA_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "CMAKE_CUDA_HOST_COMPILER": "/usr/bin/g++-14",
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
+        "CMAKE_CXX_COMPILER_AR": "/usr/bin/gcc-ar-14",
+        "CMAKE_CXX_COMPILER_RANLIB": "/usr/bin/gcc-ranlib-14",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g",
+        "CMAKE_CXX_FLAGS_MINSIZEREL": "-Os -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "CMAKE_C_COMPILER": "/usr/bin/gcc-14",
+        "CMAKE_C_COMPILER_AR": "/usr/bin/gcc-ar-14",
+        "CMAKE_C_COMPILER_RANLIB": "/usr/bin/gcc-ranlib-14",
+        "CMAKE_C_FLAGS": "",
+        "CMAKE_C_FLAGS_DEBUG": "-g",
+        "CMAKE_C_FLAGS_MINSIZEREL": "-Os -DNDEBUG",
+        "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "GGML_ACCELERATE": "ON",
+        "GGML_ALL_WARNINGS_3RD_PARTY": "OFF",
+        "GGML_AMX_BF16": "OFF",
+        "GGML_AMX_INT8": "OFF",
+        "GGML_AMX_TILE": "OFF",
+        "GGML_AVX": "OFF",
+        "GGML_AVX2": "OFF",
+        "GGML_AVX512": "OFF",
+        "GGML_AVX512_BF16": "OFF",
+        "GGML_AVX512_VBMI": "OFF",
+        "GGML_AVX512_VNNI": "OFF",
+        "GGML_AVX_VNNI": "OFF",
+        "GGML_BACKEND_DIR": "",
+        "GGML_BACKEND_DL": "OFF",
+        "GGML_BIN_INSTALL_DIR": "bin",
+        "GGML_BLAS": "OFF",
+        "GGML_BLAS_VENDOR": "Generic",
+        "GGML_BMI2": "OFF",
+        "GGML_BUILD_EXAMPLES": "OFF",
+        "GGML_BUILD_TESTS": "OFF",
+        "GGML_CCACHE": "ON",
+        "GGML_CCACHE_FOUND": "/usr/bin/ccache",
+        "GGML_CPU": "ON",
+        "GGML_CPU_ALL_VARIANTS": "OFF",
+        "GGML_CPU_ARM_ARCH": "",
+        "GGML_CPU_HBM": "OFF",
+        "GGML_CPU_KLEIDIAI": "OFF",
+        "GGML_CPU_POWERPC_CPUTYPE": "",
+        "GGML_CPU_REPACK": "ON",
+        "GGML_CUDA": "ON",
+        "GGML_CUDA_CCCL_VERSION": "",
+        "GGML_CUDA_COMPRESSION_MODE": "size",
+        "GGML_CUDA_FA": "ON",
+        "GGML_CUDA_FA_ALL_QUANTS": "OFF",
+        "GGML_CUDA_FA_QUANTS": "q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3",
+        "GGML_CUDA_FORCE_CUBLAS": "OFF",
+        "GGML_CUDA_FORCE_MMQ": "OFF",
+        "GGML_CUDA_GRAPHS": "ON",
+        "GGML_CUDA_NCCL": "OFF",
+        "GGML_CUDA_NO_PEER_COPY": "OFF",
+        "GGML_CUDA_NO_VMM": "OFF",
+        "GGML_ET": "OFF",
+        "GGML_ET_SYSEMU": "OFF",
+        "GGML_F16C": "OFF",
+        "GGML_FMA": "OFF",
+        "GGML_GPROF": "OFF",
+        "GGML_HEXAGON": "OFF",
+        "GGML_HIP": "OFF",
+        "GGML_HIP_EXPORT_METRICS": "OFF",
+        "GGML_HIP_GRAPHS": "ON",
+        "GGML_HIP_MMQ_MFMA": "ON",
+        "GGML_HIP_NO_VMM": "ON",
+        "GGML_HIP_RCCL": "OFF",
+        "GGML_HRX": "OFF",
+        "GGML_INCLUDE_INSTALL_DIR": "include",
+        "GGML_LASX": "ON",
+        "GGML_LIB_INSTALL_DIR": "lib",
+        "GGML_LLAMAFILE": "ON",
+        "GGML_LSX": "ON",
+        "GGML_LTO": "OFF",
+        "GGML_METAL": "OFF",
+        "GGML_METAL_EMBED_LIBRARY": "OFF",
+        "GGML_METAL_MACOSX_VERSION_MIN": "",
+        "GGML_METAL_NDEBUG": "OFF",
+        "GGML_METAL_SHADER_DEBUG": "OFF",
+        "GGML_METAL_STD": "",
+        "GGML_METAL_TARGET_OS": "macos",
+        "GGML_MUSA": "OFF",
+        "GGML_MUSA_GRAPHS": "OFF",
+        "GGML_MUSA_MUDNN_COPY": "OFF",
+        "GGML_NATIVE": "ON",
+        "GGML_OPENCL": "OFF",
+        "GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH": "ON",
+        "GGML_OPENCL_EMBED_KERNELS": "ON",
+        "GGML_OPENCL_PROFILING": "OFF",
+        "GGML_OPENCL_TARGET_VERSION": "300",
+        "GGML_OPENCL_USE_ADRENO_BIN_KERNELS": "ON",
+        "GGML_OPENCL_USE_ADRENO_KERNELS": "ON",
+        "GGML_OPENMP": "ON",
+        "GGML_OPENMP_FETCH": "OFF",
+        "GGML_OPENVINO": "OFF",
+        "GGML_RPC": "OFF",
+        "GGML_RVV": "ON",
+        "GGML_RV_ZFH": "ON",
+        "GGML_RV_ZICBOP": "ON",
+        "GGML_RV_ZIHINTPAUSE": "ON",
+        "GGML_RV_ZVFBFWMA": "OFF",
+        "GGML_RV_ZVFH": "ON",
+        "GGML_SANITIZE_ADDRESS": "OFF",
+        "GGML_SANITIZE_THREAD": "OFF",
+        "GGML_SANITIZE_UNDEFINED": "OFF",
+        "GGML_SCCACHE_FOUND": "GGML_SCCACHE_FOUND-NOTFOUND",
+        "GGML_SCHED_MAX_COPIES": "4",
+        "GGML_SCHED_NO_REALLOC": "OFF",
+        "GGML_SSE42": "OFF",
+        "GGML_STATIC": "OFF",
+        "GGML_SYCL": "OFF",
+        "GGML_SYCL_DEVICE_ARCH": "",
+        "GGML_SYCL_DNN": "ON",
+        "GGML_SYCL_F16": "OFF",
+        "GGML_SYCL_GRAPH": "ON",
+        "GGML_SYCL_HOST_MEM_FALLBACK": "ON",
+        "GGML_SYCL_SUPPORT_LEVEL_ZERO_API": "ON",
+        "GGML_SYCL_SUPPORT_XMX": "ON",
+        "GGML_SYCL_TARGET": "INTEL",
+        "GGML_VIRTGPU": "OFF",
+        "GGML_VIRTGPU_BACKEND": "OFF",
+        "GGML_VULKAN": "OFF",
+        "GGML_VULKAN_CHECK_RESULTS": "OFF",
+        "GGML_VULKAN_DEBUG": "OFF",
+        "GGML_VULKAN_MEMORY_DEBUG": "OFF",
+        "GGML_VULKAN_RUN_TESTS": "OFF",
+        "GGML_VULKAN_SHADERS_GEN_TOOLCHAIN": "",
+        "GGML_VULKAN_SHADER_DEBUG_INFO": "OFF",
+        "GGML_VULKAN_SPIRV_INCLUDE_DIR": "",
+        "GGML_VULKAN_VALIDATE": "OFF",
+        "GGML_VXE": "ON",
+        "GGML_WEBGPU": "OFF",
+        "GGML_WEBGPU_CPU_PROFILE": "OFF",
+        "GGML_WEBGPU_DEBUG": "OFF",
+        "GGML_WEBGPU_GPU_PROFILE": "OFF",
+        "GGML_WEBGPU_JSPI": "ON",
+        "GGML_XTHEADVECTOR": "OFF",
+        "GGML_ZDNN": "OFF",
+        "GGML_ZENDNN": "OFF"
+      },
+      "fp32": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CUDA_ARCHITECTURES": "70-real;75-real",
+        "CMAKE_CUDA_COMPILER": "/opt/cuda/bin/nvcc",
+        "CMAKE_CUDA_FLAGS": "",
+        "CMAKE_CUDA_FLAGS_DEBUG": "-g",
+        "CMAKE_CUDA_FLAGS_MINSIZEREL": "-O1 -DNDEBUG",
+        "CMAKE_CUDA_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_CUDA_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "CMAKE_CUDA_HOST_COMPILER": "/usr/bin/g++-14",
+        "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
+        "CMAKE_CXX_COMPILER_AR": "/usr/bin/gcc-ar-14",
+        "CMAKE_CXX_COMPILER_RANLIB": "/usr/bin/gcc-ranlib-14",
+        "CMAKE_CXX_FLAGS": "",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g",
+        "CMAKE_CXX_FLAGS_MINSIZEREL": "-Os -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "CMAKE_C_COMPILER": "/usr/bin/gcc-14",
+        "CMAKE_C_COMPILER_AR": "/usr/bin/gcc-ar-14",
+        "CMAKE_C_COMPILER_RANLIB": "/usr/bin/gcc-ranlib-14",
+        "CMAKE_C_FLAGS": "",
+        "CMAKE_C_FLAGS_DEBUG": "-g",
+        "CMAKE_C_FLAGS_MINSIZEREL": "-Os -DNDEBUG",
+        "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g -DNDEBUG",
+        "GGML_ACCELERATE": "ON",
+        "GGML_ALL_WARNINGS_3RD_PARTY": "OFF",
+        "GGML_AMX_BF16": "OFF",
+        "GGML_AMX_INT8": "OFF",
+        "GGML_AMX_TILE": "OFF",
+        "GGML_AVX": "OFF",
+        "GGML_AVX2": "OFF",
+        "GGML_AVX512": "OFF",
+        "GGML_AVX512_BF16": "OFF",
+        "GGML_AVX512_VBMI": "OFF",
+        "GGML_AVX512_VNNI": "OFF",
+        "GGML_AVX_VNNI": "OFF",
+        "GGML_BACKEND_DIR": "",
+        "GGML_BACKEND_DL": "OFF",
+        "GGML_BIN_INSTALL_DIR": "bin",
+        "GGML_BLAS": "OFF",
+        "GGML_BLAS_VENDOR": "Generic",
+        "GGML_BMI2": "OFF",
+        "GGML_BUILD_EXAMPLES": "OFF",
+        "GGML_BUILD_TESTS": "OFF",
+        "GGML_CCACHE": "ON",
+        "GGML_CCACHE_FOUND": "/usr/bin/ccache",
+        "GGML_CPU": "ON",
+        "GGML_CPU_ALL_VARIANTS": "OFF",
+        "GGML_CPU_ARM_ARCH": "",
+        "GGML_CPU_HBM": "OFF",
+        "GGML_CPU_KLEIDIAI": "OFF",
+        "GGML_CPU_POWERPC_CPUTYPE": "",
+        "GGML_CPU_REPACK": "ON",
+        "GGML_CUDA": "ON",
+        "GGML_CUDA_CCCL_VERSION": "",
+        "GGML_CUDA_COMPRESSION_MODE": "size",
+        "GGML_CUDA_FA": "ON",
+        "GGML_CUDA_FA_ALL_QUANTS": "OFF",
+        "GGML_CUDA_FA_FP32_ACC": "ON",
+        "GGML_CUDA_FA_QUANTS": "q4_0-q4_0;q8_0-q8_0;f16-f16;bf16-bf16;f8_e4m3-f8_e4m3",
+        "GGML_CUDA_FORCE_CUBLAS": "OFF",
+        "GGML_CUDA_FORCE_MMQ": "OFF",
+        "GGML_CUDA_GRAPHS": "ON",
+        "GGML_CUDA_NCCL": "OFF",
+        "GGML_CUDA_NO_PEER_COPY": "OFF",
+        "GGML_CUDA_NO_VMM": "OFF",
+        "GGML_ET": "OFF",
+        "GGML_ET_SYSEMU": "OFF",
+        "GGML_F16C": "OFF",
+        "GGML_FMA": "OFF",
+        "GGML_GPROF": "OFF",
+        "GGML_HEXAGON": "OFF",
+        "GGML_HIP": "OFF",
+        "GGML_HIP_EXPORT_METRICS": "OFF",
+        "GGML_HIP_GRAPHS": "ON",
+        "GGML_HIP_MMQ_MFMA": "ON",
+        "GGML_HIP_NO_VMM": "ON",
+        "GGML_HIP_RCCL": "OFF",
+        "GGML_HRX": "OFF",
+        "GGML_INCLUDE_INSTALL_DIR": "include",
+        "GGML_LASX": "ON",
+        "GGML_LIB_INSTALL_DIR": "lib",
+        "GGML_LLAMAFILE": "ON",
+        "GGML_LSX": "ON",
+        "GGML_LTO": "OFF",
+        "GGML_METAL": "OFF",
+        "GGML_METAL_EMBED_LIBRARY": "OFF",
+        "GGML_METAL_MACOSX_VERSION_MIN": "",
+        "GGML_METAL_NDEBUG": "OFF",
+        "GGML_METAL_SHADER_DEBUG": "OFF",
+        "GGML_METAL_STD": "",
+        "GGML_METAL_TARGET_OS": "macos",
+        "GGML_MUSA": "OFF",
+        "GGML_MUSA_GRAPHS": "OFF",
+        "GGML_MUSA_MUDNN_COPY": "OFF",
+        "GGML_NATIVE": "ON",
+        "GGML_OPENCL": "OFF",
+        "GGML_OPENCL_ADRENO_BIN_KERNELS_FETCH": "ON",
+        "GGML_OPENCL_EMBED_KERNELS": "ON",
+        "GGML_OPENCL_PROFILING": "OFF",
+        "GGML_OPENCL_TARGET_VERSION": "300",
+        "GGML_OPENCL_USE_ADRENO_BIN_KERNELS": "ON",
+        "GGML_OPENCL_USE_ADRENO_KERNELS": "ON",
+        "GGML_OPENMP": "ON",
+        "GGML_OPENMP_FETCH": "OFF",
+        "GGML_OPENVINO": "OFF",
+        "GGML_RPC": "OFF",
+        "GGML_RVV": "ON",
+        "GGML_RV_ZFH": "ON",
+        "GGML_RV_ZICBOP": "ON",
+        "GGML_RV_ZIHINTPAUSE": "ON",
+        "GGML_RV_ZVFBFWMA": "OFF",
+        "GGML_RV_ZVFH": "ON",
+        "GGML_SANITIZE_ADDRESS": "OFF",
+        "GGML_SANITIZE_THREAD": "OFF",
+        "GGML_SANITIZE_UNDEFINED": "OFF",
+        "GGML_SCCACHE_FOUND": "GGML_SCCACHE_FOUND-NOTFOUND",
+        "GGML_SCHED_MAX_COPIES": "4",
+        "GGML_SCHED_NO_REALLOC": "OFF",
+        "GGML_SSE42": "OFF",
+        "GGML_STATIC": "OFF",
+        "GGML_SYCL": "OFF",
+        "GGML_SYCL_DEVICE_ARCH": "",
+        "GGML_SYCL_DNN": "ON",
+        "GGML_SYCL_F16": "OFF",
+        "GGML_SYCL_GRAPH": "ON",
+        "GGML_SYCL_HOST_MEM_FALLBACK": "ON",
+        "GGML_SYCL_SUPPORT_LEVEL_ZERO_API": "ON",
+        "GGML_SYCL_SUPPORT_XMX": "ON",
+        "GGML_SYCL_TARGET": "INTEL",
+        "GGML_VIRTGPU": "OFF",
+        "GGML_VIRTGPU_BACKEND": "OFF",
+        "GGML_VULKAN": "OFF",
+        "GGML_VULKAN_CHECK_RESULTS": "OFF",
+        "GGML_VULKAN_DEBUG": "OFF",
+        "GGML_VULKAN_MEMORY_DEBUG": "OFF",
+        "GGML_VULKAN_RUN_TESTS": "OFF",
+        "GGML_VULKAN_SHADERS_GEN_TOOLCHAIN": "",
+        "GGML_VULKAN_SHADER_DEBUG_INFO": "OFF",
+        "GGML_VULKAN_SPIRV_INCLUDE_DIR": "",
+        "GGML_VULKAN_VALIDATE": "OFF",
+        "GGML_VXE": "ON",
+        "GGML_WEBGPU": "OFF",
+        "GGML_WEBGPU_CPU_PROFILE": "OFF",
+        "GGML_WEBGPU_DEBUG": "OFF",
+        "GGML_WEBGPU_GPU_PROFILE": "OFF",
+        "GGML_WEBGPU_JSPI": "ON",
+        "GGML_XTHEADVECTOR": "OFF",
+        "GGML_ZDNN": "OFF",
+        "GGML_ZENDNN": "OFF"
+      },
+      "differences": {
+        "GGML_CUDA_FA_FP32_ACC": {
+          "current": null,
+          "fp32": "ON"
+        }
+      }
+    },
+    "baseline-binaries.json": {
+      "source_commit": "2feb0e07d6bdbda59e397bbd9ff3b0b71a14eb10",
+      "files": [
+        {
+          "file": "libggml-base.so",
+          "symlink": "libggml-base.so.1",
+          "size": 988688,
+          "sha256": null
+        },
+        {
+          "file": "libggml-base.so.1",
+          "symlink": "libggml-base.so.1.2.0",
+          "size": 988688,
+          "sha256": null
+        },
+        {
+          "file": "libggml-base.so.1.2.0",
+          "symlink": null,
+          "size": 988688,
+          "sha256": "a570c833aae19a55492f50ce6c6e1be82bdc9cc11d62694348370e211d12bf1a"
+        },
+        {
+          "file": "libggml-cpu.so",
+          "symlink": "libggml-cpu.so.1",
+          "size": 1512208,
+          "sha256": null
+        },
+        {
+          "file": "libggml-cpu.so.1",
+          "symlink": "libggml-cpu.so.1.2.0",
+          "size": 1512208,
+          "sha256": null
+        },
+        {
+          "file": "libggml-cpu.so.1.2.0",
+          "symlink": null,
+          "size": 1512208,
+          "sha256": "e7ba82dd0b7ed2c398ca24360abe617e198d2bb8314a866bb3a5851b4634c4f5"
+        },
+        {
+          "file": "libggml-cuda.so",
+          "symlink": "libggml-cuda.so.1",
+          "size": 75302352,
+          "sha256": null
+        },
+        {
+          "file": "libggml-cuda.so.1",
+          "symlink": "libggml-cuda.so.1.2.0",
+          "size": 75302352,
+          "sha256": null
+        },
+        {
+          "file": "libggml-cuda.so.1.2.0",
+          "symlink": null,
+          "size": 75302352,
+          "sha256": "7f73dfb6bf013e835f39f2e537e419c4598442624f07ecea246171751143fe42"
+        },
+        {
+          "file": "libggml.so",
+          "symlink": "libggml.so.1",
+          "size": 55752,
+          "sha256": null
+        },
+        {
+          "file": "libggml.so.1",
+          "symlink": "libggml.so.1.2.0",
+          "size": 55752,
+          "sha256": null
+        },
+        {
+          "file": "libggml.so.1.2.0",
+          "symlink": null,
+          "size": 55752,
+          "sha256": "a7284193cb57eddfeee072ccb311ff87ad830697fe4fd677d1b8db7716b5c390"
+        },
+        {
+          "file": "libllama-bench-impl.so",
+          "symlink": null,
+          "size": 464384,
+          "sha256": "59bf15c639e99537dec46807eaf27436250450925d6af50fc2e8e5492f2b0296"
+        },
+        {
+          "file": "libllama-common.so",
+          "symlink": "libllama-common.so.1",
+          "size": 7328816,
+          "sha256": null
+        },
+        {
+          "file": "libllama-common.so.1",
+          "symlink": "libllama-common.so.1.1.1",
+          "size": 7328816,
+          "sha256": null
+        },
+        {
+          "file": "libllama-common.so.1.1.1",
+          "symlink": null,
+          "size": 7328816,
+          "sha256": "266462b57c610fb248f0ed6541269e51661a810b2cc184c6f5e1c58fd8e3e6d3"
+        },
+        {
+          "file": "libllama-server-impl.so",
+          "symlink": null,
+          "size": 8283392,
+          "sha256": "2e07d279fda687ca8547e5ed106aef3b7cd2ad95cff28f3069c33df22fff63bf"
+        },
+        {
+          "file": "libllama.so",
+          "symlink": "libllama.so.1",
+          "size": 6486136,
+          "sha256": null
+        },
+        {
+          "file": "libllama.so.1",
+          "symlink": "libllama.so.1.1.1",
+          "size": 6486136,
+          "sha256": null
+        },
+        {
+          "file": "libllama.so.1.1.1",
+          "symlink": null,
+          "size": 6486136,
+          "sha256": "4b30d3bbf1d5eab490c3bea0bdf0550afd77748d3f31fd1ad83353fc89c660d9"
+        },
+        {
+          "file": "libmtmd.so",
+          "symlink": "libmtmd.so.1",
+          "size": 3059504,
+          "sha256": null
+        },
+        {
+          "file": "libmtmd.so.1",
+          "symlink": "libmtmd.so.1.1.1",
+          "size": 3059504,
+          "sha256": null
+        },
+        {
+          "file": "libmtmd.so.1.1.1",
+          "symlink": null,
+          "size": 3059504,
+          "sha256": "0892833ae95577bf201fbe5e1a8f2ca5a448193f153ca02bf59ed5f4d10f8f1c"
+        },
+        {
+          "file": "llama-bench",
+          "symlink": null,
+          "size": 15992,
+          "sha256": "c82ecaebebd020ac56dcc224574d4e1711cdbf450b0ce34ab6087b0c011fc151"
+        },
+        {
+          "file": "test-backend-ops",
+          "symlink": null,
+          "size": 2099336,
+          "sha256": "65d35bc126943c7d981b47dc3ad3e0ae4891402c3cb344365b485a655e02be84"
+        }
+      ]
+    },
+    "candidate-binaries-r1.json": {
+      "source_head": "2feb0e07d6bdbda59e397bbd9ff3b0b71a14eb10",
+      "source": {
+        "ggml/CMakeLists.txt": "2ef61b20f890875cf3f3cac8954742a7da01f1ec761591702d5ce881ec49b8af",
+        "ggml/src/ggml-cuda/CMakeLists.txt": "a242a971b096d4c4205d375b53d2fc27c07bc24177609f0ad6eb072a6aa138aa",
+        "ggml/src/ggml-cuda/fattn-mma-f16.cuh": "c8a79d2389ff44408ebf1a1f4cc6ea84333c3eedbf40bb0d1b27fc3cf7f3593c",
+        "ggml/src/ggml-cuda/fattn-tile.cuh": "3e2bfafc388724c3e716c6bc81cce3d490c490f071093a1c4bf549ff911fa842",
+        "ggml/src/ggml-cuda/mma.cuh": "fd2fc5d5abb6081d42730202c95dae6cfe6efa7020253ae6b44925c2376cd7ae"
+      },
+      "binaries": {
+        "libggml-base.so": {
+          "sha256": "5b33dcfc6cf549467bbeac7b44661bdfb3f142fc5898c01a4214384933861962",
+          "bytes": 988688,
+          "symlink": "libggml-base.so.1"
+        },
+        "libggml-base.so.1": {
+          "sha256": "5b33dcfc6cf549467bbeac7b44661bdfb3f142fc5898c01a4214384933861962",
+          "bytes": 988688,
+          "symlink": "libggml-base.so.1.2.0"
+        },
+        "libggml-base.so.1.2.0": {
+          "sha256": "5b33dcfc6cf549467bbeac7b44661bdfb3f142fc5898c01a4214384933861962",
+          "bytes": 988688,
+          "symlink": null
+        },
+        "libggml-cpu.so": {
+          "sha256": "da6a43862516fb01a3004b93ea3de335bba8d56dac828ffddbea33dc3b0d5fe3",
+          "bytes": 1512208,
+          "symlink": "libggml-cpu.so.1"
+        },
+        "libggml-cpu.so.1": {
+          "sha256": "da6a43862516fb01a3004b93ea3de335bba8d56dac828ffddbea33dc3b0d5fe3",
+          "bytes": 1512208,
+          "symlink": "libggml-cpu.so.1.2.0"
+        },
+        "libggml-cpu.so.1.2.0": {
+          "sha256": "da6a43862516fb01a3004b93ea3de335bba8d56dac828ffddbea33dc3b0d5fe3",
+          "bytes": 1512208,
+          "symlink": null
+        },
+        "libggml-cuda.so": {
+          "sha256": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+          "bytes": 77866448,
+          "symlink": "libggml-cuda.so.1"
+        },
+        "libggml-cuda.so.1": {
+          "sha256": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+          "bytes": 77866448,
+          "symlink": "libggml-cuda.so.1.2.0"
+        },
+        "libggml-cuda.so.1.2.0": {
+          "sha256": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+          "bytes": 77866448,
+          "symlink": null
+        },
+        "libggml.so": {
+          "sha256": "2337985427f8107b59d690c6060dfebf1b7b08efd03cfcff9673bf50e058da38",
+          "bytes": 55752,
+          "symlink": "libggml.so.1"
+        },
+        "libggml.so.1": {
+          "sha256": "2337985427f8107b59d690c6060dfebf1b7b08efd03cfcff9673bf50e058da38",
+          "bytes": 55752,
+          "symlink": "libggml.so.1.2.0"
+        },
+        "libggml.so.1.2.0": {
+          "sha256": "2337985427f8107b59d690c6060dfebf1b7b08efd03cfcff9673bf50e058da38",
+          "bytes": 55752,
+          "symlink": null
+        },
+        "libllama-bench-impl.so": {
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384,
+          "symlink": null
+        },
+        "libllama-common.so": {
+          "sha256": "b8ff734e684fe00992e602bc219d7c8ab524605be89f64b6d416b57ff2ee7aa5",
+          "bytes": 7328816,
+          "symlink": "libllama-common.so.1"
+        },
+        "libllama-common.so.1": {
+          "sha256": "b8ff734e684fe00992e602bc219d7c8ab524605be89f64b6d416b57ff2ee7aa5",
+          "bytes": 7328816,
+          "symlink": "libllama-common.so.1.1.1"
+        },
+        "libllama-common.so.1.1.1": {
+          "sha256": "b8ff734e684fe00992e602bc219d7c8ab524605be89f64b6d416b57ff2ee7aa5",
+          "bytes": 7328816,
+          "symlink": null
+        },
+        "libllama.so": {
+          "sha256": "16e8060dba7efb931c1f5b6f1819495fb2e670686d34e568b785a58ece710a3b",
+          "bytes": 6486136,
+          "symlink": "libllama.so.1"
+        },
+        "libllama.so.1": {
+          "sha256": "16e8060dba7efb931c1f5b6f1819495fb2e670686d34e568b785a58ece710a3b",
+          "bytes": 6486136,
+          "symlink": "libllama.so.1.1.1"
+        },
+        "libllama.so.1.1.1": {
+          "sha256": "16e8060dba7efb931c1f5b6f1819495fb2e670686d34e568b785a58ece710a3b",
+          "bytes": 6486136,
+          "symlink": null
+        },
+        "llama-bench": {
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992,
+          "symlink": null
+        },
+        "test-backend-ops": {
+          "sha256": "34edec4055ccb529ef28b79fd3dc9a73b593a6f792bc7359ac1bf67a18020974",
+          "bytes": 2099336,
+          "symlink": null
+        }
+      }
+    },
+    "precision-methodology.json": {
+      "purpose": "Numerical effect of opt-in FP32 value accumulation with unchanged input and probability staging",
+      "cases": 6,
+      "reference": "Independent CPU binary64 dot-product, exponential, normalization and weighted sum",
+      "raw_input_reference": "Q as stored F32; exact dequantized stored KV; stored F16 mask; stored F32 indexed bias and sinks; stored F32 attention scale",
+      "effective_input_reference": {
+        "tile": "Q = 4 * half(0.25 * half(F32(Q*scale))); K,V = half(dequantized stored KV)",
+        "mma": "Q = half(half(Q)*half(scale)); K,V = half(dequantized stored KV)",
+        "volta_gather": "Separate tileeffref files match TILE query staging for D256 gathered-query slices"
+      },
+      "remaining_error": "Effective-input reference intentionally does not emulate half probability rounding, score accumulation rounding, online maximum/rescaling or summation order. Those are unchanged except the experimental value accumulator.",
+      "long_uniform_case": "32768 keys, Q=K=0, positive nonconstant V, zero indexed bias, six distinct sinks. Exposes accumulation and sink scaling without dot-product error.",
+      "random_cases": "Finite deterministic Q/K/V with nonuniform indexed bias, causal and dropped keys, optional arbitrary cache rows and sinks.",
+      "normal_gather_equivalence_max_abs_fp64": 3.191891195797325e-16,
+      "dispatch": {
+        "tile_q8_random7": "TILE on both GPUs",
+        "tile_q8_rows7": "TILE on both GPUs",
+        "tile_q8_uniform4": "TILE on both GPUs",
+        "tile_q8_random64": "TILE on both GPUs",
+        "mma_f16_normal64": "MMA on both GPUs, GQA12",
+        "mma_f16_gather64": "TILE on V100, MMA on Turing, GQA12"
+      },
+      "baseline_existing_tests": {
+        "v100": "6/6",
+        "turing": "6/6",
+        "gate_nmse": 0.0005
+      },
+      "r1_status": "Preliminary only. D256 GQA2 gathered-query case used VEC on V100. Use r2 GQA12 for conclusions."
+    },
+    "precision-half-probability-residual-r2.json": {
+      "unchanged_source": "ggml/src/ggml-cuda/fattn-common.cuh: FATTN_KQ_MAX_OFFSET=(3.0f*0.6931f)",
+      "exact_float_probability": 0.1250177025794983,
+      "half_stored_probability": 0.125,
+      "predicted_fractional_bias": -0.00014162063598632812,
+      "explanation": "The numerator consumes half-rounded weights while the denominator retains F32 weights. This unchanged staging explains the near-uniform test residual after FP32 accumulation. It is not full FP32 attention.",
+      "observed": {
+        "v100": {
+          "mean_fractional_bias": -0.00014129654008419333,
+          "relative_l2": 0.0001412965363465918
+        },
+        "turing": {
+          "mean_fractional_bias": -0.00014173346176268964,
+          "relative_l2": 0.00014173384651464354
+        }
+      }
+    },
+    "precision-binary-identity-r2.json": {
+      "head": "2feb0e07d6bdbda59e397bbd9ff3b0b71a14eb10",
+      "sha256": {
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/fattn-tile.cuh": "3e2bfafc388724c3e716c6bc81cce3d490c490f071093a1c4bf549ff911fa842",
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/fattn-mma-f16.cuh": "c8a79d2389ff44408ebf1a1f4cc6ea84333c3eedbf40bb0d1b27fc3cf7f3593c",
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/mma.cuh": "fd2fc5d5abb6081d42730202c95dae6cfe6efa7020253ae6b44925c2376cd7ae",
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0": "f09c1a48a265ca078b0551ebc98007173d7f52907d1073bb3a2fe3b019f02afe",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-bin/libggml-cuda.so.1.2.0": "7f73dfb6bf013e835f39f2e537e419c4598442624f07ecea246171751143fe42",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/precision-probe.cpp": "28075cffe10032cf57879271cb7d547f9cf06f1034e9d59f9780b5bb540ba63b",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/precision-probe": "8407529dcdae998465a3adbc12e2503ff24683b05def770b52554d72ed3975b0"
+      },
+      "candidate_option": "GGML_CUDA_FA_FP32_ACC:BOOL=ON",
+      "library_resolution": "\tlinux-vdso.so.1 (0x00007f76e4e20000)\n\tlibggml.so.1 => /home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml.so.1 (0x00007f76e4dc6000)\n\tlibggml-base.so.1 => /home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1 (0x00007f76e4ce7000)\n\tlibggml-cuda.so.1 => /home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1 (0x00007f76e0400000)\n\tlibstdc++.so.6 => /usr/lib/libstdc++.so.6 (0x00007f76e0000000)\n\tlibm.so.6 => /usr/lib/libm.so.6 (0x00007f76e4bae000)\n\tlibgomp.so.1 => /usr/lib/libgomp.so.1 (0x00007f76e03a6000)\n\tlibgcc_s.so.1 => /usr/lib/libgcc_s.so.1 (0x00007f76e4b81000)\n\tlibc.so.6 => /usr/lib/libc.so.6 (0x00007f76dfc00000)\n\tlibggml-cpu.so.1 => /home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cpu.so.1 (0x00007f76dfa20000)\n\tlibcuda.so.1 => /usr/lib/libcuda.so.1 (0x00007f76d9c00000)\n\tlibcudart.so.12 => /opt/cuda/lib64/libcudart.so.12 (0x00007f76d9800000)\n\tlibcublas.so.12 => /opt/cuda/lib64/libcublas.so.12 (0x00007f76d3000000)\n\tlibcublasLt.so.12 => /opt/cuda/lib64/libcublasLt.so.12 (0x00007f76a0c00000)\n\t/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007f76e4e22000)\n\tlibdl.so.2 => /usr/lib/libdl.so.2 (0x00007f76e4b7a000)\n\tlibpthread.so.0 => /usr/lib/libpthread.so.0 (0x00007f76e4b73000)\n\tlibrt.so.1 => /usr/lib/librt.so.1 (0x00007f76e4b6e000)\n"
+    },
+    "mma-instruction-proof-baseline.json": [
+      {
+        "build": "baseline",
+        "arch": "sm_70",
+        "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+        "hmma_counts": {
+          "HMMA.884.F32.F32.STEP0": 384,
+          "HMMA.884.F32.F32.STEP1": 384,
+          "HMMA.884.F32.F32.STEP2": 384,
+          "HMMA.884.F32.F32.STEP3": 384,
+          "HMMA.884.F16.F16.STEP0": 384,
+          "HMMA.884.F16.F16.STEP1": 384
+        },
+        "samples": {
+          "HMMA.884.F32.F32.STEP0": "/*2c20*/                   HMMA.884.F32.F32.STEP0 R200, R180.reuse.ROW, R176.reuse.COL, RZ ;     /* 0x000000b0b4c87236 */",
+          "HMMA.884.F32.F32.STEP1": "/*2c30*/                   HMMA.884.F32.F32.STEP1 R202, R180.reuse.ROW, R176.reuse.COL, RZ ;     /* 0x000000b0b4ca7236 */",
+          "HMMA.884.F32.F32.STEP2": "/*2c40*/                   HMMA.884.F32.F32.STEP2 R192, R180.reuse.ROW, R176.reuse.COL, RZ ;     /* 0x000000b0b4c07236 */",
+          "HMMA.884.F32.F32.STEP3": "/*2c50*/                   HMMA.884.F32.F32.STEP3 R194, R180.ROW, R176.COL, RZ ;                 /* 0x000000b0b4c27236 */",
+          "HMMA.884.F16.F16.STEP0": "/*4ab0*/                   HMMA.884.F16.F16.STEP0 R4, R190.reuse.ROW, R202.reuse.ROW, R4 ;       /* 0x000000cabe047236 */",
+          "HMMA.884.F16.F16.STEP1": "/*4ad0*/                   HMMA.884.F16.F16.STEP1 R6, R190.ROW, R202.ROW, R6 ;                   /* 0x000000cabe067236 */"
+        },
+        "sass_lines": 18553
+      },
+      {
+        "build": "baseline",
+        "arch": "sm_75",
+        "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+        "hmma_counts": {
+          "HMMA.1688.F32": 384,
+          "HMMA.1688.F16": 384
+        },
+        "samples": {
+          "HMMA.1688.F32": "/*3510*/                   HMMA.1688.F32 R132, R124, R140, RZ ;                        /* 0x0000008c7c84723c */",
+          "HMMA.1688.F16": "/*5370*/                   HMMA.1688.F16 R6, R34, R128, R6 ;                           /* 0x000000802206723c */"
+        },
+        "sass_lines": 17865
+      }
+    ],
+    "mma-instruction-proof-fp32.json": [
+      {
+        "build": "fp32",
+        "arch": "sm_70",
+        "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+        "library": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+        "hmma_counts": {
+          "HMMA.884.F32.F32.STEP0": 768,
+          "HMMA.884.F32.F32.STEP1": 768,
+          "HMMA.884.F32.F32.STEP2": 768,
+          "HMMA.884.F32.F32.STEP3": 768
+        },
+        "samples": {
+          "HMMA.884.F32.F32.STEP0": "/*3f90*/                   HMMA.884.F32.F32.STEP0 R224, R8.reuse.ROW, R220.reuse.COL, RZ ;       /* 0x000000dc08e07236 */",
+          "HMMA.884.F32.F32.STEP1": "/*3fa0*/                   HMMA.884.F32.F32.STEP1 R226, R8.reuse.ROW, R220.reuse.COL, RZ ;       /* 0x000000dc08e27236 */",
+          "HMMA.884.F32.F32.STEP2": "/*3fb0*/                   HMMA.884.F32.F32.STEP2 R12, R8.reuse.ROW, R220.reuse.COL, RZ ;        /* 0x000000dc080c7236 */",
+          "HMMA.884.F32.F32.STEP3": "/*3fc0*/                   HMMA.884.F32.F32.STEP3 R14, R8.ROW, R220.COL, RZ ;                    /* 0x000000dc080e7236 */"
+        },
+        "sass_lines": 30009,
+        "baseline_hmma_counts": {
+          "HMMA.884.F32.F32.STEP0": 384,
+          "HMMA.884.F32.F32.STEP1": 384,
+          "HMMA.884.F32.F32.STEP2": 384,
+          "HMMA.884.F32.F32.STEP3": 384,
+          "HMMA.884.F16.F16.STEP0": 384,
+          "HMMA.884.F16.F16.STEP1": 384
+        }
+      },
+      {
+        "build": "fp32",
+        "arch": "sm_75",
+        "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+        "library": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+        "hmma_counts": {
+          "HMMA.1688.F32": 768
+        },
+        "samples": {
+          "HMMA.1688.F32": "/*3b70*/                   HMMA.1688.F32 R140, R232, R125, RZ ;                         /* 0x0000007de88c723c */"
+        },
+        "sass_lines": 22729,
+        "baseline_hmma_counts": {
+          "HMMA.1688.F32": 384,
+          "HMMA.1688.F16": 384
+        }
+      }
+    ],
+    "mma-resource-analysis.json": {
+      "scope": "Read-only compiler and source inspection. No GPU profiling or new timings.",
+      "resource_source": "cuobjdump --dump-resource-usage and selective --dump-sass on preserved baseline and candidate libraries.",
+      "instruction_count_caveat": "Static counts in emitted kernels, not dynamic runtime traffic. Stack is per thread. SHARED:0 in cuobjdump describes static shared memory only; these kernels allocate dynamic shared memory at launch.",
+      "dispatch_source": "benchmark-attention.py, mma-shapes.ops, mma-shapes.metadata.json, fattn.cu routing, and fattn-mma-f16.cuh launch/configuration code. Launch choices are inferred from the recorded inputs and cleared environment, not profiler traces.",
+      "findings": [
+        "V100 D256 float C arrays contain 256 values per thread, versus 128 packed-half registers in baseline. All remain live across key tiles. Candidate compiled register allocation reaches 255 and its stack grows to 928 bytes (PP64) or 808 bytes (long compact).",
+        "Local stack instructions grow from 171 to 2250 for PP64 and from 171 to 1948 for long compact. This is direct evidence of spill-heavy code generation.",
+        "Dynamic shared allocation and thread/block geometry are unchanged. Combine chunks double but occur after the key loop; this adds work without explaining most long-context slowdown by itself.",
+        "Turing has half as many query columns per warp and 128 FP32 value scalars per thread. Its stack growth is much smaller: 48 to 152 bytes in PP64 and 16 to 24 bytes in long INT8-QK.",
+        "FP32 Volta value MMA expands from two HMMA.884 steps to four. This is additional arithmetic work, but the measured prototype cost cannot be assigned solely to hardware arithmetic throughput."
+      ],
+      "follow_up_proposal": {
+        "status": "Proposed only; not implemented or benchmarked.",
+        "direction": "Reduce live FP32 value state per warp before tuning barriers or shared combine. A bounded experiment could process 128 output channels at a time, retaining FP32 accumulation and accepting repeated QK/softmax work. A narrower logical query tile is another option but needs new Volta fragment mapping.",
+        "caveat": "Changing only key-tile batch size does not remove the 256-float value-accumulator floor. Expected speedup is unknown. No second optimization/build campaign was run."
+      },
+      "kernels": [
+        {
+          "case": "v100_pp64",
+          "arch": "sm_70",
+          "build": "baseline",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi4ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:254 STACK:48 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL.64": 61,
+            "STS": 36,
+            "BAR.SYNC": 54,
+            "STS.128": 192,
+            "LDS.U.128": 576,
+            "HMMA.884.F32.F32.STEP0": 768,
+            "HMMA.884.F32.F32.STEP1": 768,
+            "HMMA.884.F32.F32.STEP2": 768,
+            "HMMA.884.F32.F32.STEP3": 768,
+            "LDS.U": 77,
+            "LDL": 62,
+            "STL": 36,
+            "LDL.64": 12,
+            "LDS.U.64": 775,
+            "HMMA.884.F16.F16.STEP0": 768,
+            "HMMA.884.F16.F16.STEP1": 768,
+            "STS.64": 9
+          },
+          "local_samples": [
+            "/*16a0*/                   STL.64 [R1+0x18], RZ ;                                                /* 0x000018ff01007387 */",
+            "/*1710*/                   STL.64 [R1+0x20], R2 ;                                                /* 0x0000200201007387 */",
+            "/*5a80*/                   STL.64 [R1+0x10], R44 ;                                               /* 0x0000102c01007387 */",
+            "/*5a90*/                   LDL R192, [R192+0x10] ;                                               /* 0x00001000c0c07983 */"
+          ],
+          "static_local_loads": 74,
+          "static_local_stores": 97,
+          "source_inferred_launch": {
+            "ncols1": 16,
+            "ncols2": 4,
+            "nthreads": 128,
+            "cols_per_warp": 32,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 128,
+            "nbatch_V2": 64,
+            "Q_in_reg": false,
+            "combine_override": null,
+            "dynamic_shared_bytes": 67584,
+            "baseline_combine_chunks": 1,
+            "fp32_combine_chunks": 2,
+            "fp32_value_floats_per_thread": 256
+          }
+        },
+        {
+          "case": "v100_pp64",
+          "arch": "sm_70",
+          "build": "fp32",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi4ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:928 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL": 1078,
+            "LDL": 215,
+            "STL.64": 175,
+            "STS": 36,
+            "BAR.SYNC": 60,
+            "LDL.64": 26,
+            "LDL.LU": 721,
+            "STS.128": 96,
+            "LDS.U.128": 576,
+            "HMMA.884.F32.F32.STEP0": 1536,
+            "HMMA.884.F32.F32.STEP1": 1536,
+            "HMMA.884.F32.F32.STEP2": 1536,
+            "HMMA.884.F32.F32.STEP3": 1536,
+            "LDS.U": 58,
+            "LDL.LU.64": 35,
+            "LDS.U.64": 800,
+            "STS.64": 396
+          },
+          "local_samples": [
+            "/*0260*/                   STL [R1+0x184], R8 ;                                                 /* 0x0001840801007387 */",
+            "/*0280*/                   STL [R1+0x18c], R0 ;                                                 /* 0x00018c0001007387 */",
+            "/*02c0*/                   STL [R1+0x214], R0 ;                                                 /* 0x0002140001007387 */",
+            "/*02e0*/                   STL [R1+0x1ec], R0 ;                                                 /* 0x0001ec0001007387 */"
+          ],
+          "static_local_loads": 997,
+          "static_local_stores": 1253,
+          "source_inferred_launch": {
+            "ncols1": 16,
+            "ncols2": 4,
+            "nthreads": 128,
+            "cols_per_warp": 32,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 128,
+            "nbatch_V2": 64,
+            "Q_in_reg": false,
+            "combine_override": null,
+            "dynamic_shared_bytes": 67584,
+            "baseline_combine_chunks": 1,
+            "fp32_combine_chunks": 2,
+            "fp32_value_floats_per_thread": 256
+          }
+        },
+        {
+          "case": "v100_long_q8_compact",
+          "arch": "sm_70",
+          "build": "baseline",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi32ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELi96ELi64ELb1EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:48 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL.64": 61,
+            "STS": 48,
+            "BAR.SYNC": 72,
+            "STS.128": 192,
+            "LDS.U.128": 576,
+            "HMMA.884.F32.F32.STEP0": 768,
+            "HMMA.884.F32.F32.STEP1": 768,
+            "HMMA.884.F32.F32.STEP2": 768,
+            "HMMA.884.F32.F32.STEP3": 768,
+            "LDS.U": 82,
+            "LDL": 62,
+            "STL": 36,
+            "LDL.64": 12,
+            "LDS.U.64": 776,
+            "HMMA.884.F16.F16.STEP0": 768,
+            "HMMA.884.F16.F16.STEP1": 768,
+            "STS.64": 9
+          },
+          "local_samples": [
+            "/*1680*/                   STL.64 [R1+0x18], RZ ;                                                /* 0x000018ff01007387 */",
+            "/*16f0*/                   STL.64 [R1+0x20], R6 ;                                                /* 0x0000200601007387 */",
+            "/*5ce0*/                   STL.64 [R1+0x10], R44 ;                                               /* 0x0000102c01007387 */",
+            "/*5cf0*/                   LDL R67, [R47+0x10] ;                                                 /* 0x000010002f437983 */"
+          ],
+          "static_local_loads": 74,
+          "static_local_stores": 97,
+          "source_inferred_launch": {
+            "ncols1": 32,
+            "ncols2": 2,
+            "nthreads": 128,
+            "cols_per_warp": 32,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 96,
+            "nbatch_V2": 64,
+            "Q_in_reg": false,
+            "combine_override": 64,
+            "dynamic_shared_bytes": 49152,
+            "baseline_combine_chunks": 2,
+            "fp32_combine_chunks": 4,
+            "fp32_value_floats_per_thread": 256
+          }
+        },
+        {
+          "case": "v100_long_q8_compact",
+          "arch": "sm_70",
+          "build": "fp32",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi32ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELi96ELi64ELb1EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:808 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL": 836,
+            "LDL": 228,
+            "STL.64": 179,
+            "STS": 48,
+            "BAR.SYNC": 84,
+            "LDL.64": 26,
+            "STS.128": 96,
+            "LDS.U.128": 576,
+            "HMMA.884.F32.F32.STEP0": 1536,
+            "HMMA.884.F32.F32.STEP1": 1536,
+            "HMMA.884.F32.F32.STEP2": 1536,
+            "HMMA.884.F32.F32.STEP3": 1536,
+            "LDS.U": 68,
+            "LDL.LU": 650,
+            "LDS.U.64": 802,
+            "LDL.LU.64": 29,
+            "STS.64": 396
+          },
+          "local_samples": [
+            "/*0250*/                   STL [R1+0x180], R8 ;                                                  /* 0x0001800801007387 */",
+            "/*0280*/                   STL [R1+0x1c4], R3 ;                                                  /* 0x0001c40301007387 */",
+            "/*02a0*/                   STL [R1+0x248], R2 ;                                                  /* 0x0002480201007387 */",
+            "/*02c0*/                   STL [R1+0x220], R2 ;                                                  /* 0x0002200201007387 */"
+          ],
+          "static_local_loads": 933,
+          "static_local_stores": 1015,
+          "source_inferred_launch": {
+            "ncols1": 32,
+            "ncols2": 2,
+            "nthreads": 128,
+            "cols_per_warp": 32,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 96,
+            "nbatch_V2": 64,
+            "Q_in_reg": false,
+            "combine_override": 64,
+            "dynamic_shared_bytes": 49152,
+            "baseline_combine_chunks": 2,
+            "fp32_combine_chunks": 4,
+            "fp32_value_floats_per_thread": 256
+          }
+        },
+        {
+          "case": "turing_pp64",
+          "arch": "sm_75",
+          "build": "baseline",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi4ELi8ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:48 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL": 8,
+            "LDL": 15,
+            "STL.64": 25,
+            "STS": 278,
+            "BAR.SYNC": 51,
+            "LDSM.16.M88.4": 144,
+            "STS.128": 192,
+            "HMMA.1688.F32": 384,
+            "LDS.U": 58,
+            "LDSM.16.MT88.4": 96,
+            "HMMA.1688.F16": 384,
+            "LDL.LU": 4,
+            "STS.64": 6,
+            "LDS.U.64": 5
+          },
+          "local_samples": [
+            "/*02a0*/                   STL [R1+0x14], R2 ;                                        /* 0x0000140201007387 */",
+            "/*02d0*/                   STL [R1+0x10], R2 ;                                        /* 0x0000100201007387 */",
+            "/*0590*/                   STL [R1+0x20], R0 ;                                        /* 0x0000200001007387 */",
+            "/*06d0*/                   STL [R1+0x20], R0 ;                                        /* 0x0000200001007387 */"
+          ],
+          "static_local_loads": 19,
+          "static_local_stores": 33,
+          "source_inferred_launch": {
+            "ncols1": 4,
+            "ncols2": 8,
+            "nthreads": 128,
+            "cols_per_warp": 16,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 128,
+            "nbatch_V2": 128,
+            "Q_in_reg": true,
+            "combine_override": null,
+            "dynamic_shared_bytes": 17408,
+            "baseline_combine_chunks": 2,
+            "fp32_combine_chunks": 4,
+            "fp32_value_floats_per_thread": 128
+          }
+        },
+        {
+          "case": "turing_pp64",
+          "arch": "sm_75",
+          "build": "fp32",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi4ELi8ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb0ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:152 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL": 54,
+            "STS": 86,
+            "BAR.SYNC": 63,
+            "LDSM.16.M88.4": 144,
+            "LDL": 23,
+            "STS.128": 192,
+            "HMMA.1688.F32": 768,
+            "LDS.U": 164,
+            "LDSM.16.MT88.4": 96,
+            "LDL.LU": 29,
+            "STS.64": 201,
+            "LDS.U.64": 151,
+            "STL.64": 5,
+            "LDL.64": 1,
+            "LDL.LU.64": 3
+          },
+          "local_samples": [
+            "/*0af0*/                   STL [R1+0x20], R5 ;                                          /* 0x0000200501007387 */",
+            "/*0b00*/                   STL [R1+0x14], R0 ;                                          /* 0x0000140001007387 */",
+            "/*0b10*/                   STL [R1+0x28], R2 ;                                          /* 0x0000280201007387 */",
+            "/*0b30*/                   STL [R1+0x24], R0 ;                                          /* 0x0000240001007387 */"
+          ],
+          "static_local_loads": 56,
+          "static_local_stores": 59,
+          "source_inferred_launch": {
+            "ncols1": 4,
+            "ncols2": 8,
+            "nthreads": 128,
+            "cols_per_warp": 16,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 128,
+            "nbatch_V2": 128,
+            "Q_in_reg": true,
+            "combine_override": null,
+            "dynamic_shared_bytes": 17408,
+            "baseline_combine_chunks": 2,
+            "fp32_combine_chunks": 4,
+            "fp32_value_floats_per_thread": 128
+          }
+        },
+        {
+          "case": "turing_long_q8_int8qk",
+          "arch": "sm_75",
+          "build": "baseline",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb1ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:16 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STL.64": 25,
+            "STS": 420,
+            "BAR.SYNC": 54,
+            "LDSM.16.M88.4": 24,
+            "STS.128": 132,
+            "LDS.U": 250,
+            "LDS.U.128": 72,
+            "LDSM.16.MT88.4": 96,
+            "HMMA.1688.F16": 384,
+            "LDL": 6,
+            "STS.64": 6,
+            "LDS.U.64": 5
+          },
+          "local_samples": [
+            "/*1fa0*/                   STL.64 [R1], RZ ;                                           /* 0x000000ff01007387 */",
+            "/*2030*/                   STL.64 [R1+0x8], R2 ;                                       /* 0x0000080201007387 */",
+            "/*7060*/                   STL.64 [R1], R4 ;                                           /* 0x0000000401007387 */",
+            "/*7070*/                   STL.64 [R1+0x8], R2 ;                                       /* 0x0000080201007387 */"
+          ],
+          "static_local_loads": 6,
+          "static_local_stores": 25,
+          "source_inferred_launch": {
+            "ncols1": 16,
+            "ncols2": 2,
+            "nthreads": 128,
+            "cols_per_warp": 16,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 128,
+            "nbatch_V2": 128,
+            "Q_in_reg": true,
+            "combine_override": null,
+            "dynamic_shared_bytes": 18688,
+            "baseline_combine_chunks": 2,
+            "fp32_combine_chunks": 4,
+            "fp32_value_floats_per_thread": 128
+          }
+        },
+        {
+          "case": "turing_long_q8_int8qk",
+          "arch": "sm_75",
+          "build": "fp32",
+          "kernel": "_Z18flash_attn_ext_f16ILi256ELi256ELi16ELi2ELb0ELb0ELb0EL9ggml_type1ELS0_1ELb1ELin1ELin1ELb0EEvPK6float2PKcS5_PK6__halfPKfPKiSC_PfPS1_ffffjfi5uint3iiiiiiiiiiiliiliiiill18fattn_bias_indexed",
+          "resource": "REG:255 STACK:24 SHARED:0 LOCAL:0 CONSTANT[0]:608 TEXTURE:0 SURFACE:0 SAMPLER:0",
+          "instruction_counts": {
+            "STS": 228,
+            "BAR.SYNC": 66,
+            "LDSM.16.M88.4": 24,
+            "STS.128": 132,
+            "LDS.U.128": 72,
+            "LDS.U": 356,
+            "LDSM.16.MT88.4": 96,
+            "HMMA.1688.F32": 384,
+            "STS.64": 201,
+            "LDS.U.64": 151,
+            "STL": 6,
+            "LDL": 4,
+            "LDL.LU": 1
+          },
+          "local_samples": [
+            "/*1bb80*/                   STL [R1], R0 ;                                          /* 0x0000000001007387 */",
+            "/*1c1d0*/                   STL [R1+0x8], R4 ;                                      /* 0x0000080401007387 */",
+            "/*1c210*/                   STL [R1+0x4], R3 ;                                      /* 0x0000040301007387 */",
+            "/*1c270*/                   STL [R1+0x10], R0 ;                                     /* 0x0000100001007387 */"
+          ],
+          "static_local_loads": 5,
+          "static_local_stores": 6,
+          "source_inferred_launch": {
+            "ncols1": 16,
+            "ncols2": 2,
+            "nthreads": 128,
+            "cols_per_warp": 16,
+            "np": 2,
+            "nbatch_fa": 32,
+            "nbatch_K2": 128,
+            "nbatch_V2": 128,
+            "Q_in_reg": true,
+            "combine_override": null,
+            "dynamic_shared_bytes": 18688,
+            "baseline_combine_chunks": 2,
+            "fp32_combine_chunks": 4,
+            "fp32_value_floats_per_thread": 128
+          }
+        }
+      ]
+    },
+    "baseline-attention-all-all-r1-summary.json": {
+      "variant": "baseline",
+      "run_id": "r1",
+      "results": [
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "mean_us": 114.964964,
+          "stdev_us": 1.5770975682528345,
+          "samples_us": [
+            116.736279,
+            114.445461,
+            113.713152
+          ]
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "mean_us": 52.274043666666664,
+          "stdev_us": 0.13088796332869593,
+          "samples_us": [
+            52.412066,
+            52.151703,
+            52.258362
+          ]
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "mean_us": 27198.315315333333,
+          "stdev_us": 53.9656662318837,
+          "samples_us": [
+            27141.540541,
+            27204.459459,
+            27248.945946
+          ]
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "mean_us": 103.47647,
+          "stdev_us": 2.7918632174966964,
+          "samples_us": [
+            106.691405,
+            101.662496,
+            102.075509
+          ]
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "mean_us": 59.190876333333335,
+          "stdev_us": 0.0583734079554522,
+          "samples_us": [
+            59.123476,
+            59.225169,
+            59.223984
+          ]
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "mean_us": 33858.666666666664,
+          "stdev_us": 486.4910002593396,
+          "samples_us": [
+            33789.6,
+            34376.0,
+            33410.4
+          ]
+        }
+      ],
+      "raw_measurements": [
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 1,
+          "time_us": 116.736279,
+          "n_runs": 11588,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 1,
+          "time_us": 52.412066,
+          "n_runs": 19492,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "repetition": 1,
+          "time_us": 27141.540541,
+          "n_runs": 37,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-long-r1-rep1.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 2,
+          "time_us": 114.445461,
+          "n_runs": 11588,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 2,
+          "time_us": 52.151703,
+          "n_runs": 19492,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "repetition": 2,
+          "time_us": 27204.459459,
+          "n_runs": 37,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-long-r1-rep2.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 3,
+          "time_us": 113.713152,
+          "n_runs": 11588,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 3,
+          "time_us": 52.258362,
+          "n_runs": 19492,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "repetition": 3,
+          "time_us": 27248.945946,
+          "n_runs": 37,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-v100-long-r1-rep3.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 1,
+          "time_us": 106.691405,
+          "n_runs": 11588,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 1,
+          "time_us": 59.123476,
+          "n_runs": 17720,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "repetition": 1,
+          "time_us": 33789.6,
+          "n_runs": 30,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-long-r1-rep1.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 2,
+          "time_us": 101.662496,
+          "n_runs": 11588,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 2,
+          "time_us": 59.225169,
+          "n_runs": 17720,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "repetition": 2,
+          "time_us": 34376.0,
+          "n_runs": 30,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-long-r1-rep2.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 3,
+          "time_us": 102.075509,
+          "n_runs": 11588,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 3,
+          "time_us": 59.223984,
+          "n_runs": 17720,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "baseline",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "repetition": 3,
+          "time_us": 33410.4,
+          "n_runs": 30,
+          "build_commit": "2e827683e",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/baseline-attention-turing-long-r1-rep3.meta.json"
+        }
+      ],
+      "case_manifest": {
+        "format": "test-backend-ops --test-file generic exported-op format",
+        "input_kind": "Short cases: synthetic randomized inputs with finite F16 mask bias and no causal or sparse mask. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
+        "cases": [
+          {
+            "name": "qwen_d256_pp64_f16",
+            "queries": 64,
+            "cache_rows": 1280,
+            "query_heads": 24,
+            "kv_heads": 2,
+            "streams": 1,
+            "cache_type": "f16",
+            "expected_dispatch": {
+              "v100": "MMA FP16 input",
+              "turing": "MMA FP16 input"
+            }
+          },
+          {
+            "name": "qwen_d256_gather32_f16",
+            "queries": 1,
+            "cache_rows": 256,
+            "query_heads": 24,
+            "kv_heads": 2,
+            "streams": 32,
+            "cache_type": "f16",
+            "expected_dispatch": {
+              "v100": "TILE, because 1 query times ncols2=4 is <=16",
+              "turing": "MMA FP16 input"
+            }
+          }
+        ],
+        "precision_request": 10,
+        "op_id": 71,
+        "long_q8_existing_case": {
+          "regex": "^hsk=256,hsv=256,nh=2,nr23=\\[6,1\\],kv=101120,nb=1000,",
+          "source": "tests/test-backend-ops.cpp make_test_cases_perf long-context production geometry",
+          "queries": 1000,
+          "cache_rows": 101120,
+          "query_heads": 12,
+          "kv_heads": 2,
+          "cache_type": "q8_0",
+          "expected_dispatch": {
+            "v100": "MMA",
+            "turing": "MMA, existing GQA6 long-prompt ncols2=2 specialization"
+          },
+          "input_kind": "Built-in long-Q8 fixture uses init_tensor_kq_mask with randomized -INFINITY and zero mask blocks. Inputs and masks are regenerated per process; shapes and configuration are matched."
+        },
+        "dispatch_note": "Dispatch below is inferred from unchanged fattn.cu routing for these exact shapes, not a profiler trace. No routing overrides are used."
+      }
+    },
+    "fp32-attention-all-all-r1-summary.json": {
+      "variant": "fp32",
+      "run_id": "r1",
+      "results": [
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "mean_us": 342.530894,
+          "stdev_us": 1.9912129829586427,
+          "samples_us": [
+            344.814808,
+            341.618571,
+            341.159303
+          ]
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "mean_us": 55.54566466666667,
+          "stdev_us": 1.3184674183696528,
+          "samples_us": [
+            54.69567,
+            57.064503,
+            54.876821
+          ]
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "mean_us": 97249.242424,
+          "stdev_us": 146.1171653227515,
+          "samples_us": [
+            97148.454545,
+            97416.818182,
+            97182.454545
+          ]
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "mean_us": 129.36100566666667,
+          "stdev_us": 1.9170713506206085,
+          "samples_us": [
+            131.574646,
+            128.257335,
+            128.251036
+          ]
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "mean_us": 61.36687333333333,
+          "stdev_us": 0.09208995341693509,
+          "samples_us": [
+            61.315293,
+            61.312133,
+            61.473194
+          ]
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "mean_us": 36176.797619,
+          "stdev_us": 333.0563288489339,
+          "samples_us": [
+            36506.892857,
+            35840.857143,
+            36182.642857
+          ]
+        }
+      ],
+      "raw_measurements": [
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 1,
+          "time_us": 344.814808,
+          "n_runs": 5794,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 1,
+          "time_us": 54.69567,
+          "n_runs": 19492,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "repetition": 1,
+          "time_us": 97148.454545,
+          "n_runs": 11,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-long-r1-rep1.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 2,
+          "time_us": 341.618571,
+          "n_runs": 5794,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 2,
+          "time_us": 57.064503,
+          "n_runs": 17720,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "repetition": 2,
+          "time_us": 97416.818182,
+          "n_runs": 11,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-long-r1-rep2.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 3,
+          "time_us": 341.159303,
+          "n_runs": 5794,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 3,
+          "time_us": 54.876821,
+          "n_runs": 19492,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "v100",
+          "name": "qwen_d256_long_q8",
+          "repetition": 3,
+          "time_us": 97182.454545,
+          "n_runs": 11,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-v100-long-r1-rep3.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 1,
+          "time_us": 131.574646,
+          "n_runs": 11588,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 1,
+          "time_us": 61.315293,
+          "n_runs": 17720,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-short-r1-rep1.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "repetition": 1,
+          "time_us": 36506.892857,
+          "n_runs": 28,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-long-r1-rep1.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 2,
+          "time_us": 128.257335,
+          "n_runs": 11588,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 2,
+          "time_us": 61.312133,
+          "n_runs": 17720,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-short-r1-rep2.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "repetition": 2,
+          "time_us": 35840.857143,
+          "n_runs": 28,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-long-r1-rep2.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_pp64_f16",
+          "repetition": 3,
+          "time_us": 128.251036,
+          "n_runs": 11588,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_gather32_f16",
+          "repetition": 3,
+          "time_us": 61.473194,
+          "n_runs": 17720,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-short-r1-rep3.meta.json"
+        },
+        {
+          "variant": "fp32",
+          "gpu": "turing",
+          "name": "qwen_d256_long_q8",
+          "repetition": 3,
+          "time_us": 36182.642857,
+          "n_runs": 28,
+          "build_commit": "2feb0e07d-dirty",
+          "metadata": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/fp32-attention-turing-long-r1-rep3.meta.json"
+        }
+      ],
+      "case_manifest": {
+        "format": "test-backend-ops --test-file generic exported-op format",
+        "input_kind": "Short cases: synthetic randomized inputs with finite F16 mask bias and no causal or sparse mask. Inputs are regenerated per process. Comparisons match shapes and configuration, not bit-identical random data. These are isolated attention timings, not model throughput.",
+        "cases": [
+          {
+            "name": "qwen_d256_pp64_f16",
+            "queries": 64,
+            "cache_rows": 1280,
+            "query_heads": 24,
+            "kv_heads": 2,
+            "streams": 1,
+            "cache_type": "f16",
+            "expected_dispatch": {
+              "v100": "MMA FP16 input",
+              "turing": "MMA FP16 input"
+            }
+          },
+          {
+            "name": "qwen_d256_gather32_f16",
+            "queries": 1,
+            "cache_rows": 256,
+            "query_heads": 24,
+            "kv_heads": 2,
+            "streams": 32,
+            "cache_type": "f16",
+            "expected_dispatch": {
+              "v100": "TILE, because 1 query times ncols2=4 is <=16",
+              "turing": "MMA FP16 input"
+            }
+          }
+        ],
+        "precision_request": 10,
+        "op_id": 71,
+        "long_q8_existing_case": {
+          "regex": "^hsk=256,hsv=256,nh=2,nr23=\\[6,1\\],kv=101120,nb=1000,",
+          "source": "tests/test-backend-ops.cpp make_test_cases_perf long-context production geometry",
+          "queries": 1000,
+          "cache_rows": 101120,
+          "query_heads": 12,
+          "kv_heads": 2,
+          "cache_type": "q8_0",
+          "expected_dispatch": {
+            "v100": "MMA",
+            "turing": "MMA, existing GQA6 long-prompt ncols2=2 specialization"
+          },
+          "input_kind": "Built-in long-Q8 fixture uses init_tensor_kq_mask with randomized -INFINITY and zero mask blocks. Inputs and masks are regenerated per process; shapes and configuration are matched."
+        },
+        "dispatch_note": "Dispatch below is inferred from unchanged fattn.cu routing for these exact shapes, not a profiler trace. No routing overrides are used."
+      }
+    },
+    "fp32-v100-targeted-ops-r1.json": {
+      "passed": true,
+      "counts": [
+        [
+          6,
+          6
+        ]
+      ],
+      "variant": "fp32",
+      "gpu": "v100",
+      "libraries": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/test-backend-ops",
+        "test",
+        "-b",
+        "CUDA0",
+        "-o",
+        "FLASH_ATTN_EXT",
+        "-p",
+        "^hs=128,nh=2,gqa=3,kv=768,nb=7,n_stream=2,n_bins=17,kv_rows=[01],sinks=1,type_KV=q8_0,logit_softcap=0.000000,mask_row=0,causal=0,n_kv_max=0$|^hs=128,nh=2,gqa=3,kv=2048,nb=(4|64),n_stream=2,n_bins=33,kv_rows=0,sinks=1,type_KV=q8_0,logit_softcap=0.000000,mask_row=0,causal=1,n_kv_max=0$|^hsk=256,hsv=256,nh=2,nr23=\\[16,1\\],kv=1025,nb=64,.*permute=\\[0,2,1,3\\]|^hsk=256,hsv=256,nh=2,nr23=\\[12,1\\],kv=8192,nb=64,.*n_kv_max=512,"
+      ],
+      "exit_code": 0,
+      "seconds": 1.1665904058609158,
+      "expected_cases": 6,
+      "unchanged_nmse_gate": 0.0005
+    },
+    "fp32-turing-targeted-ops-r1.json": {
+      "passed": true,
+      "counts": [
+        [
+          6,
+          6
+        ]
+      ],
+      "variant": "fp32",
+      "gpu": "turing",
+      "libraries": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/test-backend-ops",
+        "test",
+        "-b",
+        "CUDA0",
+        "-o",
+        "FLASH_ATTN_EXT",
+        "-p",
+        "^hs=128,nh=2,gqa=3,kv=768,nb=7,n_stream=2,n_bins=17,kv_rows=[01],sinks=1,type_KV=q8_0,logit_softcap=0.000000,mask_row=0,causal=0,n_kv_max=0$|^hs=128,nh=2,gqa=3,kv=2048,nb=(4|64),n_stream=2,n_bins=33,kv_rows=0,sinks=1,type_KV=q8_0,logit_softcap=0.000000,mask_row=0,causal=1,n_kv_max=0$|^hsk=256,hsv=256,nh=2,nr23=\\[16,1\\],kv=1025,nb=64,.*permute=\\[0,2,1,3\\]|^hsk=256,hsv=256,nh=2,nr23=\\[12,1\\],kv=8192,nb=64,.*n_kv_max=512,"
+      ],
+      "exit_code": 0,
+      "seconds": 1.317189646884799,
+      "expected_cases": 6,
+      "unchanged_nmse_gate": 0.0005
+    },
+    "qwen-fp32-v100-summary-r1.json": {
+      "gpu": "v100",
+      "gpu_uuid": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79",
+      "libraries": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+      "runs": [
+        {
+          "mode": "normal",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "normal",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-normal-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.21681889006868,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.2435 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.871 top_id=215138",
+            "GRAPH mode=normal pp_gather_nodes=0 decode_gather_nodes=0 masked_qsa_nodes=18 prefill_ret=0",
+            "PASS Qwen4 normal"
+          ]
+        },
+        {
+          "mode": "gather",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "gather",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-gather-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.267111869994551,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.25022 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.87545 top_id=215138",
+            "GRAPH mode=gather pp_gather_nodes=30 decode_gather_nodes=3 masked_qsa_nodes=12 prefill_ret=0",
+            "PASS Qwen4 gather"
+          ]
+        },
+        {
+          "mode": "layer-first",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "layer-first",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-layer-first-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.418034564005211,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.2435 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.871 top_id=215138",
+            "GRAPH mode=layer-first pp_gather_nodes=0 decode_gather_nodes=0 masked_qsa_nodes=18 prefill_ret=0",
+            "PASS Qwen4 layer-first"
+          ]
+        },
+        {
+          "mode": "layer-first-gather",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "layer-first-gather",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-layer-first-gather-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.3675415138714015,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.25022 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.87545 top_id=215138",
+            "GRAPH mode=layer-first-gather pp_gather_nodes=30 decode_gather_nodes=3 masked_qsa_nodes=12 prefill_ret=0",
+            "PASS Qwen4 layer-first-gather"
+          ]
+        }
+      ],
+      "runtime_pass": true,
+      "candidate_mode_parity": {
+        "exit_code": 1,
+        "report": {
+          "reference": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-normal-r1.bin",
+          "gates": {
+            "max_abs": 0.02,
+            "relative_l2": 0.001,
+            "finite": true,
+            "argmax_agreement": true
+          },
+          "results": [
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02361530065536499,
+                  "relative_l2": 0.0050088861958228125,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04242229461669922,
+                  "candidate_top_two_margin": 0.05020451545715332,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.024157077074050903,
+                  "relative_l2": 0.0066634784544880735,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.025738239288330078,
+                  "candidate_top_two_margin": 0.03074026107788086,
+                  "pass": false
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-layer-first-r1.bin",
+              "pass": true,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.0,
+                  "relative_l2": 0.0,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04242229461669922,
+                  "candidate_top_two_margin": 0.04242229461669922,
+                  "pass": true
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.0,
+                  "relative_l2": 0.0,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.025738239288330078,
+                  "candidate_top_two_margin": 0.025738239288330078,
+                  "pass": true
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-layer-first-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02361530065536499,
+                  "relative_l2": 0.0050088861958228125,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04242229461669922,
+                  "candidate_top_two_margin": 0.05020451545715332,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.024157077074050903,
+                  "relative_l2": 0.0066634784544880735,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.025738239288330078,
+                  "candidate_top_two_margin": 0.03074026107788086,
+                  "pass": false
+                }
+              ]
+            }
+          ],
+          "pass": false
+        }
+      },
+      "normal_drift_vs_original": {
+        "exit_code": 1,
+        "report": {
+          "reference": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/volta-normal-r1.bin",
+          "gates": {
+            "max_abs": 0.02,
+            "relative_l2": 0.001,
+            "finite": true,
+            "argmax_agreement": true
+          },
+          "results": [
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-v100-normal-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02217555046081543,
+                  "relative_l2": 0.005839763575340842,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.04003000259399414,
+                  "candidate_top_two_margin": 0.04242229461669922,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.021130800247192383,
+                  "relative_l2": 0.006035180748651259,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.021171092987060547,
+                  "candidate_top_two_margin": 0.025738239288330078,
+                  "pass": false
+                }
+              ]
+            }
+          ],
+          "pass": false
+        }
+      },
+      "normal_drift_note": "Original normal logits are a baseline, not an accuracy oracle. This comparison measures output drift only."
+    },
+    "qwen-fp32-turing-summary-r1.json": {
+      "gpu": "turing",
+      "gpu_uuid": "GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29",
+      "libraries": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+      "runs": [
+        {
+          "mode": "normal",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "normal",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-normal-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.3673387339804322,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.23785 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.85042 top_id=215138",
+            "GRAPH mode=normal pp_gather_nodes=0 decode_gather_nodes=0 masked_qsa_nodes=18 prefill_ret=0",
+            "PASS Qwen4 normal"
+          ]
+        },
+        {
+          "mode": "gather",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "gather",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-gather-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.3178222181741148,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.23655 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.86275 top_id=215138",
+            "GRAPH mode=gather pp_gather_nodes=30 decode_gather_nodes=3 masked_qsa_nodes=12 prefill_ret=0",
+            "PASS Qwen4 gather"
+          ]
+        },
+        {
+          "mode": "layer-first",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "layer-first",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-layer-first-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.5175535359885544,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.23522 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.86422 top_id=215138",
+            "GRAPH mode=layer-first pp_gather_nodes=0 decode_gather_nodes=0 masked_qsa_nodes=18 prefill_ret=0",
+            "PASS Qwen4 layer-first"
+          ]
+        },
+        {
+          "mode": "layer-first-gather",
+          "command": [
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4_smoke",
+            "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/qwen4-2l16e-32topk.gguf",
+            "layer-first-gather",
+            "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-layer-first-gather-r1.bin",
+            "1088",
+            "f16"
+          ],
+          "exit_code": 0,
+          "seconds": 1.467207619920373,
+          "key_output": [
+            "LOGITS phase=prefill count=248320 max_abs=3.22404 top_id=144853",
+            "LOGITS phase=decode count=248320 max_abs=2.85676 top_id=215138",
+            "GRAPH mode=layer-first-gather pp_gather_nodes=30 decode_gather_nodes=3 masked_qsa_nodes=12 prefill_ret=0",
+            "PASS Qwen4 layer-first-gather"
+          ]
+        }
+      ],
+      "runtime_pass": true,
+      "candidate_mode_parity": {
+        "exit_code": 1,
+        "report": {
+          "reference": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-normal-r1.bin",
+          "gates": {
+            "max_abs": 0.02,
+            "relative_l2": 0.001,
+            "finite": true,
+            "argmax_agreement": true
+          },
+          "results": [
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.024586409330368042,
+                  "relative_l2": 0.005523590619247117,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.06717514991760254,
+                  "candidate_top_two_margin": 0.06800413131713867,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.029974937438964844,
+                  "relative_l2": 0.007415862996161508,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04278898239135742,
+                  "candidate_top_two_margin": 0.04501819610595703,
+                  "pass": false
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-layer-first-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.023614495992660522,
+                  "relative_l2": 0.005408326232681717,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.06717514991760254,
+                  "candidate_top_two_margin": 0.0656576156616211,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.023228973150253296,
+                  "relative_l2": 0.006750316790397485,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04278898239135742,
+                  "candidate_top_two_margin": 0.046437740325927734,
+                  "pass": false
+                }
+              ]
+            },
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-layer-first-gather-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.02380421757698059,
+                  "relative_l2": 0.006258174922362857,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.06717514991760254,
+                  "candidate_top_two_margin": 0.06041312217712402,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.02342391014099121,
+                  "relative_l2": 0.006243608958056799,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04278898239135742,
+                  "candidate_top_two_margin": 0.048059940338134766,
+                  "pass": false
+                }
+              ]
+            }
+          ],
+          "pass": false
+        }
+      },
+      "normal_drift_vs_original": {
+        "exit_code": 1,
+        "report": {
+          "reference": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/normal-r4.bin",
+          "gates": {
+            "max_abs": 0.02,
+            "relative_l2": 0.001,
+            "finite": true,
+            "argmax_agreement": true
+          },
+          "results": [
+            {
+              "candidate": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/qwen-fp32-turing-normal-r1.bin",
+              "pass": false,
+              "phases": [
+                {
+                  "phase": "prefill",
+                  "finite": true,
+                  "max_abs": 0.027592897415161133,
+                  "relative_l2": 0.005942007844623134,
+                  "argmax_agreement": true,
+                  "reference_argmax": 144853,
+                  "candidate_argmax": 144853,
+                  "reference_top_two_margin": 0.0658259391784668,
+                  "candidate_top_two_margin": 0.06717514991760254,
+                  "pass": false
+                },
+                {
+                  "phase": "decode",
+                  "finite": true,
+                  "max_abs": 0.022899746894836426,
+                  "relative_l2": 0.006532261193656069,
+                  "argmax_agreement": true,
+                  "reference_argmax": 215138,
+                  "candidate_argmax": 215138,
+                  "reference_top_two_margin": 0.04736018180847168,
+                  "candidate_top_two_margin": 0.04278898239135742,
+                  "pass": false
+                }
+              ]
+            }
+          ],
+          "pass": false
+        }
+      },
+      "normal_drift_note": "Original normal logits are a baseline, not an accuracy oracle. This comparison measures output drift only."
+    }
+  },
+  "evidence_manifest": {
+    "build-comparison-r1.json": {
+      "sha256": "fc1077639e7e6b42e674ca89b70472ad336c3db27bd794537fe305ffe4d4b799",
+      "bytes": 10444
+    },
+    "baseline-binaries.json": {
+      "sha256": "4b21033a5ea0f78648e28292fafd00c4e79db73db96f1945963ab4dcca61169d",
+      "bytes": 3827
+    },
+    "candidate-binaries-r1.json": {
+      "sha256": "0617a1c8dc188ba027fa221c69476a41adb39a63b9a06f35622da9f333043b63",
+      "bytes": 4243
+    },
+    "precision-methodology.json": {
+      "sha256": "12fe0195bd405fb79bd0d984cb9a94ecbbacabfa467b269461fa9c11f11f251d",
+      "bytes": 1845
+    },
+    "precision-half-probability-residual-r2.json": {
+      "sha256": "d34f25c6ae7c9083779405ef3de09a8423f50c16240223286f6e6a4a71b1a45a",
+      "bytes": 727
+    },
+    "precision-binary-identity-r2.json": {
+      "sha256": "c04d37992af5b8e5f93cee7f1a949fb24810192bbaaf5542263199689df0537b",
+      "bytes": 2743
+    },
+    "mma-instruction-proof-baseline.json": {
+      "sha256": "b6996d149aed5a1966464d78ea43c605999000b51734bfe399a18f1309fa8fd8",
+      "bytes": 2169
+    },
+    "mma-instruction-proof-fp32.json": {
+      "sha256": "9993c9b5b7934a719dd3072e8d3ef76bbdae05aab90e0250fc25874a11fda32e",
+      "bytes": 2186
+    },
+    "mma-resource-analysis.json": {
+      "sha256": "3706a5b71460c0acbed8b450d97b9f5ab13b23a5c12f7f0bcfe3fd26855ecdd9",
+      "bytes": 17466
+    },
+    "baseline-attention-all-all-r1-summary.json": {
+      "sha256": "d30ac301586af07c42c9740526a60fda817af0797d0428aed752b785d6646312",
+      "bytes": 9780
+    },
+    "fp32-attention-all-all-r1-summary.json": {
+      "sha256": "29a1034e62d413eb2987e6fed1f40fc8ff1676e2672436441908ac23f86ac768",
+      "bytes": 9737
+    },
+    "fp32-v100-targeted-ops-r1.json": {
+      "sha256": "09c7263da846ef7519fa5f94d4fd62c9d4ed17d3e389653f6d0401050d70fa5e",
+      "bytes": 935
+    },
+    "fp32-turing-targeted-ops-r1.json": {
+      "sha256": "e99f51da0657f2a80cfacf25f764468717191688eceabfeb23f8d8101e8da0b7",
+      "bytes": 936
+    },
+    "qwen-fp32-v100-summary-r1.json": {
+      "sha256": "6690a95a8c5f6a16693675e1aec319aefd70e14c358c045219595d473050d2b4",
+      "bytes": 8755
+    },
+    "qwen-fp32-turing-summary-r1.json": {
+      "sha256": "9f74fa94fbe85c222b802fca92a058b5e234cd4980cdafd659374baff46d8d3b",
+      "bytes": 8840
+    },
+    "inkling-comparison-r1.json": {
+      "sha256": "5acb7e3fb238a6b6d5b196b3a88bccc0930a9121dbf8e4b40781aa582d3640ef",
+      "bytes": 20051
+    },
+    "attention-comparison-r1.json": {
+      "sha256": "c3617c5f9a7f76b564109d82f34fc026e3b0a8f8053b11526b386f4f718ceb94",
+      "bytes": 4007
+    },
+    "precision-comparison-r2.json": {
+      "sha256": "f1b42f002ecc7344e334714bcc6bacd9b613055ce54cf6f72bc8430ff8b10639",
+      "bytes": 12256
+    },
+    "qwen-fp32-comparison-r1.json": {
+      "sha256": "7789efddddd54abab90338e2fd3d5eba4e7d709fd2186975b37e0fae9a77041a",
+      "bytes": 18950
+    }
+  }
+}

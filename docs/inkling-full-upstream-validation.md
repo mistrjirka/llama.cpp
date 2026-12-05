@@ -102,3 +102,9 @@ Raw results remain in `~/programy/inkling-bench-20261128`:
 - `full-v100-fast-100k-r1.{jsonl,log,metadata.json}`.
 - `qwen4-smoke-20261205/`, including fixed comparison gates, logits and diagnostic traces.
 - `qwen4-grouped-mmq-summary.json`, both GPU probe results and the external probe source.
+
+## FP32 accumulation experiment, 2026-12-05
+
+The opt-in FP32 value-accumulation variant is implemented and measured in [the FP32 attention report](fp32-attention-20261205.md). Inkling prompt-processing time increases by 4.21% on V100 at 8K cached context, 1.66% on RTX 2080 Ti at 8K, and 13.35% on V100 at 100K. Generation speed remains within the observed variation.
+
+Independent attention error is 3.71x to 11.68x lower. The original Qwen strict output-equivalence gate still fails. V100 matrix-attention kernels have substantial register spills and need further tuning. The option defaults to OFF.

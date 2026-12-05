@@ -105,3 +105,9 @@ Raw commands, diagnostic source, outputs and traces remain in `~/programy/inklin
 - `qwen4-lf-causal-summary.{md,json}`, `comparison-fullk-causal-r1.json` and `qwen4_kcontrol.cpp`.
 - `qwen4-fixture-audit-20261205.md`, `comparison-volta-r1.json` and `fixture-volta-run-summary.json`.
 - `qwen4-logit-impact-20261205.json`.
+
+## FP32 accumulation experiment, 2026-12-05
+
+The opt-in FP32 value-accumulation variant is implemented and measured in [the FP32 attention report](fp32-attention-20261205.md). Inkling prompt-processing time increases by 4.21% on V100 at 8K cached context, 1.66% on RTX 2080 Ti at 8K, and 13.35% on V100 at 100K. Generation speed remains within the observed variation.
+
+Independent attention error is 3.71x to 11.68x lower. The original Qwen strict output-equivalence gate still fails. V100 matrix-attention kernels have substantial register spills and need further tuning. The option defaults to OFF.
