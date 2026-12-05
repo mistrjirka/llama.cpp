@@ -71,6 +71,8 @@ Use `-ub 128` on Turing. For V100 long context, use `-p 1024 -n 64 -d 100000`.
 
 ## Qwen4 model-level investigation
 
+Follow-up: [causal numerical investigation](qwen4-numerical-investigation-20261205.md). Matching the expert reduction policy removes the layer-first difference exactly in this fixture. Attention has a real inherited F32-request/F16-accumulator contract mismatch. The rounding explanation below does not establish that the attention difference is harmless.
+
 The real-weight fixture retains two layers, sixteen experts and the full output vocabulary. It omits the very large PLE embedding table and is a graph-path fixture, not a quality model. The driver uses 1,088 fixed prompt tokens, one decode token, F16 cache and a 64-token microbatch.
 
 All four modes execute with finite logits and identical argmax: normal, gathered attention, layer-first and combined layer-first/gather. Gather is observed in prefill and decode. Both layer-first modes execute stage graphs. Repeated normal outputs are bit-identical.

@@ -1,0 +1,697 @@
+{
+  "layer_first_causal": {
+    "code_revision": "50dd3493be93bec96e71ae3021fd541e796f0000",
+    "gpu": "NVIDIA GeForce RTX2080Ti",
+    "source": "qwen4_kcontrol.cpp",
+    "intervention": "Before executing every quantized MUL_MAT_ID graph node, set the existing complete-K marker op_params[0]=0x4c464d51. Preserve op_params[1] and all other fields. Apply to both ordinary and LF modes.",
+    "production_source_changes": false,
+    "original_gates_unchanged": true,
+    "causal_comparison_file": "comparison-fullk-causal-r1.json",
+    "comparison": {
+      "reference": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/normal-fullk-causal-r1.bin",
+      "gates": {
+        "max_abs": 0.02,
+        "relative_l2": 0.001,
+        "finite": true,
+        "argmax_agreement": true
+      },
+      "results": [
+        {
+          "candidate": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/layer-first-fullk-causal-r1.bin",
+          "pass": true,
+          "phases": [
+            {
+              "phase": "prefill",
+              "finite": true,
+              "max_abs": 0.0,
+              "relative_l2": 0.0,
+              "argmax_agreement": true,
+              "reference_argmax": 144853,
+              "candidate_argmax": 144853,
+              "reference_top_two_margin": 0.07070255279541016,
+              "candidate_top_two_margin": 0.07070255279541016,
+              "pass": true
+            },
+            {
+              "phase": "decode",
+              "finite": true,
+              "max_abs": 0.0,
+              "relative_l2": 0.0,
+              "argmax_agreement": true,
+              "reference_argmax": 215138,
+              "candidate_argmax": 215138,
+              "reference_top_two_margin": 0.045229434967041016,
+              "candidate_top_two_margin": 0.045229434967041016,
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "pass": true
+    },
+    "controls": [
+      {
+        "reference": "layer-first-r2.bin",
+        "candidate": "layer-first-fullk-causal-r1.bin",
+        "bit_identical": true,
+        "phases": [
+          {
+            "phase": "prefill",
+            "max_absolute": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "phase": "decode",
+            "max_absolute": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      },
+      {
+        "reference": "layer-first-r2.bin",
+        "candidate": "normal-fullk-causal-r1.bin",
+        "bit_identical": true,
+        "phases": [
+          {
+            "phase": "prefill",
+            "max_absolute": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "phase": "decode",
+            "max_absolute": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      },
+      {
+        "reference": "normal-r2.bin",
+        "candidate": "normal-fullk-causal-r1.bin",
+        "bit_identical": false,
+        "phases": [
+          {
+            "phase": "prefill",
+            "max_absolute": 0.02156485617160797,
+            "relative_l2": 0.005287396786710364
+          },
+          {
+            "phase": "decode",
+            "max_absolute": 0.025693416595458984,
+            "relative_l2": 0.0068783112377048495
+          }
+        ]
+      }
+    ],
+    "source_history": {
+      "premerge": "7be506e435a6ad1689d00f5e438546360a707a49:src/models/qwen4exp.cpp:1744",
+      "current": "src/models/qwen4exp.cpp:1907",
+      "finding": "The layer-first complete-K marker and the CUDA force_full_k switch predate the merge. Ordinary execution uses the upstream grid-efficiency-based Stream-K decision."
+    },
+    "conclusion": "Matched complete-K arithmetic makes the full sliced-model PP/decode logits bit-identical on Turing, and identical to the existing LF output. The entire observed LF difference in this fixture is explained by the different K-reduction policy, without changing layout, routing, recurrence or thresholds."
+  },
+  "v100_four_modes": {
+    "reference": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/volta-normal-r1.bin",
+    "gates": {
+      "max_abs": 0.02,
+      "relative_l2": 0.001,
+      "finite": true,
+      "argmax_agreement": true
+    },
+    "results": [
+      {
+        "candidate": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/volta-gather-r1.bin",
+        "pass": false,
+        "phases": [
+          {
+            "phase": "prefill",
+            "finite": true,
+            "max_abs": 0.02328050136566162,
+            "relative_l2": 0.005684130865076906,
+            "argmax_agreement": true,
+            "reference_argmax": 144853,
+            "candidate_argmax": 144853,
+            "reference_top_two_margin": 0.04003000259399414,
+            "candidate_top_two_margin": 0.04010725021362305,
+            "pass": false
+          },
+          {
+            "phase": "decode",
+            "finite": true,
+            "max_abs": 0.028505802154541016,
+            "relative_l2": 0.009438082896248354,
+            "argmax_agreement": true,
+            "reference_argmax": 215138,
+            "candidate_argmax": 215138,
+            "reference_top_two_margin": 0.021171092987060547,
+            "candidate_top_two_margin": 0.029715776443481445,
+            "pass": false
+          }
+        ]
+      },
+      {
+        "candidate": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/volta-layer-first-r1.bin",
+        "pass": true,
+        "phases": [
+          {
+            "phase": "prefill",
+            "finite": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0,
+            "argmax_agreement": true,
+            "reference_argmax": 144853,
+            "candidate_argmax": 144853,
+            "reference_top_two_margin": 0.04003000259399414,
+            "candidate_top_two_margin": 0.04003000259399414,
+            "pass": true
+          },
+          {
+            "phase": "decode",
+            "finite": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0,
+            "argmax_agreement": true,
+            "reference_argmax": 215138,
+            "candidate_argmax": 215138,
+            "reference_top_two_margin": 0.021171092987060547,
+            "candidate_top_two_margin": 0.021171092987060547,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "candidate": "/home/jirka/programy/inkling-bench-20261128/qwen4-smoke-20261205/volta-layer-first-gather-r1.bin",
+        "pass": false,
+        "phases": [
+          {
+            "phase": "prefill",
+            "finite": true,
+            "max_abs": 0.02328050136566162,
+            "relative_l2": 0.005684130865076906,
+            "argmax_agreement": true,
+            "reference_argmax": 144853,
+            "candidate_argmax": 144853,
+            "reference_top_two_margin": 0.04003000259399414,
+            "candidate_top_two_margin": 0.04010725021362305,
+            "pass": false
+          },
+          {
+            "phase": "decode",
+            "finite": true,
+            "max_abs": 0.028505802154541016,
+            "relative_l2": 0.009438082896248354,
+            "argmax_agreement": true,
+            "reference_argmax": 215138,
+            "candidate_argmax": 215138,
+            "reference_top_two_margin": 0.021171092987060547,
+            "candidate_top_two_margin": 0.029715776443481445,
+            "pass": false
+          }
+        ]
+      }
+    ],
+    "pass": false
+  },
+  "attention_followup": {
+    "code_commit": "50dd3493be93bec96e71ae3021fd541e796f0000",
+    "production_changes": false,
+    "gpu_released": true,
+    "control_metrics": {
+      "normal-nofa-decodetrace-default-r1 vs gather-nofa-decodetrace-default-r1": [
+        {
+          "max_abs": 0.0,
+          "relative_l2": 0.0,
+          "different": 0,
+          "size": 248320
+        },
+        {
+          "max_abs": 0.019191741943359375,
+          "relative_l2": 0.00529517758429916,
+          "different": 248320,
+          "size": 248320
+        }
+      ],
+      "normal-nofa-decodetrace-f32-r1 vs gather-nofa-decodetrace-f32-r1": [
+        {
+          "max_abs": 0.0,
+          "relative_l2": 0.0,
+          "different": 0,
+          "size": 248320
+        },
+        {
+          "max_abs": 0.019537925720214844,
+          "relative_l2": 0.006136026899483527,
+          "different": 248319,
+          "size": 248320
+        }
+      ],
+      "normal-nofa-decodetrace-default-r1 vs normal-nofa-decodetrace-f32-r1": [
+        {
+          "max_abs": 0.0,
+          "relative_l2": 0.0,
+          "different": 0,
+          "size": 248320
+        },
+        {
+          "max_abs": 0.019152700901031494,
+          "relative_l2": 0.0056336707184996004,
+          "different": 248320,
+          "size": 248320
+        }
+      ],
+      "gather-nofa-decodetrace-default-r1 vs gather-nofa-decodetrace-f32-r1": [
+        {
+          "max_abs": 0.0,
+          "relative_l2": 0.0,
+          "different": 0,
+          "size": 248320
+        },
+        {
+          "max_abs": 0.0,
+          "relative_l2": 0.0,
+          "different": 0,
+          "size": 248320
+        }
+      ]
+    },
+    "query_rounding_reference": {
+      "selected_keys_exact": true,
+      "live_rows": 33,
+      "kq_normal_vs_gather": {
+        "max_abs": 0.01905059814453125,
+        "relative_l2": 9.886945056875217e-05
+      },
+      "normal_vs_f64_original_query": {
+        "max_abs": 0.019049328617995798,
+        "relative_l2": 9.886736453777326e-05
+      },
+      "normal_vs_f64_half_query": {
+        "max_abs": 8.420506492257118e-05,
+        "relative_l2": 3.6816883343358764e-07
+      },
+      "gather_vs_f64_original_query": {
+        "max_abs": 1.3014617110229665e-05,
+        "relative_l2": 5.443368989789168e-08
+      },
+      "gather_vs_f64_half_query": {
+        "max_abs": 0.019049220718443394,
+        "relative_l2": 9.887021653677074e-05
+      }
+    },
+    "source_versions": {
+      "7be506e435a6ad1689d00f5e438546360a707a49": {
+        "ggml/src/ggml-cuda/mmf.cuh": [
+          {
+            "line": 209,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          },
+          {
+            "line": 213,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          },
+          {
+            "line": 492,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          }
+        ],
+        "ggml/src/ggml-cuda/mmvf.cu": [
+          {
+            "line": 620,
+            "text": "if (prec == GGML_PREC_DEFAULT) {"
+          }
+        ],
+        "ggml/src/ggml-cuda/fattn-mma-f16.cuh": [
+          {
+            "line": 1326,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1334,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1344,
+            "text": "using T_C_VKQ = tile<16, 16, half2, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1352,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1360,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1369,
+            "text": "using T_C_VKQ = tile<16, 16, half2, DATA_LAYOUT_I_MAJOR_SCRAMBLED>; // column-major"
+          },
+          {
+            "line": 1377,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1385,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1395,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1404,
+            "text": "using T_C_VKQ = tile<32,  4, half2, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1976,
+            "text": "using T_C_VKQ_us = tile<T_C_VKQ::I, T_C_VKQ::J, half2, DATA_LAYOUT_I_MAJOR>; // us == unscrambled"
+          }
+        ]
+      },
+      "4066b9d406ec1dd4f82809cd735f515adca607ce": {
+        "ggml/src/ggml-cuda/mmf.cuh": [
+          {
+            "line": 145,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          },
+          {
+            "line": 409,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          }
+        ],
+        "ggml/src/ggml-cuda/mmvf.cu": [
+          {
+            "line": 683,
+            "text": "if (prec == GGML_PREC_UNDEFINED) {"
+          }
+        ],
+        "ggml/src/ggml-cuda/fattn-mma-f16.cuh": [
+          {
+            "line": 1022,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1031,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1040,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1048,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1056,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1066,
+            "text": "using T_C_VKQ = tile<16, 16, half2, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1074,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1082,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1090,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1098,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1107,
+            "text": "using T_C_VKQ = tile<16, 16, half2, DATA_LAYOUT_I_MAJOR_SCRAMBLED>; // column-major"
+          },
+          {
+            "line": 1115,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1123,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1131,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1139,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1149,
+            "text": "using T_C_VKQ = tile<16, 16, float>; // column-major"
+          },
+          {
+            "line": 1158,
+            "text": "using T_C_VKQ = tile<32,  4, half2, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1727,
+            "text": "using T_C_VKQ_us = tile<T_C_VKQ::I, T_C_VKQ::J, half2, DATA_LAYOUT_I_MAJOR>; // us == unscrambled"
+          }
+        ]
+      },
+      "HEAD": {
+        "ggml/src/ggml-cuda/mmf.cuh": [
+          {
+            "line": 145,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          },
+          {
+            "line": 409,
+            "text": "tile_xy[j0*tile_k_padded + threadIdx.x] = ggml_cuda_cast<T>(tmp);"
+          }
+        ],
+        "ggml/src/ggml-cuda/mmvf.cu": [
+          {
+            "line": 683,
+            "text": "if (prec == GGML_PREC_UNDEFINED) {"
+          }
+        ],
+        "ggml/src/ggml-cuda/fattn-mma-f16.cuh": [
+          {
+            "line": 1269,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1278,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1287,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1295,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1303,
+            "text": "using T_C_VKQ = tile<16,  4, half2>; // row-major"
+          },
+          {
+            "line": 1313,
+            "text": "using T_C_VKQ = tile<16, 16, half2, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1321,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1329,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1337,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1345,
+            "text": "using T_C_VKQ = tile<16, 16, float, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 1354,
+            "text": "using T_C_VKQ = tile<16, 16, half2, DATA_LAYOUT_I_MAJOR_SCRAMBLED>; // column-major"
+          },
+          {
+            "line": 1362,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1370,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1378,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1386,
+            "text": "using T_C_VKQ = tile<16,  8, half2>; // column-major"
+          },
+          {
+            "line": 1396,
+            "text": "using T_C_VKQ = tile<16, 16, float>; // column-major"
+          },
+          {
+            "line": 1405,
+            "text": "using T_C_VKQ = tile<32,  4, half2, DATA_LAYOUT_I_MAJOR>;          // column-major"
+          },
+          {
+            "line": 2046,
+            "text": "using T_C_VKQ_us = tile<T_C_VKQ::I, T_C_VKQ::J, half2, DATA_LAYOUT_I_MAJOR>; // us == unscrambled"
+          }
+        ]
+      }
+    },
+    "final_gate_status": "failed unchanged",
+    "conclusion": "Inherited FA accumulation contract mismatch, plus non-FA dtype/shape-dependent query conversion and value accumulation. Higher KQV precision alone cannot align KQ conversion and does not restore final parity."
+  },
+  "nonfa_query_reference": {
+    "selected_keys_exact": true,
+    "live_rows": 33,
+    "kq_normal_vs_gather": {
+      "max_abs": 0.01905059814453125,
+      "relative_l2": 9.886945056875217e-05
+    },
+    "normal_vs_f64_original_query": {
+      "max_abs": 0.019049328617995798,
+      "relative_l2": 9.886736453777326e-05
+    },
+    "normal_vs_f64_half_query": {
+      "max_abs": 8.420506492257118e-05,
+      "relative_l2": 3.6816883343358764e-07
+    },
+    "gather_vs_f64_original_query": {
+      "max_abs": 1.3014617110229665e-05,
+      "relative_l2": 5.443368989789168e-08
+    },
+    "gather_vs_f64_half_query": {
+      "max_abs": 0.019049220718443394,
+      "relative_l2": 9.887021653677074e-05
+    }
+  },
+  "probability_impact": {
+    "scope": "Two final-token vocabulary distributions from a two-layer graph fixture, not a full-model accuracy evaluation.",
+    "records": [
+      {
+        "mode": "gather",
+        "phase": "prefill",
+        "relative_l2_logits": 0.0069623294804544945,
+        "mean_logit_shift": -0.002210336662437371,
+        "centered_relative_l2_logits": 0.009174327542676223,
+        "kl_reference_candidate": 1.1709469914406804e-05,
+        "total_variation_probability": 0.001908373985830524,
+        "max_absolute_probability_change": 4.7025036754177966e-07,
+        "top32_overlap": 31,
+        "top1_reference": 144853,
+        "top1_candidate": 144853,
+        "top1_reference_probability": 5.1065719459243334e-05,
+        "reference_entropy_nats": 12.284775650270381,
+        "uniform_entropy_nats": 12.422473515976991
+      },
+      {
+        "mode": "gather",
+        "phase": "decode",
+        "relative_l2_logits": 0.0058428087188305495,
+        "mean_logit_shift": -0.000757729214594817,
+        "centered_relative_l2_logits": 0.008386646372678603,
+        "kl_reference_candidate": 8.287405825176009e-06,
+        "total_variation_probability": 0.0016061497202455829,
+        "max_absolute_probability_change": 3.892841317596945e-07,
+        "top32_overlap": 30,
+        "top1_reference": 215138,
+        "top1_candidate": 215138,
+        "top1_reference_probability": 3.7396453951333825e-05,
+        "reference_entropy_nats": 12.306904062631808,
+        "uniform_entropy_nats": 12.422473515976991
+      },
+      {
+        "mode": "layer-first",
+        "phase": "prefill",
+        "relative_l2_logits": 0.005287396786710364,
+        "mean_logit_shift": 0.00030695179753145323,
+        "centered_relative_l2_logits": 0.0076446317558423755,
+        "kl_reference_candidate": 8.184292349543244e-06,
+        "total_variation_probability": 0.001598103554182472,
+        "max_absolute_probability_change": 3.230165664635094e-07,
+        "top32_overlap": 31,
+        "top1_reference": 144853,
+        "top1_candidate": 144853,
+        "top1_reference_probability": 5.1065719459243334e-05,
+        "reference_entropy_nats": 12.284775650270381,
+        "uniform_entropy_nats": 12.422473515976991
+      },
+      {
+        "mode": "layer-first",
+        "phase": "decode",
+        "relative_l2_logits": 0.0068783112377048495,
+        "mean_logit_shift": 0.0008148877221980545,
+        "centered_relative_l2_logits": 0.009901294260997208,
+        "kl_reference_candidate": 1.1591263605598766e-05,
+        "total_variation_probability": 0.0019003763736463808,
+        "max_absolute_probability_change": 4.048825886257948e-07,
+        "top32_overlap": 31,
+        "top1_reference": 215138,
+        "top1_candidate": 215138,
+        "top1_reference_probability": 3.7396453951333825e-05,
+        "reference_entropy_nats": 12.306904062631808,
+        "uniform_entropy_nats": 12.422473515976991
+      },
+      {
+        "mode": "layer-first-gather",
+        "phase": "prefill",
+        "relative_l2_logits": 0.005677220849814844,
+        "mean_logit_shift": 0.0010278822996042437,
+        "centered_relative_l2_logits": 0.007995645383402207,
+        "kl_reference_candidate": 8.958152513413638e-06,
+        "total_variation_probability": 0.0016698642954026104,
+        "max_absolute_probability_change": 6.568845804175093e-07,
+        "top32_overlap": 31,
+        "top1_reference": 144853,
+        "top1_candidate": 144853,
+        "top1_reference_probability": 5.1065719459243334e-05,
+        "reference_entropy_nats": 12.284775650270381,
+        "uniform_entropy_nats": 12.422473515976991
+      },
+      {
+        "mode": "layer-first-gather",
+        "phase": "decode",
+        "relative_l2_logits": 0.005080788705708234,
+        "mean_logit_shift": -0.0009949531931458305,
+        "centered_relative_l2_logits": 0.007129002678460401,
+        "kl_reference_candidate": 5.955606518301897e-06,
+        "total_variation_probability": 0.0013617230032108396,
+        "max_absolute_probability_change": 4.0873718275125765e-07,
+        "top32_overlap": 32,
+        "top1_reference": 215138,
+        "top1_candidate": 215138,
+        "top1_reference_probability": 3.7396453951333825e-05,
+        "reference_entropy_nats": 12.306904062631808,
+        "uniform_entropy_nats": 12.422473515976991
+      }
+    ]
+  },
+  "provenance": {
+    "code_revision": "50dd3493be93bec96e71ae3021fd541e796f0000",
+    "production_source_changes": false,
+    "original_thresholds_changed": false,
+    "historical_report_matches_premerge": true,
+    "historical_report_sha256": "95861e2d568c34bfd71f999e9645a0648ffdc5e4492ff153ed6c8e7430c14b0f",
+    "historical_raw_captures_reproduced": false,
+    "source_files": {
+      "layer_first_causal": "qwen4-lf-causal-summary.json",
+      "v100_four_modes": "comparison-volta-r1.json",
+      "attention_followup": "attention-numerics-followup-20261205.json",
+      "nonfa_query_reference": "nofa-kq-query-precision-reference-r1.json",
+      "probability_impact": "qwen4-logit-impact-20261205.json"
+    }
+  }
+}
