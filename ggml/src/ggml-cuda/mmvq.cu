@@ -795,7 +795,7 @@ static __global__ void mul_mat_vec_q(
     constexpr int vdr = get_vdr_mmvq(type);
     constexpr mmvq_parameter_table_id table_id = get_device_table_id();
     constexpr int nwarps = calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters);
-    constexpr int rows_per_cuda_block_default = calc_rows_per_block(type, table_id, small_k, nwarps);
+    constexpr int rows_per_cuda_block_default = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps);
     constexpr int rows_per_cuda_block = rows_per_block_override > 0 ? rows_per_block_override : rows_per_cuda_block_default;
     constexpr int warp_size = ggml_cuda_get_physical_warp_size();
 
@@ -1836,7 +1836,7 @@ static __global__ void mul_mat_vec_q6_K_mapped_rows(
     constexpr int qi = ggml_cuda_type_traits<type>::qi;
     constexpr int vdr = get_vdr_mmvq(type);
     constexpr int nwarps = calc_nwarps(type, ncols_dst, MMVQ_PARAMETERS_GENERIC);
-    constexpr int rows_per_cuda_block = calc_rows_per_block(ncols_dst, MMVQ_PARAMETERS_GENERIC, false, nwarps);
+    constexpr int rows_per_cuda_block = calc_rows_per_block(GGML_TYPE_Q6_K, ncols_dst, MMVQ_PARAMETERS_GENERIC, false, nwarps);
     constexpr int warp_size = ggml_cuda_get_physical_warp_size();
     constexpr int blocks_per_iter = vdr * nwarps * warp_size / qi;
     constexpr vec_dot_q_cuda_t vec_dot_q_cuda = get_vec_dot_q_cuda(type);
@@ -1908,7 +1908,7 @@ static void launch_mtp_shortlist_q6_K(
         const void * vx, const void * vy, const int32_t * row_map, float * dst,
         int ncols_x, int nrows_map, int stride_row_x, int stride_col_y, int stride_col_dst, cudaStream_t stream) {
     constexpr int nwarps = calc_nwarps(GGML_TYPE_Q6_K, ncols_dst, MMVQ_PARAMETERS_GENERIC);
-    constexpr int rows_per_cuda_block = calc_rows_per_block(ncols_dst, MMVQ_PARAMETERS_GENERIC, false, nwarps);
+    constexpr int rows_per_cuda_block = calc_rows_per_block(GGML_TYPE_Q6_K, ncols_dst, MMVQ_PARAMETERS_GENERIC, false, nwarps);
     const dim3 grid((nrows_map + rows_per_cuda_block - 1) / rows_per_cuda_block, 1, 1);
     const dim3 block(WARP_SIZE, nwarps, 1);
     const ggml_cuda_kernel_launch_params params(grid, block, 0, stream);
