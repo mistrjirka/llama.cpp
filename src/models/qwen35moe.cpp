@@ -40,21 +40,36 @@ void llama_model_qwen35moe::load_arch_tensors(llama_model_loader & ml) {
     const int trunk_flags = nf.trunk;
     const int mtp_flags   = nf.mtp;
 
+    int64_t n_vocab_out = n_vocab;
+    const ggml_tensor * d2t_meta = ml.get_tensor_meta("d2t");
+    if (ml.load_mtp && nf.trunk != 0 && d2t_meta) {
+        n_vocab_out = d2t_meta->ne[0];
+        d2t = create_tensor(tn(LLM_TENSOR_D2T), { n_vocab_out }, 0);
+        LLAMA_LOG_INFO("%s: QWEN MTP using d2t draft-vocab trim (draft_vocab_size = %lld)\n",
+                __func__, (long long) n_vocab_out);
+    }
+
     // MTP-only memory optimization: optionally reuse the target model's
     // already-resident final norm + LM head. Keep the draft token embedding
     // local; sharing it did not save device memory and reduced acceptance in
     // the four-slot Ornith workload.
     const char * share_io_env = std::getenv("LLAMA_MTP_SHARE_TARGET_IO");
-    const bool share_target_output = (trunk_flags & TENSOR_NOT_REQUIRED) != 0 && share_io_env &&
+    const bool share_target_output_requested = (trunk_flags & TENSOR_NOT_REQUIRED) != 0 && share_io_env &&
                                      (std::strcmp(share_io_env, "head") == 0 ||
                                       std::strcmp(share_io_env, "output") == 0);
+    // A reduced-vocabulary draft needs its own head in the d2t row order.
+    // The target head spans the full vocabulary and cannot be substituted.
+    const bool share_target_output = share_target_output_requested && !d2t;
+    if (share_target_output_requested && d2t) {
+        LLAMA_LOG_INFO("%s: QWEN MTP keeping the local trimmed head because d2t is present\n", __func__);
+    }
     const int output_flags = share_target_output ? (TENSOR_NOT_REQUIRED | TENSOR_SKIP) : 0;
 
     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
 
     // output
     output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), { n_embd }, output_flags);
-    output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab }, TENSOR_NOT_REQUIRED | (share_target_output ? TENSOR_SKIP : 0));
+    output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab_out }, TENSOR_NOT_REQUIRED | (share_target_output ? TENSOR_SKIP : 0));
 
     // if output is NULL, init from the input tok embed unless graph_mtp borrows
     // the target output through ctx_other.
@@ -145,7 +160,7 @@ void llama_model_qwen35moe::load_arch_tensors(llama_model_loader & ml) {
         layer.nextn.enorm            = create_tensor(tn(LLM_TENSOR_NEXTN_ENORM,            "weight", il), { n_embd },              mtp_flags);
         layer.nextn.hnorm            = create_tensor(tn(LLM_TENSOR_NEXTN_HNORM,            "weight", il), { n_embd },              mtp_flags);
         layer.nextn.embed_tokens     = create_tensor(tn(LLM_TENSOR_NEXTN_EMBED_TOKENS,     "weight", il), { n_embd, n_vocab },     mtp_flags|TENSOR_NOT_REQUIRED);
-        layer.nextn.shared_head_head = create_tensor(tn(LLM_TENSOR_NEXTN_SHARED_HEAD_HEAD, "weight", il), { n_embd, n_vocab },     mtp_flags|TENSOR_NOT_REQUIRED);
+        layer.nextn.shared_head_head = create_tensor(tn(LLM_TENSOR_NEXTN_SHARED_HEAD_HEAD, "weight", il), { n_embd, n_vocab_out }, mtp_flags|TENSOR_NOT_REQUIRED);
         layer.nextn.shared_head_norm = create_tensor(tn(LLM_TENSOR_NEXTN_SHARED_HEAD_NORM, "weight", il), { n_embd },              mtp_flags|TENSOR_NOT_REQUIRED);
     };
 
@@ -749,8 +764,25 @@ llama_model_qwen35moe::graph_mtp::graph_mtp(const llm_graph_params & params)
         head_w = model_other->output;
     }
     GGML_ASSERT(head_w && "QWEN35MOE MTP: missing LM head in both draft and target");
+    if (model.d2t) {
+        GGML_ASSERT(head_w->ne[1] == model.d2t->ne[0] && "QWEN MTP: selected LM head output dimension must match d2t draft vocabulary size");
+    }
     cur = build_lora_mm(head_w, cur);
     cb(cur, "result_output", -1);
+
+    if (model.d2t) {
+        const int64_t n_draft_vocab = cur->ne[0];
+        const int64_t n_outputs     = cur->ne[1];
+        const int64_t n_vocab_full  = (int64_t) model.vocab.n_tokens();
+
+        ggml_tensor * logits = ggml_fill(ctx0,
+                ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab_full, n_outputs), -INFINITY);
+        cur = ggml_set_rows(ctx0, logits,
+                ggml_reshape_3d(ctx0, cur,       1,             n_draft_vocab, n_outputs),
+                ggml_reshape_3d(ctx0, model.d2t, n_draft_vocab, 1,             1));
+        cur = ggml_reshape_2d(ctx0, cur, n_vocab_full, n_outputs);
+        cb(cur, "result_output_d2t", -1);
+    }
 
     res->t_logits = cur;
 }

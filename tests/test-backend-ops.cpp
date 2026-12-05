@@ -13635,6 +13635,9 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     test_cases.emplace_back(new test_silu_back());
     test_cases.emplace_back(new test_sigmoid_back());
 
+    // Exercise the specialized CUDA width-128 RMS norm and scale launch.
+    test_cases.emplace_back(new test_norm_scale(GGML_TYPE_F32, {128, 3, 2, 1}, 1e-6f, true, 1.5f));
+
     for (float eps : { 0.0f, 1e-6f, 1e-4f, 1e-1f, 10.f }) {
         for (uint32_t n : { 64, 1025 }) {
             for (bool v : { false, true }) {
