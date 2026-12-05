@@ -1111,6 +1111,11 @@ ggml_tensor * llama_model_qwen4exp::graph::build_attn_qsa(
         ggml_tensor * kf = mctx_cur->get_k(ctx0, il);
         ggml_tensor * vf = mctx_cur->get_v(ctx0, il);
 
+        // The non-FA cache stores transposed values. Gather reads contiguous cells.
+        if (vf->nb[2] != ggml_row_size(vf->type, vf->ne[0]*vf->ne[1])) {
+            vf = ggml_cont(ctx0, vf);
+        }
+
         const int64_t hd_k   = kf->ne[0];
         const int64_t hd_v   = vf->ne[0];
         const int64_t n_h_kv = kf->ne[1];
@@ -1187,6 +1192,11 @@ ggml_tensor * llama_model_qwen4exp::graph::build_attn_qsa(
     if (gather) {
         ggml_tensor * kf = mctx_cur->get_k(ctx0, il); // [hd_k, n_head_kv, n_kv, ns]
         ggml_tensor * vf = mctx_cur->get_v(ctx0, il); // [hd_v, n_head_kv, n_kv, ns]
+
+        // The non-FA cache stores transposed values. Gather reads contiguous cells.
+        if (vf->nb[2] != ggml_row_size(vf->type, vf->ne[0]*vf->ne[1])) {
+            vf = ggml_cont(ctx0, vf);
+        }
 
         const int64_t hd_k   = kf->ne[0];
         const int64_t hd_v   = vf->ne[0];
