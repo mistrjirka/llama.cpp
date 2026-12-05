@@ -736,6 +736,12 @@ public:
     virtual ~llm_graph_input_kpool() = default;
 
     void set_input(const llama_ubatch * ubatch) override {
+        const auto set_dummy_cell = [](ggml_tensor * dst, const ggml_tensor * rows) {
+            GGML_ASSERT(ggml_backend_buffer_is_host(dst->buffer));
+            GGML_ASSERT(ggml_backend_buffer_is_host(rows->buffer));
+            // Gather is single-stream. This row was written by the current slice.
+            *static_cast<float *>(dst->data) = float(static_cast<const int64_t *>(rows->data)[0]);
+        };
         if (lf_cache_active) {
             bool ready = true;
             bool host_ready = true;
@@ -748,12 +754,14 @@ public:
                 mctx->get_idx()->set_input_k_idxs(lf_host[0], ubatch);
                 mctx->set_input_kpool(lf_host[1], lf_host[2], lf_host[3], lf_host[4], nullptr,
                         lf_host[5], lf_host[6], ubatch, lf_host[7]);
+                set_dummy_cell(lf_host[8], lf_host[0]);
             }
             for (auto * item : lf_cache) { if (item) { item->upload(); } }
         } else {
             mctx->get_idx()->set_input_k_idxs(k_idxs, ubatch);
             mctx->set_input_kpool(pool_cells, pool_idxs, pool_mask, tail_idxs, nullptr,
                     new_pool_idxs, new_pool_rep, ubatch, new_pool_pos);
+            set_dummy_cell(dummy_cell, k_idxs);
         }
     }
 
@@ -779,10 +787,11 @@ public:
     }
 
     bool lf_cache_active = false;
-    std::array<llama_lf_cached_input *, 8> lf_cache = {};
-    std::array<ggml_tensor *, 8> lf_host = {};
+    std::array<llama_lf_cached_input *, 9> lf_cache = {};
+    std::array<ggml_tensor *, 9> lf_host = {};
 
     ggml_tensor * k_idxs        = nullptr; // I64 [n_tokens]
+    ggml_tensor * dummy_cell    = nullptr; // F32 [1]              valid current-slice row for masked gathers
     ggml_tensor * pool_cells    = nullptr; // I32 [n_pool]         cell caching each block's pooled key
     ggml_tensor * pool_idxs     = nullptr; // I32 [kpool, n_pool]  member cells per block, n_kv sentinel for the padded blocks
     ggml_tensor * pool_mask     = nullptr; // F16 [n_pool, n_tokens]
@@ -809,6 +818,9 @@ llama_model_qwen4exp::llm_graph_input_kpool * llama_model_qwen4exp::graph::build
     auto inp = std::make_unique<llm_graph_input_kpool>(mctx_hyb, kpool);
 
     inp->k_idxs     = mctx_idx->build_input_k_idxs(ctx0, ubatch);
+    inp->dummy_cell = ggml_new_tensor_1d(ctx0, GGML_TYPE_F32, 1);
+    ggml_set_input(inp->dummy_cell);
+    ggml_set_name(inp->dummy_cell, "qsa_dummy_cell");
     inp->pool_cells = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_pool);
     inp->pool_idxs  = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, kpool, n_pool);
     inp->pool_mask  = ggml_new_tensor_2d(ctx0, GGML_TYPE_F16, n_pool, n_tokens);
@@ -834,8 +846,9 @@ llama_model_qwen4exp::llm_graph_input_kpool * llama_model_qwen4exp::graph::build
     ggml_set_input(inp->new_pool_pos);
 
     if (res->lf_input_cache) {
-        std::array<ggml_tensor **, 8> fields = { &inp->k_idxs, &inp->pool_cells, &inp->pool_idxs,
-            &inp->pool_mask, &inp->tail_idxs, &inp->new_pool_idxs, &inp->new_pool_rep, &inp->new_pool_pos };
+        std::array<ggml_tensor **, 9> fields = { &inp->k_idxs, &inp->pool_cells, &inp->pool_idxs,
+            &inp->pool_mask, &inp->tail_idxs, &inp->new_pool_idxs, &inp->new_pool_rep, &inp->new_pool_pos,
+            &inp->dummy_cell };
         for (size_t j = 0; j < fields.size(); ++j) {
             inp->lf_host[j] = *fields[j];
             auto * cached = res->lf_input_cache->bind("kpool:" + std::to_string(kpool) + ":" + std::to_string(j), *fields[j]);
@@ -848,7 +861,7 @@ llama_model_qwen4exp::llm_graph_input_kpool * llama_model_qwen4exp::graph::build
         inp->lf_cache_active = true;
     }
     inp->new_pool_flat = ggml_reshape_1d(ctx0, inp->new_pool_idxs, kpool*inp->n_new);
-    for (auto * t : { inp->pool_cells, inp->pool_idxs, inp->pool_mask, inp->tail_idxs }) {
+    for (auto * t : { inp->pool_cells, inp->pool_idxs, inp->pool_mask, inp->tail_idxs, inp->dummy_cell }) {
         ggml_build_forward_expand(gf, t);
     }
 
@@ -949,7 +962,7 @@ ggml_tensor * llama_model_qwen4exp::graph::build_qsa_sel(
         ggml_tensor * mask = ggml_log(ctx0, live);
 
         // Dead selections read a row written by this batch, while their mask stays -inf.
-        ggml_tensor * dummy_cell = ggml_cast(ctx0, ggml_view_1d(ctx0, inp_kpool->k_idxs, 1, 0), GGML_TYPE_F32);
+        ggml_tensor * dummy_cell = inp_kpool->dummy_cell;
         ggml_tensor * dummy = ggml_repeat_4d(ctx0, dummy_cell, n_sel, n_tokens, 1, 1);
         ggml_tensor * idx_f = ggml_cast(ctx0, picked, GGML_TYPE_F32);
         idx_f = ggml_add(ctx0, ggml_mul(ctx0, ggml_sub(ctx0, idx_f, dummy), live), dummy);

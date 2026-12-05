@@ -8979,18 +8979,30 @@ struct test_top_k_qsa : public test_top_k {
 
     double err(const float * a, const float * b, size_t n) override {
         GGML_ASSERT(n == (size_t) (ne[1] * k));
+        const auto device = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(input->buffer));
+        const char * backend = ggml_backend_reg_name(ggml_backend_dev_backend_reg(device));
+        const bool qsa_cuda = strcmp(backend, "CUDA") == 0;
         std::vector<int32_t> expected;
         for (int j = 0; j < k - k / 2; ++j) { expected.push_back(j); }
         for (int j = 0; j < k / 2; ++j) { expected.push_back(ne[0] / 2 + j * 3); }
         for (size_t row = 0; row < n; row += k) {
-            std::vector<int32_t> ia(k), ib(k);
-            for (int j = 0; j < k; ++j) {
-                ia[j] = a[row + j];
-                ib[j] = b[row + j];
+            std::vector<int32_t> indices(k);
+            for (const float * values : {a, b}) {
+                for (int j = 0; j < k; ++j) {
+                    const float index = values[row + j];
+                    if (index < 0 || index >= ne[0] || index != std::floor(index)) { return 1.0; }
+                    indices[j] = (int32_t) index;
+                }
+                std::sort(indices.begin(), indices.end());
+                if (std::adjacent_find(indices.begin(), indices.end()) != indices.end()) { return 1.0; }
+                // Every positive cell must be selected. All other cells have equal zero scores.
+                for (int j = 0; j < k / 2; ++j) {
+                    if (!std::binary_search(indices.begin(), indices.end(), ne[0] / 2 + j * 3)) { return 1.0; }
+                }
+                // The QSA CUDA contract chooses the lowest physical cell indices at the cutoff.
+                // The CPU reference uses a value-only partial_sort with unspecified tie identities.
+                if (values == a && qsa_cuda && indices != expected) { return 1.0; }
             }
-            std::sort(ia.begin(), ia.end());
-            std::sort(ib.begin(), ib.end());
-            if (ia != expected || ib != expected) { return 1.0; }
         }
         return 0.0;
     }
