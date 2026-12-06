@@ -1511,6 +1511,16 @@ struct mtmd_model_loader {
             throw std::runtime_error(mtmd_format("%s: failed to init ggml context\n", __func__));
         }
 
+        // Experimental one-time BF16 conversion. Keep the source GGUF
+        // unchanged and use the same FP16 weights as the graph experiment.
+        const char * preconvert_env = std::getenv("LLAMA_VISION_BF16_PRECONVERT");
+        const auto dev = ggml_backend_buft_get_device(buft);
+        const auto reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+        const bool preconvert = model.proj_type == PROJECTOR_TYPE_QWEN3VL &&
+            reg && std::strcmp(ggml_backend_reg_name(reg), "CUDA") == 0 &&
+            preconvert_env && std::strcmp(preconvert_env, "1") == 0;
+        size_t preconverted_count = 0;
+
         // helper function
         std::unordered_set<std::string> loaded_tensor_names;
         auto get_tensor = [&](const std::string & name, bool required = true) {
@@ -1524,7 +1534,12 @@ struct mtmd_model_loader {
             }
             if (cur) {
                 tensors_to_load.push_back(cur);
-                ggml_tensor * data_tensor = ggml_dup_tensor(model.ctx_data.get(), cur);
+                const bool convert = preconvert && cur->type == GGML_TYPE_BF16 &&
+                    ggml_n_dims(cur) == 2;
+                ggml_tensor * data_tensor = convert ?
+                    ggml_new_tensor_2d(model.ctx_data.get(), GGML_TYPE_F16, cur->ne[0], cur->ne[1]) :
+                    ggml_dup_tensor(model.ctx_data.get(), cur);
+                preconverted_count += convert;
                 ggml_set_name(data_tensor, cur->name);
                 loaded_tensor_names.insert(name);
                 cur = data_tensor;
@@ -4456,8 +4471,24 @@ struct mtmd_model_loader {
                     if (!fin) {
                         throw std::runtime_error(mtmd_format("%s: failed to seek for tensor %s\n", __func__, t->name));
                     }
-                    size_t num_bytes = ggml_nbytes(cur);
-                    if (ggml_backend_buft_is_host(buft)) {
+                    size_t num_bytes = ggml_nbytes(t);
+                    if (t->type == GGML_TYPE_BF16 && cur->type == GGML_TYPE_F16) {
+                        GGML_ASSERT(num_bytes == ggml_nbytes(cur));
+                        std::vector<ggml_bf16_t> src(ggml_nelements(t));
+                        std::vector<ggml_fp16_t> converted(src.size());
+                        fin.read(reinterpret_cast<char *>(src.data()), num_bytes);
+                        if (!fin) {
+                            throw std::runtime_error(mtmd_format("%s: failed to read %s", __func__, t->name));
+                        }
+                        // Convert in bounded chunks using the standard ggml CPU conversion.
+                        std::vector<float> fp32(65536);
+                        for (size_t off = 0; off < src.size(); off += fp32.size()) {
+                            const int64_t n = std::min(src.size() - off, fp32.size());
+                            ggml_bf16_to_fp32_row(src.data() + off, fp32.data(), n);
+                            ggml_fp32_to_fp16_row(fp32.data(), converted.data() + off, n);
+                        }
+                        ggml_backend_tensor_set(cur, converted.data(), 0, num_bytes);
+                    } else if (ggml_backend_buft_is_host(buft)) {
                         // for the CPU and Metal backend, we can read directly into the tensor
                         fin.read(reinterpret_cast<char *>(cur->data), num_bytes);
                     } else {
@@ -4473,6 +4504,9 @@ struct mtmd_model_loader {
                             throw std::runtime_error(mtmd_format("%s: model loading cancelled by progress_callback\n", __func__));
                         }
                     }
+                }
+                if (preconverted_count) {
+                    LOG_INF("%s: preconverted %zu Qwen3VL matrices to F16\n", __func__, preconverted_count);
                 }
                 LOG_DBG("%s: loaded %zu tensors from %s\n", __func__, tensors_to_load.size(), fname.c_str());
             } else {
