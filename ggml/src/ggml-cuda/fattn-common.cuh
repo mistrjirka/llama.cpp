@@ -26,13 +26,35 @@ struct fattn_bias_indexed {
     int64_t n_bins;
     int64_t n_keys;
     int64_t query_stride;
+    // 0 selects the original dense bin matrix. Otherwise bias_idxs contains
+    // [key positions, query positions] for each stream. After for_head(),
+    // bias_idxs points at its key positions and query_pos at its first query.
+    int64_t n_queries_per_stream;
+    const int32_t * query_pos;
 
     __device__ fattn_bias_indexed for_head(int64_t first_query, int head) const {
-        return {bias + first_query*query_stride + head*n_bins, bias_idxs + first_query*n_keys, n_bins, n_keys, query_stride};
+        if (n_queries_per_stream != 0) {
+            const int64_t stream = first_query / n_queries_per_stream;
+            const int32_t * positions = bias_idxs + stream*(n_keys + n_queries_per_stream);
+            return {bias + first_query*query_stride + head*n_bins, positions,
+                n_bins, n_keys, query_stride, n_queries_per_stream,
+                positions + n_keys + first_query % n_queries_per_stream};
+        }
+        return {bias + first_query*query_stride + head*n_bins, bias_idxs + first_query*n_keys,
+            n_bins, n_keys, query_stride, 0, nullptr};
     }
 
     __device__ float add(float mask, int query, int key) const {
-        const int bin = bias_idxs[query*n_keys + key];
+        int32_t bin;
+        if (query_pos) {
+            const int32_t kp = bias_idxs[key];
+            const int32_t qp = query_pos[query];
+            const uint32_t distance = uint32_t(qp) - uint32_t(kp);
+            const uint32_t extent = uint32_t(n_bins - 1);
+            bin = kp >= 0 && qp >= 0 && distance < extent ? int32_t(distance) : int32_t(extent);
+        } else {
+            bin = bias_idxs[query*n_keys + key];
+        }
         return bin >= 0 && bin < n_bins ? mask + bias[query*query_stride + bin] : mask;
     }
 };
@@ -1793,8 +1815,10 @@ void launch_fattn(
         fattn_bias_indexed{bias_indexed ? (const float   *) bias->data : nullptr,
                            bias_indexed ? (const int32_t *) bias_idxs->data : nullptr,
                            bias_indexed ? bias->ne[0] : 0,
-                           bias_indexed ? bias_idxs->ne[0] : 0,
-                           bias_indexed ? bias->ne[0]*bias->ne[1] : 0}
+                           bias_indexed ? mask->ne[0] : 0,
+                           bias_indexed ? bias->ne[0]*bias->ne[1] : 0,
+                           bias_indexed && bias_idxs->ne[0] != mask->ne[0] ? Q->ne[1] : 0,
+                           nullptr}
     );
     CUDA_CHECK(cudaGetLastError());
 

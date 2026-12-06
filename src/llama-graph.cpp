@@ -20,6 +20,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -1504,6 +1505,9 @@ void llm_graph_input_mem_hybrid_iswa_rel::set_input(const llama_ubatch * ubatch)
     if (self_rel_pos->buffer) {
         attn_ctx->get_base()->set_input_relative_pos(self_rel_pos, ubatch, extent);
     }
+    if (self_rel_pos_compact && self_rel_pos_compact->buffer) {
+        attn_ctx->get_base()->set_input_relative_pos_compact(self_rel_pos_compact, ubatch);
+    }
 
     // swa tensors may not be allocated if there are no SWA attention layers
     if (inp_attn->self_k_idxs_swa && inp_attn->self_k_idxs_swa->buffer) {
@@ -1517,6 +1521,9 @@ void llm_graph_input_mem_hybrid_iswa_rel::set_input(const llama_ubatch * ubatch)
 
     if (self_rel_pos_swa->buffer) {
         attn_ctx->get_swa()->set_input_relative_pos(self_rel_pos_swa, ubatch, extent_swa);
+    }
+    if (self_rel_pos_swa_compact && self_rel_pos_swa_compact->buffer) {
+        attn_ctx->get_swa()->set_input_relative_pos_compact(self_rel_pos_swa_compact, ubatch);
     }
 
     const int64_t n_rs = mctx->get_recr()->get_n_rs();
@@ -1564,6 +1571,13 @@ bool llm_graph_input_mem_hybrid_iswa_rel::can_reuse(const llm_graph_params & par
 
     res &= self_rel_pos_swa->ne[0] == attn_ctx->get_swa()->get_n_kv();
     res &= self_rel_pos_swa->ne[1] == params.ubatch.n_tokens;
+    if (self_rel_pos_compact) {
+        const int64_t ns = params.cparams.kv_unified ? 1 : params.ubatch.n_seqs_unq;
+        const int64_t nq = params.ubatch.n_tokens/ns;
+        res &= self_rel_pos_compact->ne[0] == attn_ctx->get_base()->get_n_kv() + nq;
+        res &= self_rel_pos_swa_compact->ne[0] == attn_ctx->get_swa()->get_n_kv() + nq;
+        res &= self_rel_pos_compact->ne[1] == ns && self_rel_pos_swa_compact->ne[1] == ns;
+    }
 
     res &= inp_rs->s_copy->ne[0] == mctx->get_recr()->get_n_rs();
 
@@ -4580,6 +4594,21 @@ llm_graph_input_mem_hybrid_iswa_rel * llm_graph_context::build_inp_mem_hybrid_is
     ggml_set_input(inp->self_rel_pos_swa);
     ggml_set_name(inp->self_rel_pos_swa, "attn_inp_rel_pos_swa");
 
+    // The existing dense tensors remain available for unsupported backends
+    // and non-FA attention. Unused graph inputs are not allocated or filled.
+    const char * compact_env = std::getenv("LLAMA_INKLING_COMPACT_BIAS");
+    const bool compact = !compact_env || std::strcmp(compact_env, "0") != 0;
+    const int64_t ns = cparams.kv_unified ? 1 : ubatch.n_seqs_unq;
+    const int64_t nq = ubatch.n_tokens/ns;
+    if (compact && cparams.flash_attn && !cparams.training && nq > 1) {
+        inp->self_rel_pos_compact = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, attn_ctx->get_base()->get_n_kv()+nq, ns);
+        inp->self_rel_pos_swa_compact = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, attn_ctx->get_swa()->get_n_kv()+nq, ns);
+        ggml_set_input(inp->self_rel_pos_compact);
+        ggml_set_input(inp->self_rel_pos_swa_compact);
+        ggml_set_name(inp->self_rel_pos_compact, "attn_inp_rel_pos_compact");
+        ggml_set_name(inp->self_rel_pos_swa_compact, "attn_inp_rel_pos_swa_compact");
+    }
+
     return (llm_graph_input_mem_hybrid_iswa_rel *) res->add_input(std::move(inp));
 }
 
@@ -4602,6 +4631,18 @@ ggml_tensor * llm_graph_context::build_attn(
 
     GGML_ASSERT(attn_mask.rows == nullptr);
     ggml_tensor * bias_idxs = is_swa ? inp->self_rel_pos_swa : inp->self_rel_pos;
+    ggml_tensor * positions = is_swa ? inp->self_rel_pos_swa_compact : inp->self_rel_pos_compact;
+    const auto dev = model.dev_layer(il);
+    const auto reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+    const bool cpu = dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU;
+    const bool cuda = reg && std::strcmp(ggml_backend_reg_name(reg), "CUDA") == 0;
+    // Only the CPU and CUDA implementations understand compact positions.
+    // The terminal bin has exactly the same clipping semantics as the dense
+    // indices. Keep the dense form for other bias tables and backends.
+    if (positions && bias && bias->ne[0] == int64_t(is_swa ? inp->extent_swa : inp->extent)+1 &&
+            (cpu || cuda)) {
+        bias_idxs = positions;
+    }
 
     return build_attn_iswa_impl(*this, inp_attn, wo, wo_b, q_cur, k_cur, v_cur, attn_mask.raw, nullptr,
             sinks, nullptr, kq_scale, il, bias, bias_idxs);

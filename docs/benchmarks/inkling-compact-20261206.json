@@ -1,0 +1,3714 @@
+{
+  "v100": {
+    "gpu": "v100",
+    "cached": 100000,
+    "build_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+    "runs": [
+      {
+        "mode": "fp16",
+        "representation": "dense",
+        "mean_ms": 64.475519816,
+        "setup_ms": 2314.8955539999997,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2347.050917,
+            "warmup_graphs": 2,
+            "calibration_ms": 65.290237,
+            "iterations_per_sample": 4,
+            "mean_us": 64427.604675,
+            "stdev_us": 179.699755,
+            "samples_us": [
+              64235.519409,
+              64455.680847,
+              64591.61377
+            ],
+            "finite": true,
+            "output_checksum": -308.715288165,
+            "output_l2": 8.48903124491,
+            "output_max_abs": 0.039576176554,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  402432,
+                  206045184,
+                  206045184
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              64237.1765,
+              64457.84175,
+              64593.39
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "a32530a3c5d82325",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2282.740191,
+            "warmup_graphs": 2,
+            "calibration_ms": 64.42189,
+            "iterations_per_sample": 4,
+            "mean_us": 64523.434957,
+            "stdev_us": 188.785565,
+            "samples_us": [
+              64719.619751,
+              64507.644653,
+              64343.040466
+            ],
+            "finite": true,
+            "output_checksum": -297.066965034,
+            "output_l2": 8.45898573227,
+            "output_max_abs": 0.0583829171956,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  207093760,
+                  207093760
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              64724.82025,
+              64509.3945,
+              64344.77025
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "466d978ff5982325",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ]
+      },
+      {
+        "mode": "fp16",
+        "representation": "compact",
+        "mean_ms": 63.529045741000004,
+        "setup_ms": 2008.9337655,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2040.2459,
+            "warmup_graphs": 2,
+            "calibration_ms": 63.219711,
+            "iterations_per_sample": 4,
+            "mean_us": 63049.045563,
+            "stdev_us": 131.775593,
+            "samples_us": [
+              62896.896362,
+              63126.785278,
+              63123.455048
+            ],
+            "finite": true,
+            "output_checksum": -308.715288165,
+            "output_l2": 8.48903124491,
+            "output_max_abs": 0.039576176554,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  404480,
+                  404480
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              62898.94325,
+              63130.1455,
+              63125.38425
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "3fafd3a362443665",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 1977.621631,
+            "warmup_graphs": 2,
+            "calibration_ms": 65.637375,
+            "iterations_per_sample": 4,
+            "mean_us": 64009.045919,
+            "stdev_us": 320.984366,
+            "samples_us": [
+              63978.240967,
+              63704.574585,
+              64344.322205
+            ],
+            "finite": true,
+            "output_checksum": -297.066965034,
+            "output_l2": 8.45898573227,
+            "output_max_abs": 0.0583829171956,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101632,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  406528,
+                  406528,
+                  406528
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              63980.532,
+              63706.944,
+              64346.61375
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "3aa2db789ee99ca5",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ],
+        "comparison": [
+          {
+            "case": "first",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "case": "second",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      },
+      {
+        "mode": "fp32",
+        "representation": "dense",
+        "mean_ms": 77.7534586585,
+        "setup_ms": 2355.3082480000003,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2399.601869,
+            "warmup_graphs": 2,
+            "calibration_ms": 79.052803,
+            "iterations_per_sample": 3,
+            "mean_us": 77692.245483,
+            "stdev_us": 782.78057,
+            "samples_us": [
+              76932.779948,
+              77647.532145,
+              78496.424357
+            ],
+            "finite": true,
+            "output_checksum": -310.056906704,
+            "output_l2": 8.49445376051,
+            "output_max_abs": 0.0394395925105,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  402432,
+                  206045184,
+                  206045184
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              76935.353667,
+              77651.924667,
+              78498.876667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "a32530a3c5d82325",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2311.014627,
+            "warmup_graphs": 2,
+            "calibration_ms": 76.004349,
+            "iterations_per_sample": 3,
+            "mean_us": 77814.671834,
+            "stdev_us": 897.70868,
+            "samples_us": [
+              78713.175456,
+              77813.079834,
+              76917.760213
+            ],
+            "finite": true,
+            "output_checksum": -298.019744856,
+            "output_l2": 8.46405847464,
+            "output_max_abs": 0.0586905665696,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  207093760,
+                  207093760
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              78716.485667,
+              77816.044333,
+              76920.432667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "466d978ff5982325",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ]
+      },
+      {
+        "mode": "fp32",
+        "representation": "compact",
+        "mean_ms": 76.45172543,
+        "setup_ms": 2006.581293,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2042.099055,
+            "warmup_graphs": 2,
+            "calibration_ms": 76.113922,
+            "iterations_per_sample": 3,
+            "mean_us": 76364.685059,
+            "stdev_us": 767.219181,
+            "samples_us": [
+              75839.146932,
+              77245.096842,
+              76009.811401
+            ],
+            "finite": true,
+            "output_checksum": -310.056906704,
+            "output_l2": 8.49445376051,
+            "output_max_abs": 0.0394395925105,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  404480,
+                  404480
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              75842.16,
+              77248.325333,
+              76012.267667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "3fafd3a362443665",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 1971.063531,
+            "warmup_graphs": 2,
+            "calibration_ms": 76.660736,
+            "iterations_per_sample": 3,
+            "mean_us": 76538.765801,
+            "stdev_us": 407.202195,
+            "samples_us": [
+              76642.644246,
+              76883.967082,
+              76089.686076
+            ],
+            "finite": true,
+            "output_checksum": -298.019744856,
+            "output_l2": 8.46405847464,
+            "output_max_abs": 0.0586905665696,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101632,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  406528,
+                  406528,
+                  406528
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              76645.828667,
+              76886.974333,
+              76092.372333
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "3aa2db789ee99ca5",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ],
+        "comparison": [
+          {
+            "case": "first",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "case": "second",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      },
+      {
+        "mode": "mma",
+        "representation": "dense",
+        "mean_ms": 77.31302473299999,
+        "setup_ms": 2324.3358959999996,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2362.22495,
+            "warmup_graphs": 2,
+            "calibration_ms": 77.400063,
+            "iterations_per_sample": 3,
+            "mean_us": 77037.341648,
+            "stdev_us": 62.609351,
+            "samples_us": [
+              77109.247843,
+              76994.903564,
+              77007.873535
+            ],
+            "finite": true,
+            "output_checksum": -310.055445261,
+            "output_l2": 8.49304699413,
+            "output_max_abs": 0.0394342169166,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  402432,
+                  206045184,
+                  206045184
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              77112.487667,
+              76998.356667,
+              77011.304
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "a32530a3c5d82325",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2286.446842,
+            "warmup_graphs": 2,
+            "calibration_ms": 77.564926,
+            "iterations_per_sample": 3,
+            "mean_us": 77588.707818,
+            "stdev_us": 42.215862,
+            "samples_us": [
+              77632.171631,
+              77547.861735,
+              77586.090088
+            ],
+            "finite": true,
+            "output_checksum": -298.009989723,
+            "output_l2": 8.46265131709,
+            "output_max_abs": 0.0586875490844,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  207093760,
+                  207093760
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              77634.639333,
+              77550.487,
+              77588.564333
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "466d978ff5982325",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ]
+      },
+      {
+        "mode": "mma",
+        "representation": "compact",
+        "mean_ms": 70.154296875,
+        "setup_ms": 2003.1646190000001,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2036.875141,
+            "warmup_graphs": 2,
+            "calibration_ms": 69.985283,
+            "iterations_per_sample": 3,
+            "mean_us": 70008.831448,
+            "stdev_us": 77.167342,
+            "samples_us": [
+              69985.961914,
+              69945.683797,
+              70094.848633
+            ],
+            "finite": true,
+            "output_checksum": -310.055445261,
+            "output_l2": 8.49304699413,
+            "output_max_abs": 0.0394342169166,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  404480,
+                  404480
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              69988.454667,
+              69950.808667,
+              70097.917
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "3fafd3a362443665",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 1969.454097,
+            "warmup_graphs": 2,
+            "calibration_ms": 71.022591,
+            "iterations_per_sample": 3,
+            "mean_us": 70299.762302,
+            "stdev_us": 84.443664,
+            "samples_us": [
+              70397.26766,
+              70250.498454,
+              70251.520793
+            ],
+            "finite": true,
+            "output_checksum": -298.009989723,
+            "output_l2": 8.46265131709,
+            "output_max_abs": 0.0586875490844,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101632,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  406528,
+                  406528,
+                  406528
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              70400.276,
+              70253.177333,
+              70253.762
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "3aa2db789ee99ca5",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ],
+        "comparison": [
+          {
+            "case": "first",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "case": "second",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      }
+    ]
+  },
+  "turing": {
+    "gpu": "turing",
+    "cached": 100000,
+    "build_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+    "runs": [
+      {
+        "mode": "fp16",
+        "representation": "dense",
+        "mean_ms": 69.83202701100001,
+        "setup_ms": 2346.670559,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2421.476826,
+            "warmup_graphs": 2,
+            "calibration_ms": 80.709503,
+            "iterations_per_sample": 3,
+            "mean_us": 69771.743774,
+            "stdev_us": 299.484118,
+            "samples_us": [
+              69705.078125,
+              70098.943075,
+              69511.210124
+            ],
+            "finite": true,
+            "output_checksum": -309.560786493,
+            "output_l2": 8.4927082567,
+            "output_max_abs": 0.0392162613571,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  402432,
+                  206045184,
+                  206045184
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              69707.071333,
+              70101.003,
+              69513.086333
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "a32530a3c5d82325",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2271.864292,
+            "warmup_graphs": 2,
+            "calibration_ms": 70.245247,
+            "iterations_per_sample": 3,
+            "mean_us": 69892.310248,
+            "stdev_us": 651.474431,
+            "samples_us": [
+              69141.057332,
+              70234.273275,
+              70301.600138
+            ],
+            "finite": true,
+            "output_checksum": -297.586260579,
+            "output_l2": 8.46252321425,
+            "output_max_abs": 0.0584984198213,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  207093760,
+                  207093760
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              69142.905333,
+              70236.112333,
+              70303.820667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "466d978ff5982325",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ]
+      },
+      {
+        "mode": "fp16",
+        "representation": "compact",
+        "mean_ms": 68.8213475545,
+        "setup_ms": 2044.8873224999998,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2124.978186,
+            "warmup_graphs": 2,
+            "calibration_ms": 79.70816,
+            "iterations_per_sample": 3,
+            "mean_us": 68792.811076,
+            "stdev_us": 358.609669,
+            "samples_us": [
+              69164.510091,
+              68765.014648,
+              68448.908488
+            ],
+            "finite": true,
+            "output_checksum": -309.560786493,
+            "output_l2": 8.4927082567,
+            "output_max_abs": 0.0392162613571,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  404480,
+                  404480
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              69166.432333,
+              68766.696667,
+              68450.492667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "3fafd3a362443665",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 1964.796459,
+            "warmup_graphs": 2,
+            "calibration_ms": 79.923325,
+            "iterations_per_sample": 3,
+            "mean_us": 68849.884033,
+            "stdev_us": 46.307558,
+            "samples_us": [
+              68862.772624,
+              68888.381958,
+              68798.497518
+            ],
+            "finite": true,
+            "output_checksum": -297.586260579,
+            "output_l2": 8.46252321425,
+            "output_max_abs": 0.0584984198213,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101632,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  406528,
+                  406528,
+                  406528
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              68865.062,
+              68890.392,
+              68800.128667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "3aa2db789ee99ca5",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ],
+        "comparison": [
+          {
+            "case": "first",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "case": "second",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      },
+      {
+        "mode": "fp32",
+        "representation": "dense",
+        "mean_ms": 80.4181289675,
+        "setup_ms": 2370.117091,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2442.043957,
+            "warmup_graphs": 2,
+            "calibration_ms": 88.948898,
+            "iterations_per_sample": 3,
+            "mean_us": 79794.652303,
+            "stdev_us": 124.921395,
+            "samples_us": [
+              79763.916016,
+              79687.967936,
+              79932.072957
+            ],
+            "finite": true,
+            "output_checksum": -310.055427467,
+            "output_l2": 8.49440421985,
+            "output_max_abs": 0.0394389480352,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  402432,
+                  206045184,
+                  206045184
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              79765.657667,
+              79690.512,
+              79933.835333
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "a32530a3c5d82325",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2298.190225,
+            "warmup_graphs": 2,
+            "calibration_ms": 81.06237,
+            "iterations_per_sample": 3,
+            "mean_us": 81041.605632,
+            "stdev_us": 214.733009,
+            "samples_us": [
+              81255.208333,
+              80825.759888,
+              81043.848674
+            ],
+            "finite": true,
+            "output_checksum": -298.016830117,
+            "output_l2": 8.46400779887,
+            "output_max_abs": 0.0586918033659,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  207093760,
+                  207093760
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              81256.800333,
+              80827.707,
+              81045.132333
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "466d978ff5982325",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ]
+      },
+      {
+        "mode": "fp32",
+        "representation": "compact",
+        "mean_ms": 79.85654703750001,
+        "setup_ms": 2024.9559065,
+        "rows": [
+          {
+            "case": "first",
+            "cached_tokens": 100000,
+            "queries": 512,
+            "cache_rows": 100608,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 2088.041392,
+            "warmup_graphs": 2,
+            "calibration_ms": 81.070084,
+            "iterations_per_sample": 3,
+            "mean_us": 79753.641764,
+            "stdev_us": 248.92553,
+            "samples_us": [
+              79467.859904,
+              79923.187256,
+              79869.878133
+            ],
+            "finite": true,
+            "output_checksum": -310.055427467,
+            "output_l2": 8.49440421985,
+            "output_max_abs": 0.0394389480352,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  100608,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  100608,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  201216,
+                  103022592,
+                  103022592
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101120,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  404480,
+                  404480,
+                  404480
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              79469.573667,
+              79925.079,
+              79871.309667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "64671b53d681b565",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "71a96c63f2b92325",
+              "bias": "6237d4db8fa03500",
+              "indices": "3fafd3a362443665",
+              "sinks": "0243cfa845185aa5"
+            }
+          },
+          {
+            "case": "second",
+            "cached_tokens": 100512,
+            "queries": 512,
+            "cache_rows": 101120,
+            "cache_capacity": 101120,
+            "query_slice": 512,
+            "attention_nodes": 1,
+            "seed": 173,
+            "setup_ms": 1961.870421,
+            "warmup_graphs": 2,
+            "calibration_ms": 90.897308,
+            "iterations_per_sample": 3,
+            "mean_us": 79959.452311,
+            "stdev_us": 79.017953,
+            "samples_us": [
+              79965.708415,
+              79877.492269,
+              80035.15625
+            ],
+            "finite": true,
+            "output_checksum": -298.016830117,
+            "output_l2": 8.46400779887,
+            "output_max_abs": 0.0586918033659,
+            "tensors": {
+              "q": {
+                "ne": [
+                  128,
+                  512,
+                  24,
+                  1
+                ],
+                "nb": [
+                  4,
+                  12288,
+                  512,
+                  6291456
+                ],
+                "type": "f32"
+              },
+              "k": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "v": {
+                "ne": [
+                  128,
+                  101120,
+                  8,
+                  1
+                ],
+                "nb": [
+                  34,
+                  1088,
+                  136,
+                  110018560
+                ],
+                "type": "q8_0"
+              },
+              "mask": {
+                "ne": [
+                  101120,
+                  512,
+                  1,
+                  1
+                ],
+                "nb": [
+                  2,
+                  202240,
+                  103546880,
+                  103546880
+                ],
+                "type": "f16"
+              },
+              "bias": {
+                "ne": [
+                  1025,
+                  24,
+                  512,
+                  1
+                ],
+                "nb": [
+                  4,
+                  4100,
+                  98400,
+                  50380800
+                ],
+                "type": "f32"
+              },
+              "bias_indices": {
+                "ne": [
+                  101632,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  406528,
+                  406528,
+                  406528
+                ],
+                "type": "i32"
+              },
+              "sinks": {
+                "ne": [
+                  24,
+                  1,
+                  1,
+                  1
+                ],
+                "nb": [
+                  4,
+                  96,
+                  96,
+                  96
+                ],
+                "type": "f32"
+              }
+            },
+            "timing_method": "cuda_events_backend_stream",
+            "kv_input_mode": "q8_with_device_conversion",
+            "samples_host_us": [
+              79967.868,
+              79879.628333,
+              80037.346667
+            ],
+            "timing_performed": true,
+            "input_fingerprints": {
+              "algorithm": "fnv1a64",
+              "q": "e27b4ffac21d7b1f",
+              "k": "d5a8d2cfb160cef3",
+              "v": "9b8a0b905cb70c41",
+              "mask": "3d14e42979992325",
+              "bias": "971090a876f4c855",
+              "indices": "3aa2db789ee99ca5",
+              "sinks": "0243cfa845185aa5"
+            }
+          }
+        ],
+        "comparison": [
+          {
+            "case": "first",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          {
+            "case": "second",
+            "bit_identical": true,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        ]
+      }
+    ]
+  },
+  "full_model": {
+    "compact-dense-control-fp32-v100-100k-20261206-r1.meta.json": {
+      "seconds": 207.19961475208402,
+      "binary_unchanged": true,
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+        "-m",
+        "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "-p",
+        "1024",
+        "-n",
+        "64",
+        "-d",
+        "100000",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-b",
+        "2048",
+        "-ub",
+        "512",
+        "-t",
+        "24",
+        "-r",
+        "3",
+        "--progress",
+        "-o",
+        "jsonl"
+      ],
+      "environment": {
+        "LD_LIBRARY_PATH": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+        "LLAMA_INKLING_COMPACT_BIAS": "0",
+        "GGML_CUDA_INKLING_FA_IMPL": "tile",
+        "CUDA_VISIBLE_DEVICES": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79",
+        "ACCUMULATION_FA_FP16": "0"
+      },
+      "binary_identity": {
+        "llama-bench": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992
+        },
+        "libllama-bench-impl.so": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384
+        },
+        "libllama.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+          "sha256": "a314710f539182c29448b606f2f9f6a05ce55083f66c6500a0a9851c53382c74",
+          "bytes": 6486472
+        },
+        "libggml-cuda.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+          "sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+          "bytes": 78462104
+        },
+        "libggml-base.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+          "sha256": "0609d3d4a5b0780a4da7291987d822376e9dd6ef37de5bd7f6a69d41bf9e6f5a",
+          "bytes": 988688
+        }
+      },
+      "results": [
+        {
+          "n_prompt": 1024,
+          "n_gen": 0,
+          "n_depth": 100000,
+          "avg_ts": 391.092105,
+          "avg_ns": 2618309188,
+          "stddev_ts": 0.106479,
+          "samples_ts": [
+            391.175,
+            391.129,
+            390.972
+          ],
+          "samples_ns": [
+            2617751585,
+            2618063481,
+            2619112498
+          ]
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 64,
+          "n_depth": 100000,
+          "avg_ts": 39.023711,
+          "avg_ns": 1640071534,
+          "stddev_ts": 0.244207,
+          "samples_ts": [
+            38.7417,
+            39.1627,
+            39.1667
+          ],
+          "samples_ns": [
+            1651965260,
+            1634208629,
+            1634040713
+          ]
+        }
+      ]
+    },
+    "compact-turing-fp32-1-turing-8k-20261206-r1.meta.json": {
+      "seconds": 31.22609139000997,
+      "binary_unchanged": true,
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+        "-m",
+        "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "-p",
+        "512",
+        "-n",
+        "64",
+        "-d",
+        "8192",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-b",
+        "2048",
+        "-ub",
+        "128",
+        "-t",
+        "24",
+        "-r",
+        "3",
+        "--progress",
+        "-o",
+        "jsonl"
+      ],
+      "environment": {
+        "LD_LIBRARY_PATH": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+        "LLAMA_INKLING_COMPACT_BIAS": "1",
+        "GGML_CUDA_INKLING_FA_IMPL": "tile",
+        "CUDA_VISIBLE_DEVICES": "GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29",
+        "ACCUMULATION_FA_FP16": "0"
+      },
+      "binary_identity": {
+        "llama-bench": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992
+        },
+        "libllama-bench-impl.so": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384
+        },
+        "libllama.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+          "sha256": "a314710f539182c29448b606f2f9f6a05ce55083f66c6500a0a9851c53382c74",
+          "bytes": 6486472
+        },
+        "libggml-cuda.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+          "sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+          "bytes": 78462104
+        },
+        "libggml-base.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+          "sha256": "0609d3d4a5b0780a4da7291987d822376e9dd6ef37de5bd7f6a69d41bf9e6f5a",
+          "bytes": 988688
+        }
+      },
+      "results": [
+        {
+          "n_prompt": 512,
+          "n_gen": 0,
+          "n_depth": 8192,
+          "avg_ts": 474.573605,
+          "avg_ns": 1078867636,
+          "stddev_ts": 1.178746,
+          "samples_ts": [
+            473.75,
+            475.924,
+            474.047
+          ],
+          "samples_ns": [
+            1080738080,
+            1075802218,
+            1080062611
+          ]
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 64,
+          "n_depth": 8192,
+          "avg_ts": 52.810105,
+          "avg_ns": 1211984618,
+          "stddev_ts": 0.571852,
+          "samples_ts": [
+            52.1498,
+            53.1394,
+            53.1411
+          ],
+          "samples_ns": [
+            1227234135,
+            1204378915,
+            1204340805
+          ]
+        }
+      ]
+    },
+    "compact-turing-fp32-0-turing-8k-20261206-r1.meta.json": {
+      "seconds": 31.98341507301666,
+      "binary_unchanged": true,
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+        "-m",
+        "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "-p",
+        "512",
+        "-n",
+        "64",
+        "-d",
+        "8192",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-b",
+        "2048",
+        "-ub",
+        "128",
+        "-t",
+        "24",
+        "-r",
+        "3",
+        "--progress",
+        "-o",
+        "jsonl"
+      ],
+      "environment": {
+        "LD_LIBRARY_PATH": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+        "LLAMA_INKLING_COMPACT_BIAS": "0",
+        "GGML_CUDA_INKLING_FA_IMPL": "tile",
+        "CUDA_VISIBLE_DEVICES": "GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29",
+        "ACCUMULATION_FA_FP16": "0"
+      },
+      "binary_identity": {
+        "llama-bench": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992
+        },
+        "libllama-bench-impl.so": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384
+        },
+        "libllama.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+          "sha256": "a314710f539182c29448b606f2f9f6a05ce55083f66c6500a0a9851c53382c74",
+          "bytes": 6486472
+        },
+        "libggml-cuda.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+          "sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+          "bytes": 78462104
+        },
+        "libggml-base.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+          "sha256": "0609d3d4a5b0780a4da7291987d822376e9dd6ef37de5bd7f6a69d41bf9e6f5a",
+          "bytes": 988688
+        }
+      },
+      "results": [
+        {
+          "n_prompt": 512,
+          "n_gen": 0,
+          "n_depth": 8192,
+          "avg_ts": 476.051022,
+          "avg_ns": 1075521696,
+          "stddev_ts": 1.457542,
+          "samples_ts": [
+            476.42,
+            477.289,
+            474.444
+          ],
+          "samples_ns": [
+            1074682058,
+            1072726153,
+            1079156878
+          ]
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 64,
+          "n_depth": 8192,
+          "avg_ts": 53.011833,
+          "avg_ns": 1207372631,
+          "stddev_ts": 0.574157,
+          "samples_ts": [
+            52.3489,
+            53.3365,
+            53.3501
+          ],
+          "samples_ns": [
+            1222566288,
+            1199927808,
+            1199623797
+          ]
+        }
+      ]
+    },
+    "compact-auto-fp32-v100-100k-20261206-r1.meta.json": {
+      "seconds": 197.95881028915755,
+      "binary_unchanged": true,
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+        "-m",
+        "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "-p",
+        "1024",
+        "-n",
+        "64",
+        "-d",
+        "100000",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-b",
+        "2048",
+        "-ub",
+        "512",
+        "-t",
+        "24",
+        "-r",
+        "3",
+        "--progress",
+        "-o",
+        "jsonl"
+      ],
+      "environment": {
+        "LD_LIBRARY_PATH": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+        "LLAMA_INKLING_COMPACT_BIAS": "1",
+        "GGML_CUDA_INKLING_FA_IMPL": "auto",
+        "CUDA_VISIBLE_DEVICES": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79",
+        "ACCUMULATION_FA_FP16": "0"
+      },
+      "binary_identity": {
+        "llama-bench": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992
+        },
+        "libllama-bench-impl.so": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384
+        },
+        "libllama.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+          "sha256": "a314710f539182c29448b606f2f9f6a05ce55083f66c6500a0a9851c53382c74",
+          "bytes": 6486472
+        },
+        "libggml-cuda.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+          "sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+          "bytes": 78462104
+        },
+        "libggml-base.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+          "sha256": "0609d3d4a5b0780a4da7291987d822376e9dd6ef37de5bd7f6a69d41bf9e6f5a",
+          "bytes": 988688
+        }
+      },
+      "results": [
+        {
+          "n_prompt": 1024,
+          "n_gen": 0,
+          "n_depth": 100000,
+          "avg_ts": 434.784959,
+          "avg_ns": 2355189598,
+          "stddev_ts": 0.52949,
+          "samples_ts": [
+            435.083,
+            435.099,
+            434.174
+          ],
+          "samples_ns": [
+            2353575706,
+            2353489628,
+            2358503461
+          ]
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 64,
+          "n_depth": 100000,
+          "avg_ts": 39.047313,
+          "avg_ns": 1639081242,
+          "stddev_ts": 0.247357,
+          "samples_ts": [
+            38.7617,
+            39.1856,
+            39.1946
+          ],
+          "samples_ns": [
+            1651112775,
+            1633253375,
+            1632877577
+          ]
+        }
+      ]
+    },
+    "compact-auto-fp16-v100-100k-20261206-r1.meta.json": {
+      "seconds": 185.97407807596028,
+      "binary_unchanged": true,
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+        "-m",
+        "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-UD-Q8_K_XL.gguf",
+        "-p",
+        "1024",
+        "-n",
+        "64",
+        "-d",
+        "100000",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-b",
+        "2048",
+        "-ub",
+        "512",
+        "-t",
+        "24",
+        "-r",
+        "3",
+        "--progress",
+        "-o",
+        "jsonl"
+      ],
+      "environment": {
+        "LD_LIBRARY_PATH": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin",
+        "LLAMA_INKLING_COMPACT_BIAS": "1",
+        "GGML_CUDA_INKLING_FA_IMPL": "auto",
+        "CUDA_VISIBLE_DEVICES": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79",
+        "ACCUMULATION_FA_FP16": "1"
+      },
+      "binary_identity": {
+        "llama-bench": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/llama-bench",
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992
+        },
+        "libllama-bench-impl.so": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama-bench-impl.so",
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384
+        },
+        "libllama.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libllama.so.1.1.1",
+          "sha256": "a314710f539182c29448b606f2f9f6a05ce55083f66c6500a0a9851c53382c74",
+          "bytes": 6486472
+        },
+        "libggml-cuda.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-cuda.so.1.2.0",
+          "sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+          "bytes": 78462104
+        },
+        "libggml-base.so.1": {
+          "resolved_path": "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin/libggml-base.so.1.2.0",
+          "sha256": "0609d3d4a5b0780a4da7291987d822376e9dd6ef37de5bd7f6a69d41bf9e6f5a",
+          "bytes": 988688
+        }
+      },
+      "results": [
+        {
+          "n_prompt": 1024,
+          "n_gen": 0,
+          "n_depth": 100000,
+          "avg_ts": 458.175995,
+          "avg_ns": 2234950150,
+          "stddev_ts": 0.395822,
+          "samples_ts": [
+            457.72,
+            458.435,
+            458.372
+          ],
+          "samples_ns": [
+            2237173731,
+            2233685610,
+            2233991109
+          ]
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 64,
+          "n_depth": 100000,
+          "avg_ts": 39.103248,
+          "avg_ns": 1636747526,
+          "stddev_ts": 0.276655,
+          "samples_ts": [
+            38.7838,
+            39.2614,
+            39.2646
+          ],
+          "samples_ns": [
+            1650173516,
+            1630100902,
+            1629968160
+          ]
+        }
+      ]
+    }
+  },
+  "validation": {
+    "CPU": "5/5",
+    "V100": "5/5",
+    "2080 Ti": "5/5",
+    "model_logits": [
+      "compact=0 dense_nodes=192 compact_nodes=0 max_dense_bytes=262144 max_compact_bytes=0 logits=200058",
+      "compact=1 dense_nodes=0 compact_nodes=192 max_dense_bytes=0 max_compact_bytes=2560 logits=200058",
+      "logits_mismatch=0 max_abs=0 relative_l2=0"
+    ],
+    "full_build": true,
+    "indexed_bias_suite": {
+      "V100": "59/59",
+      "2080 Ti": "59/59"
+    }
+  },
+  "scope": "Same build, synthetic 512-query attention fixtures and actual UD-Q8_K_XL full model. Existing FP16 global precision build policy remains unchanged; automatic FP32 MMA selection is restricted to validated long-context geometry."
+}

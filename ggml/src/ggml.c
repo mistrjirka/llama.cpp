@@ -5708,22 +5708,26 @@ static bool ggml_flash_attn_ext_set_bias_validate(const struct ggml_tensor * a) 
         return false;
     }
 
-    if (bias->ne[0] == 0 || bias->ne[1] != q->ne[2] || bias->ne[3] != 1) {
+    const int64_t n_keys    = mask->ne[0];
+    const int64_t n_queries = q->ne[1];
+    const int64_t n_streams = q->ne[3];
+    if (n_keys < 0 || n_queries < 0 || n_streams < 0 || bias->ne[0] <= 0 || bias->ne[1] != q->ne[2] || bias->ne[3] != 1) {
         return false;
     }
-    if (q->ne[1] != 0 && q->ne[3] > INT64_MAX/q->ne[1]) {
+    if (n_queries != 0 && n_streams > INT64_MAX/n_queries) {
         return false;
     }
-    if (bias->ne[2] != q->ne[1]*q->ne[3]) {
+    if (bias->ne[2] != n_queries*n_streams) {
         return false;
     }
     if (bias_idxs->type != GGML_TYPE_I32 || !ggml_is_contiguous(bias_idxs) || !ggml_is_matrix(bias_idxs)) {
         return false;
     }
-    if (bias_idxs->ne[0] != mask->ne[0] || bias_idxs->ne[1] != bias->ne[2]) {
-        return false;
+    if (bias_idxs->ne[0] == n_keys) {
+        return bias_idxs->ne[1] == bias->ne[2];
     }
-    return true;
+    return bias->ne[0] <= INT32_MAX && n_keys <= INT64_MAX - n_queries &&
+        bias_idxs->ne[0] == n_keys + n_queries && bias_idxs->ne[1] == n_streams;
 }
 
 void ggml_flash_attn_ext_set_bias(

@@ -2330,10 +2330,12 @@ extern "C" {
             struct ggml_tensor * sinks),
             "use ggml_flash_attn_ext_set_sinks instead");
 
-    // Add bias[bias_idxs[key, query], head, query] to the mask, in F32.
-    // The bias is added after the KQ scaling.
-    // Queries from all streams are flattened in stream order. Indices must be in [0, bias->ne[0]).
-    // If bias_idxs is NULL, bias is a dense K*Q bias with shape [n_kv, n_batch, n_head_kv, n_stream].
+    // Add bias[bin, head, query] to the mask in F32 after KQ scaling. Queries are flattened in stream order.
+    // bias_idxs is a contiguous I32 matrix. Dense indices [n_keys, n_queries*n_streams] give bins in [0, n_bins).
+    // Compact positions [n_keys + n_queries, n_streams] store key positions in mask-column order followed by query positions for each stream.
+    // For nonnegative positions with 0 <= query_pos - key_pos < n_bins - 1, use the distance as the bin. Otherwise use n_bins - 1.
+    // n_bins is bias->ne[0] and must fit in an int32_t for compact positions.
+    // A non-NULL bias with NULL bias_idxs is reserved for dense K*Q bias with shape [n_kv, n_batch, n_head_kv, n_stream].
     GGML_API void ggml_flash_attn_ext_set_bias(
             struct ggml_tensor * a,
             struct ggml_tensor * bias,

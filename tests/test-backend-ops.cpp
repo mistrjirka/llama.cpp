@@ -11059,6 +11059,66 @@ struct test_flash_attn_ext_bias_indexed : public test_case {
     }
 };
 
+struct test_flash_attn_ext_bias_compact : public test_flash_attn_ext_bias_indexed {
+    test_flash_attn_ext_bias_compact(int64_t kv, int64_t nb, int64_t n_stream, bool kv_rows, bool sinks)
+        : test_flash_attn_ext_bias_indexed(64, 1, 2, kv, nb, n_stream, 17, kv_rows, sinks, GGML_TYPE_F16, 0.0f, nb > 1) {}
+
+    std::string op_desc(ggml_tensor *) override { return "FLASH_ATTN_EXT"; }
+    std::string vars() override { return test_flash_attn_ext_bias_indexed::vars() + ",compact=1"; }
+    bool run_whole_graph() override { return true; }
+
+    ggml_tensor * build_graph(ggml_context * ctx) override {
+        ggml_tensor * dense = test_flash_attn_ext_bias_indexed::build_graph(ctx);
+        ggml_tensor * positions = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, kv + nb, n_stream);
+        ggml_set_name(positions, "positions");
+
+        ggml_tensor * compact = ggml_flash_attn_ext_rows(ctx, dense->src[0], dense->src[1], dense->src[2], dense->src[3], dense->src[5],
+                1.0f/sqrtf(hs), 0.0f, logit_softcap);
+        ggml_flash_attn_ext_set_sinks(compact, dense->src[4]);
+        ggml_flash_attn_ext_set_bias(compact, dense->src[6], positions);
+        ggml_prec_set_acc(compact, GGML_PREC_F32);
+        return ggml_concat(ctx, dense, compact, 3);
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        test_flash_attn_ext_bias_indexed::initialize_tensors(ctx);
+        std::vector<int32_t> positions((kv + nb)*n_stream);
+        std::vector<int32_t> bins(kv*nb*n_stream);
+        for (int64_t s = 0; s < n_stream; ++s) {
+            int32_t * pos = positions.data() + s*(kv + nb);
+            for (int64_t k = 0; k < kv; ++k) {
+                pos[k] = (13*k + 5*s) % (2*n_bins);
+                if (k % 11 == 3) {
+                    pos[k] = -1;
+                } else if (k % 11 == 8) {
+                    pos[k] = INT32_MAX;
+                }
+            }
+            for (int64_t q = 0; q < nb; ++q) {
+                int32_t query = (n_bins + q + 7*s) % (2*n_bins);
+                if (q % 7 == 1) {
+                    query = INT32_MIN;
+                } else if (q % 7 == 2) {
+                    query = INT32_MAX;
+                }
+                pos[kv + q] = query;
+                for (int64_t k = 0; k < kv; ++k) {
+                    const int64_t distance = (int64_t) query - pos[k];
+                    bins[(s*nb + q)*kv + k] = pos[k] >= 0 && query >= pos[k] ? std::min(distance, n_bins - 1) : n_bins - 1;
+                }
+            }
+        }
+        ggml_backend_tensor_set(ggml_get_tensor(ctx, "positions"), positions.data(), 0, positions.size()*sizeof(int32_t));
+        ggml_backend_tensor_set(ggml_get_tensor(ctx, "bias_idxs"), bins.data(), 0, bins.size()*sizeof(int32_t));
+    }
+
+    double err(const float * a, const float * b, size_t n) override {
+        // The first half of each output uses dense bins. The CPU reference with dense bins is the oracle for both layouts.
+        const size_t half = n/2;
+        return std::max({nmse(b, a, half), nmse(b, a + half, half), nmse(b, b + half, half)});
+    }
+};
+
 // GGML_OP_CROSS_ENTROPY_LOSS
 struct test_cross_entropy_loss : public test_case {
     const ggml_type type;
@@ -15694,6 +15754,11 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
     }
 
     // flash attention with an indexed bias (Inkling 2 relative-position bias)
+    test_cases.emplace_back(new test_flash_attn_ext_bias_compact(513, 1, 1, false, true));
+    for (bool kv_rows : {false, true}) {
+        test_cases.emplace_back(new test_flash_attn_ext_bias_compact(129,  7, 2, kv_rows, false));
+        test_cases.emplace_back(new test_flash_attn_ext_bias_compact(129, 65, 2, kv_rows, true));
+    }
     for (bool kv_rows : {false, true}) {
         for (int64_t nb : {1, 7, 65}) {
             for (int64_t n_stream : {1, 2}) {

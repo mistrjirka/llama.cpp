@@ -1,3 +1,8 @@
+// This indexed specialization always accumulates values in FP32, even
+// when the rest of the CUDA backend is built with its legacy precision.
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_CUDA_FA_FP32_ACC)
+#define GGML_CUDA_FA_FP32_ACC
+#endif
 #include "fattn-mma-f16.cuh"
 
 void ggml_cuda_flash_attn_ext_mma_f16_indexed(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {

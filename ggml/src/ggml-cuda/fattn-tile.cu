@@ -89,7 +89,7 @@ void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor 
         GGML_ASSERT(!precision || std::strcmp(precision, "0") == 0 || std::strcmp(precision, "1") == 0);
         const bool fp16 = precision ? std::strcmp(precision, "1") == 0 : default_fp16;
         const char * impl = std::getenv("GGML_CUDA_INKLING_FA_IMPL");
-        GGML_ASSERT(!impl || std::strcmp(impl, "tile") == 0 || std::strcmp(impl, "wmma") == 0 || std::strcmp(impl, "mma") == 0);
+        GGML_ASSERT(!impl || std::strcmp(impl, "auto") == 0 || std::strcmp(impl, "tile") == 0 || std::strcmp(impl, "wmma") == 0 || std::strcmp(impl, "mma") == 0);
         float max_bias, softcap;
         memcpy(&max_bias, dst->op_params + 1, sizeof(float));
         memcpy(&softcap, dst->op_params + 2, sizeof(float));
@@ -100,14 +100,15 @@ void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor 
             max_bias == 0.0f && softcap == 0.0f &&
             (K->type == GGML_TYPE_Q8_0 || K->type == GGML_TYPE_F16) &&
             (V->type == GGML_TYPE_Q8_0 || V->type == GGML_TYPE_F16);
-#ifdef GGML_CUDA_FA_FP32_ACC
-        if (eligible && cc == GGML_CUDA_CC_VOLTA && impl && std::strcmp(impl, "mma") == 0 &&
+        const bool automatic = !impl || std::strcmp(impl, "auto") == 0;
+        const bool auto_mma = automatic && Q->ne[1] == 512 && K->ne[1] >= 65536 &&
+            Q->ne[2] == 24 && K->ne[2] == 8 && V->ne[2] == 8 && Q->ne[3] == 1;
+        if (eligible && cc == GGML_CUDA_CC_VOLTA && (auto_mma || (impl && std::strcmp(impl, "mma") == 0)) &&
                 Q->ne[1] % 32 == 0 && K->ne[1] % 64 == 0 &&
                 K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0) {
             ggml_cuda_flash_attn_ext_mma_f16_indexed(ctx, dst);
             return;
         }
-#endif
         if (eligible && impl && std::strcmp(impl, "wmma") == 0) {
             ggml_cuda_flash_attn_ext_indexed_wmma(ctx, dst);
             return;

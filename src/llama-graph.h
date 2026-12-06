@@ -843,6 +843,8 @@ public:
     // distance from the token to the cell, extent for the empty, future and more distant cells
     ggml_tensor * self_rel_pos     = nullptr; // I32 [n_kv,     n_batch]
     ggml_tensor * self_rel_pos_swa = nullptr; // I32 [n_kv_swa, n_batch]
+    ggml_tensor * self_rel_pos_compact = nullptr;     // I32 [n_kv + n_queries, n_stream]
+    ggml_tensor * self_rel_pos_swa_compact = nullptr;
 
     const uint32_t extent;
     const uint32_t extent_swa;
