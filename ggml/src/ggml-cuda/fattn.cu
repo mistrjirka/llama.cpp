@@ -903,7 +903,24 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
         }
     }
 
-    if (volta_mma_available(cc) && Q->ne[0] != 40 && Q->ne[0] != 72) {
+    // D72 vision heads can use the existing MMA kernel's internal 80-wide
+    // tiles. Keep Q/K/V and the result at their original widths.
+    const char * d72_env = std::getenv("GGML_CUDA_VOLTA_D72_FA");
+    const auto d72_aligned = [](const ggml_tensor * t) {
+        return t->nb[0] == ggml_type_size(t->type) &&
+            t->nb[1] % 16 == 0 && t->nb[2] % 16 == 0 && t->nb[3] % 16 == 0 &&
+            t->view_offs % 16 == 0;
+    };
+    const bool volta_d72 = cc == GGML_CUDA_CC_VOLTA && d72_env &&
+        std::atoi(d72_env) != 0 && Q->ne[0] == 72 && K->ne[0] == 72 && V->ne[0] == 72 &&
+        Q->type == GGML_TYPE_F32 && K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16 &&
+        d72_aligned(Q) && d72_aligned(K) && d72_aligned(V) &&
+        Q->ne[1] >= 128 && Q->ne[1] == K->ne[1] && V->ne[1] == K->ne[1] &&
+        gqa_ratio == 1 && V->ne[2] == K->ne[2] && Q->ne[3] == 1 && K->ne[3] == 1 && V->ne[3] == 1 &&
+        !mask && !dst->src[4] && !kv_rows && !ggml_flash_attn_ext_has_bias(dst) &&
+        max_bias == 0.0f && ggml_get_op_params_f32(dst, 2) == 0.0f;
+
+    if (volta_mma_available(cc) && Q->ne[0] != 40 && (Q->ne[0] != 72 || volta_d72)) {
         if (can_use_vector_kernel && Q->ne[1] * ncols2 <= 2) {
             return BEST_FATTN_KERNEL_VEC;
         }
