@@ -132,6 +132,9 @@ mtmd_subcontext::mtmd_subcontext(const mtmd_model & model, mtmd_backends & backe
     }
 
     debug_output_embeddings = std::getenv("MTMD_DEBUG_EMBEDDINGS") != nullptr;
+    const char * reuse_env = std::getenv("LLAMA_VISION_GRAPH_REUSE");
+    reuse_vision_graph = params.exclusive_vision && model.proj_type == PROJECTOR_TYPE_QWEN3VL &&
+        !debug_output_embeddings && reuse_env && std::atoi(reuse_env) == 1;
 
     buf_compute_meta.resize(max_nodes * ggml_tensor_overhead() + ggml_graph_overhead_custom(max_nodes, false));
 
@@ -241,6 +244,8 @@ void mtmd_subcontext::warmup(const mtmd_image_f32_batch & batch) {
 }
 
 mtmd_subcontext::support_info_graph mtmd_subcontext::reserve_compute_meta(const mtmd_image_f32_batch & batch) {
+    vision_graph = nullptr;
+    vision_output = nullptr;
     ggml_cgraph * gf = mtmd_get_graph_builder(this, batch)->build();
     ggml_backend_sched_reserve(backends.sched.get(), gf);
 
@@ -641,17 +646,36 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
         }
     }
 
-    // build the inference graph
-    ggml_backend_sched_reset(backends.sched.get());
-    ggml_cgraph * gf = mtmd_get_graph_builder(this, imgs, params)->build();
-
-    // the last node is the embedding tensor, code2wav has no out_embd
-    // read it before scheduling: backends may reorder the nodes of graphs with several outputs (Metal)
-    ggml_tensor * embeddings = params->out_embd ? ggml_graph_node(gf, -1) : nullptr;
-
-    if (!ggml_backend_sched_alloc_graph(backends.sched.get(), gf)) {
-        LOG_ERR("%s: failed to allocate compute graph\n", __func__);
-        return false;
+    // Reuse only the graph and its scheduled buffers, never previous pixel
+    // values or output embeddings. All inputs below are populated anew.
+    const bool reusable = reuse_vision_graph && !imgs.is_audio && !imgs.is_video &&
+        params->out_embd && !imgs.entries.empty();
+    const int w = imgs.entries[0].nx(), h = imgs.entries[0].ny();
+    const bool reuse = reusable && vision_graph && vision_graph_w == w &&
+        vision_graph_h == h && vision_graph_b == n_batch_cur;
+    ggml_cgraph * gf = nullptr;
+    ggml_tensor * embeddings = nullptr;
+    if (reuse) {
+        gf = vision_graph;
+        embeddings = vision_output;
+    } else {
+        vision_graph = nullptr;
+        vision_output = nullptr;
+        ggml_backend_sched_reset(backends.sched.get());
+        gf = mtmd_get_graph_builder(this, imgs, params)->build();
+        // read before scheduling: backends may reorder graph nodes
+        embeddings = params->out_embd ? ggml_graph_node(gf, -1) : nullptr;
+        if (!ggml_backend_sched_alloc_graph(backends.sched.get(), gf)) {
+            LOG_ERR("%s: failed to allocate compute graph\n", __func__);
+            return false;
+        }
+        if (reusable) {
+            vision_graph = gf;
+            vision_output = embeddings;
+            vision_graph_w = w;
+            vision_graph_h = h;
+            vision_graph_b = n_batch_cur;
+        }
     }
 
     // set inputs
@@ -2615,6 +2639,8 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
 
     auto status = ggml_backend_sched_graph_compute(backends.sched.get(), gf);
     if (status != GGML_STATUS_SUCCESS) {
+        vision_graph = nullptr;
+        vision_output = nullptr;
         LOG_ERR("%s: ggml_backend_sched_graph_compute failed with error %d\n", __func__, status);
         return false;
     }

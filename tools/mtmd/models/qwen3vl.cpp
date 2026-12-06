@@ -1,11 +1,17 @@
 #include "models.h"
+#include <cstdlib>
+
+bool mtmd_graph_qwen3vl::support_batch() const {
+    const char * flag = std::getenv("LLAMA_VISION_BATCH");
+    return proj_type == PROJECTOR_TYPE_QWEN3VL && flag && std::atoi(flag) == 1;
+}
 
 ggml_cgraph * mtmd_graph_qwen3vl::build() {
     GGML_ASSERT(model.patch_bias != nullptr);
     GGML_ASSERT(model.position_embeddings != nullptr);
     GGML_ASSERT(model.class_embedding == nullptr);
 
-    const int batch_size       = 1;
+    const int batch_size       = support_batch() && img_batch && !img_batch->is_video ? n_batch : 1;
     const int n_pos            = n_patches;
     const int num_position_ids = n_pos * 4; // m-rope requires 4 dim per position
 
@@ -40,14 +46,14 @@ ggml_cgraph * mtmd_graph_qwen3vl::build() {
     ggml_tensor * learned_pos_embd = resize_position_embeddings(GGML_SCALE_MODE_BILINEAR | GGML_SCALE_FLAG_ALIGN_CORNERS);
     learned_pos_embd = ggml_cont_4d(
         ctx0, learned_pos_embd,
-        n_embd * 2, n_patches_x / 2, n_patches_y, batch_size);
+        n_embd * 2, n_patches_x / 2, n_patches_y, 1);
     learned_pos_embd = ggml_reshape_4d(
         ctx0, learned_pos_embd,
-        n_embd * 2, n_patches_x / 2, 2, batch_size * (n_patches_y / 2));
+        n_embd * 2, n_patches_x / 2, 2, (n_patches_y / 2));
     learned_pos_embd = ggml_permute(ctx0, learned_pos_embd, 0, 2, 1, 3);
     learned_pos_embd = ggml_cont_3d(
         ctx0, learned_pos_embd,
-        n_embd, n_patches_x * n_patches_y, batch_size);
+        n_embd, n_patches_x * n_patches_y, 1);
     inp = ggml_add(ctx0, inp, learned_pos_embd);
     cb(inp, "inp_pos_emb", -1);
 
@@ -81,19 +87,22 @@ ggml_cgraph * mtmd_graph_qwen3vl::build() {
             cur = build_mm(layer.qkv_w, cur);
             cur = ggml_add(ctx0, cur, layer.qkv_b);
 
-            ggml_tensor * Qcur = ggml_view_3d(ctx0, cur, d_head, n_head, n_pos,
+            ggml_tensor * Qcur = ggml_view_4d(ctx0, cur, d_head, n_head, n_pos, batch_size,
                     /* nb1    */ ggml_row_size(cur->type, d_head),
                     /* nb2    */ cur->nb[1],
+                    /* nb3    */ cur->nb[2],
                     /* offset */ 0);
 
-            ggml_tensor * Kcur = ggml_view_3d(ctx0, cur, d_head, n_head, n_pos,
+            ggml_tensor * Kcur = ggml_view_4d(ctx0, cur, d_head, n_head, n_pos, batch_size,
                     /* nb1    */ ggml_row_size(cur->type, d_head),
                     /* nb2    */ cur->nb[1],
+                    /* nb3    */ cur->nb[2],
                     /* offset */ ggml_row_size(cur->type, n_embd));
 
-            ggml_tensor * Vcur = ggml_view_3d(ctx0, cur, d_head, n_head, n_pos,
+            ggml_tensor * Vcur = ggml_view_4d(ctx0, cur, d_head, n_head, n_pos, batch_size,
                     /* nb1    */ ggml_row_size(cur->type, d_head),
                     /* nb2    */ cur->nb[1],
+                    /* nb3    */ cur->nb[2],
                     /* offset */ ggml_row_size(cur->type, 2 * n_embd));
 
             cb(Qcur, "Qcur", il);
@@ -113,6 +122,7 @@ ggml_cgraph * mtmd_graph_qwen3vl::build() {
 
             cur = build_attn(layer.o_w, layer.o_b,
                 Qcur, Kcur, Vcur, nullptr, kq_scale, il);
+            cur = ggml_reshape_3d(ctx0, cur, n_embd, n_pos, batch_size);
             cb(cur, "attn_out", il);
         }
 

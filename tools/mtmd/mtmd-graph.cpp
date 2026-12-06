@@ -76,6 +76,16 @@ ggml_tensor * mtmd_graph::build_mm(ggml_tensor * w, ggml_tensor * x) const {
             w->ne[2] == 1 && w->ne[3] == 1 && bf16_env && std::atoi(bf16_env) == 1) {
         w = ggml_cast(ctx0, w, GGML_TYPE_F16);
     }
+    const char * flat_env = std::getenv("LLAMA_VISION_BATCH_FLAT_GEMM");
+    if (proj_type == PROJECTOR_TYPE_QWEN3VL && support_batch() &&
+            flat_env && std::atoi(flat_env) == 1 &&
+            w->ne[2] == 1 && w->ne[3] == 1 && x->ne[2] > 1 && x->ne[3] == 1 &&
+            ggml_is_contiguous(x)) {
+        const int64_t n_pos = x->ne[1], n_images = x->ne[2];
+        auto * flat = ggml_reshape_2d(ctx0, x, x->ne[0], n_pos*n_images);
+        auto * out = ggml_mul_mat(ctx0, w, flat);
+        return ggml_reshape_3d(ctx0, out, out->ne[0], n_pos, n_images);
+    }
     return ggml_mul_mat(ctx0, w, x);
 }
 
@@ -377,11 +387,42 @@ ggml_tensor * mtmd_graph::build_inp_temporal_merge() {
     const size_t nb1 = ggml_row_size(inp_raw->type, img.nx());
     const size_t nb2 = ggml_row_size(inp_raw->type, img.nx() * img.ny());
 
-    if (n_batch == 1) {
-        // still image input
+    if (n_batch == 1 || (proj_type == PROJECTOR_TYPE_QWEN3VL &&
+            support_batch() && img_batch && !img_batch->is_video)) {
+        // Independent still images share the temporal input in each image;
+        // never treat them as adjacent video frames.
+        const char * fuse_env = std::getenv("LLAMA_VISION_PATCH_FUSE");
+        const int fuse = fuse_env ? std::atoi(fuse_env) : 0;
+        auto * w0 = model.patch_embeddings_0;
+        auto * w1 = model.patch_embeddings_1;
+        if (proj_type == PROJECTOR_TYPE_QWEN3VL && fuse != 0 &&
+                w0->type == GGML_TYPE_F32 && w1->type == GGML_TYPE_F32 &&
+                ggml_are_same_shape(w0, w1)) {
+            if (fuse == 2) {
+                // Both temporal projections have the same still-image input.
+                // This changes rounding and is a separate experiment.
+                return ggml_conv_2d(ctx0, ggml_add(ctx0, w0, w1), inp_raw,
+                    patch_size, patch_size, 0, 0, 1, 1);
+            }
+            if (fuse == 1) {
+                // Match ggml_conv_2d's operand order and layout, reuse only
+                // the identical im2col result for the two projections.
+                auto * cols = ggml_im2col(ctx0, w0, inp_raw, patch_size, patch_size,
+                    0, 0, 1, 1, true, GGML_TYPE_F16);
+                auto * flat = ggml_reshape_2d(ctx0, cols, cols->ne[0],
+                    cols->ne[1]*cols->ne[2]*cols->ne[3]);
+                auto project = [&](ggml_tensor * w) {
+                    auto * x = ggml_mul_mat(ctx0, flat, ggml_reshape_2d(ctx0, w,
+                        w->ne[0]*w->ne[1]*w->ne[2], w->ne[3]));
+                    x = ggml_reshape_4d(ctx0, x, cols->ne[1], cols->ne[2], cols->ne[3], w->ne[3]);
+                    return ggml_cont(ctx0, ggml_permute(ctx0, x, 0, 1, 3, 2));
+                };
+                return ggml_add(ctx0, project(w0), project(w1));
+            }
+        }
         return ggml_add(ctx0,
-            ggml_conv_2d(ctx0, model.patch_embeddings_0, inp_raw, patch_size, patch_size, 0, 0, 1, 1),
-            ggml_conv_2d(ctx0, model.patch_embeddings_1, inp_raw, patch_size, patch_size, 0, 0, 1, 1));
+            ggml_conv_2d(ctx0, w0, inp_raw, patch_size, patch_size, 0, 0, 1, 1),
+            ggml_conv_2d(ctx0, w1, inp_raw, patch_size, patch_size, 0, 0, 1, 1));
     } else if (n_batch == 2) {
         // 2 frames input (video input)
         ggml_tensor * inp_0 = ggml_view_3d(ctx0, inp_raw,

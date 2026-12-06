@@ -916,7 +916,9 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
         Q->type == GGML_TYPE_F32 && K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16 &&
         d72_aligned(Q) && d72_aligned(K) && d72_aligned(V) &&
         Q->ne[1] >= 128 && Q->ne[1] == K->ne[1] && V->ne[1] == K->ne[1] &&
-        gqa_ratio == 1 && V->ne[2] == K->ne[2] && Q->ne[3] == 1 && K->ne[3] == 1 && V->ne[3] == 1 &&
+        gqa_ratio == 1 && V->ne[2] == K->ne[2] &&
+        (Q->ne[3] == 1 || (std::atoi(d72_env) == 2 && Q->ne[3] <= 8)) &&
+        K->ne[3] == Q->ne[3] && V->ne[3] == Q->ne[3] &&
         !mask && !dst->src[4] && !kv_rows && !ggml_flash_attn_ext_has_bias(dst) &&
         max_bias == 0.0f && ggml_get_op_params_f32(dst, 2) == 0.0f;
 

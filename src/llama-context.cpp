@@ -17,6 +17,7 @@
 #include "llama.h"
 
 #include <algorithm>
+#include <map>
 #include <cinttypes>
 #include <cmath>
 #include <cstring>
@@ -2427,10 +2428,61 @@ int llama_context::decode(const llama_batch_ext & batch_inp, bool mtp_cache_only
     // handle any pending shifts/copies
     memory_update(false);
 
+    // Experimental complete, equal-length noncausal decision sequences.
+    // The usual noncausal path splits by sequence. Packing is only valid
+    // when the equal-sequence splitter can keep every input complete.
+    bool pack_equal_decisions = false;
+    const char * pack_env = std::getenv("LLAMA_NONCAUSAL_PACK_EQUAL");
+    char protocol[16] = {};
+    if (pack_env && std::strcmp(pack_env, "1") == 0 &&
+            hybrid_kv && model.arch == LLM_ARCH_QWEN35 &&
+            !cparams.causal_attn && !output_all && !layer_first && !has_samplers &&
+            cparams.n_rs_seq == 0 && n_tokens_all <= cparams.n_ubatch &&
+            llama_model_meta_val_str(&model, "qwen35.decision.protocol_version",
+                protocol, sizeof(protocol)) > 0 && std::strcmp(protocol, "4") == 0) {
+        struct seq_stats {
+            uint32_t count = 0;
+            uint32_t outputs = 0;
+            bool last_output = false;
+            llama_pos last_pos = -1;
+        };
+        std::map<llama_seq_id, seq_stats> seqs;
+        bool valid = true;
+        for (const auto & t : batch_inp.tokens) {
+            if (t.seq_ids.size() != 1 || t.span || t.attn_scope ||
+                    t.has_state || t.embd_row >= 0 || t.state_row >= 0) {
+                valid = false;
+                break;
+            }
+            const auto id = *t.seq_ids.begin();
+            auto & st = seqs[id];
+            if ((st.count == 0 && (t.pos[0] != 0 || memory->seq_pos_max(id) >= 0)) ||
+                    t.pos[0] < st.last_pos || st.last_output) {
+                valid = false;
+                break;
+            }
+            ++st.count;
+            st.outputs += t.output;
+            st.last_output = t.output;
+            st.last_pos = t.pos[0];
+        }
+        if (valid && seqs.size() > 1 && seqs.size() == n_outputs_all) {
+            const auto count = seqs.begin()->second.count;
+            // Keep the initial experiment to contiguous sequence IDs.
+            llama_seq_id expected = seqs.begin()->first;
+            for (const auto & [id, st] : seqs) {
+                valid = valid && id == expected++ && st.count == count &&
+                    st.outputs == 1 && st.last_output;
+            }
+            pack_equal_decisions = valid && count*seqs.size() == n_tokens_all;
+        }
+    }
+
     llama_memory_context_ptr mctx;
 
     while (true) {
-        mctx = memory->init_batch(*balloc, layer_first ? n_tokens_all : cparams.n_ubatch, embd_all);
+        mctx = memory->init_batch(*balloc, layer_first ? n_tokens_all : cparams.n_ubatch,
+            embd_all && !pack_equal_decisions);
         if (!mctx) {
             return -2;
         }
@@ -2470,6 +2522,16 @@ int llama_context::decode(const llama_batch_ext & batch_inp, bool mtp_cache_only
         }
 
         break;
+    }
+
+    if (pack_equal_decisions) {
+        const auto & ubatch = mctx->get_ubatch();
+        if (ubatch.n_tokens != n_tokens_all || !ubatch.equal_seqs()) {
+            LLAMA_LOG_ERROR("%s: equal decision packing did not retain complete sequences\n", __func__);
+            return -1;
+        }
+        LLAMA_LOG_INFO("%s: packed %u independent decisions, %u tokens\n",
+            __func__, ubatch.n_seqs_unq, ubatch.n_tokens);
     }
 
     // reserve output buffer

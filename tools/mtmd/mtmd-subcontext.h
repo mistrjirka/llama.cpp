@@ -27,6 +27,7 @@ enum mtmd_flash_attn_type {
 struct mtmd_subctx_params {
     enum mtmd_flash_attn_type flash_attn_type;
     bool warmup;
+    bool exclusive_vision = false;
 };
 
 // the device the weights and the graphs are placed on, nullptr means CPU
@@ -190,6 +191,10 @@ struct mtmd_subcontext {
     bool debug_output_embeddings = false;
 
     bool support_batch = false;
+    bool reuse_vision_graph = false;
+    ggml_cgraph * vision_graph = nullptr;
+    ggml_tensor * vision_output = nullptr;
+    int vision_graph_w = 0, vision_graph_h = 0, vision_graph_b = 0;
 
     // model and backends must outlive the subcontext
     mtmd_subcontext(const mtmd_model & model, mtmd_backends & backends, const mtmd_subctx_params & params);
