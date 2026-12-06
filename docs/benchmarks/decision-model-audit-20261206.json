@@ -1,0 +1,2674 @@
+{
+  "base_commit": "263ec08e58b316fc5730c26f30d70eeba2756977",
+  "scope": "Local V100 image decision requests, Q4_K_M unless stated. Five matched construction frames; fixed image-token budget; 4096 context and batch/ubatch; one slot, vision GPU offload, warmed process. Original Perplexity Q4 run used legacy protocol and is not a valid native v4 baseline.",
+  "baseline": {
+    "v100-clef-1024-baseline-r1.json": {
+      "variant": "clef-1024",
+      "gpu": "v100",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+        "--model",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.Q4_K_M.gguf",
+        "--mmproj",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.mmproj-bf16.gguf",
+        "--alias",
+        "decision-local",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "60685",
+        "--ctx-size",
+        "4096",
+        "--batch-size",
+        "4096",
+        "--ubatch-size",
+        "4096",
+        "--parallel",
+        "1",
+        "--device",
+        "CUDA0",
+        "--gpu-layers",
+        "all",
+        "--flash-attn",
+        "on",
+        "--image-min-tokens",
+        "1024",
+        "--image-max-tokens",
+        "1024",
+        "--cache-ram",
+        "0",
+        "--no-webui",
+        "--threads",
+        "12",
+        "--threads-batch",
+        "12",
+        "--mmproj-offload"
+      ],
+      "binary_commit": "version: 1.1.1-dev (build 13167, commit 0ba7c15e6)\nbuilt with GNU 14.3.1 for Linux x86_64",
+      "model_bytes": 16586907808,
+      "projector_bytes": 931146336,
+      "results": [
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 320.072197,
+          "wall_start_ns": 1796583725646926730,
+          "wall_end_ns": 1796583725967005118,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.010422565618471026,
+              "yes": 0.9895774343815289
+            },
+            "confidence": 0.9791548687630578
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.08.053.131 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.232 (> 0.100 thold), f_keep = 0.029\n0.08.053.138 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.08.370.246 I slot      release: id  0 | task 4 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 320.474843,
+          "wall_start_ns": 1796583725992406670,
+          "wall_end_ns": 1796583726312885420,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.010422565618471026,
+              "yes": 0.9895774343815289
+            },
+            "confidence": 0.9791548687630578
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.08.398.426 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.08.398.433 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.08.716.229 I slot      release: id  0 | task 6 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 316.239683,
+          "wall_start_ns": 1796583726338186216,
+          "wall_end_ns": 1796583726654453891,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.010422565618471026,
+              "yes": 0.9895774343815289
+            },
+            "confidence": 0.9791548687630578
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.08.744.121 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.08.744.128 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.09.057.822 I slot      release: id  0 | task 8 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "carry_object_02",
+          "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+          "latency_ms": 1780.262336,
+          "wall_start_ns": 1796583726679745541,
+          "wall_end_ns": 1796583728460013227,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.07453557347602827,
+              "yes": 0.9254644265239717
+            },
+            "confidence": 0.8509288530479433
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.09.155.877 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 155, t_last = 1295306673480\n0.09.155.887 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0\n0.10.863.216 I slot      release: id  0 | task 10 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "climb_ladders_02",
+          "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+          "latency_ms": 1774.253998,
+          "wall_start_ns": 1796583728485856661,
+          "wall_end_ns": 1796583730260114445,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.025286527722030185,
+              "yes": 0.9747134722779698
+            },
+            "confidence": 0.9494269445559396
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.10.961.055 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1295308478874\n0.10.961.067 I slot launch_slot_: id  0 | task 12 | processing task, is_child = 0\n0.12.663.424 I slot      release: id  0 | task 12 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "hammer_nails_02",
+          "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+          "latency_ms": 1741.402569,
+          "wall_start_ns": 1796583730285414874,
+          "wall_end_ns": 1796583732026822722,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.028676942327528286,
+              "yes": 0.9713230576724716
+            },
+            "confidence": 0.9426461153449432
+          },
+          "usage": {
+            "input_tokens": 1179,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.12.786.023 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1295310279081\n0.12.786.033 I slot launch_slot_: id  0 | task 14 | processing task, is_child = 0\n0.14.430.125 I slot      release: id  0 | task 14 | stop processing: n_tokens = 1179, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "install_scaffolding_02",
+          "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+          "latency_ms": 1776.127277,
+          "wall_start_ns": 1796583732052158296,
+          "wall_end_ns": 1796583733828291704,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.0669922313029127,
+              "yes": 0.9330077686970872
+            },
+            "confidence": 0.8660155373941745
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.14.530.176 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1179, t_last = 1295312045782\n0.14.530.187 I slot launch_slot_: id  0 | task 16 | processing task, is_child = 0\n0.16.231.456 I slot      release: id  0 | task 16 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "laying_bricks_02",
+          "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+          "latency_ms": 1798.478143,
+          "wall_start_ns": 1796583733853654950,
+          "wall_end_ns": 1796583735652138071,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.013379522771620874,
+              "yes": 0.9866204772283791
+            },
+            "confidence": 0.9732409544567582
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.16.331.587 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1295313847114\n0.16.331.598 I slot launch_slot_: id  0 | task 18 | processing task, is_child = 0\n0.18.055.444 I slot      release: id  0 | task 18 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        }
+      ],
+      "startup_s": 5.949859176995233,
+      "status": "ok",
+      "server_exit_code": 0,
+      "summary": {
+        "text": {
+          "n": 3,
+          "mean_ms": 318.9289076666667,
+          "median_ms": 320.072197
+        },
+        "image": {
+          "n": 5,
+          "mean_ms": 1774.1048646,
+          "median_ms": 1776.127277
+        }
+      }
+    },
+    "v100-clef-256-baseline-r1.json": {
+      "variant": "clef-256",
+      "gpu": "v100",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+        "--model",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.Q4_K_M.gguf",
+        "--mmproj",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.mmproj-bf16.gguf",
+        "--alias",
+        "decision-local",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "34615",
+        "--ctx-size",
+        "4096",
+        "--batch-size",
+        "4096",
+        "--ubatch-size",
+        "4096",
+        "--parallel",
+        "1",
+        "--device",
+        "CUDA0",
+        "--gpu-layers",
+        "all",
+        "--flash-attn",
+        "on",
+        "--image-min-tokens",
+        "256",
+        "--image-max-tokens",
+        "256",
+        "--cache-ram",
+        "0",
+        "--no-webui",
+        "--threads",
+        "12",
+        "--threads-batch",
+        "12",
+        "--mmproj-offload"
+      ],
+      "binary_commit": "version: 1.1.1-dev (build 13167, commit 0ba7c15e6)\nbuilt with GNU 14.3.1 for Linux x86_64",
+      "model_bytes": 16586907808,
+      "projector_bytes": 931146336,
+      "results": [
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 326.845059,
+          "wall_start_ns": 1796583740458324156,
+          "wall_end_ns": 1796583740785174554,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.010422565618471026,
+              "yes": 0.9895774343815289
+            },
+            "confidence": 0.9791548687630578
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.04.142.861 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.232 (> 0.100 thold), f_keep = 0.085\n0.04.142.868 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.04.466.936 I slot      release: id  0 | task 4 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 330.998663,
+          "wall_start_ns": 1796583740810592985,
+          "wall_end_ns": 1796583741141595886,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.010422565618471026,
+              "yes": 0.9895774343815289
+            },
+            "confidence": 0.9791548687630578
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.04.495.014 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.04.495.020 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.04.823.355 I slot      release: id  0 | task 6 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 322.820712,
+          "wall_start_ns": 1796583741166920706,
+          "wall_end_ns": 1796583741489745024,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.010422565618471026,
+              "yes": 0.9895774343815289
+            },
+            "confidence": 0.9791548687630578
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.04.851.318 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.04.851.326 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.05.171.511 I slot      release: id  0 | task 8 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "carry_object_02",
+          "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+          "latency_ms": 646.082566,
+          "wall_start_ns": 1796583741515100781,
+          "wall_end_ns": 1796583742161187854,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.10480350250217937,
+              "yes": 0.8951964974978207
+            },
+            "confidence": 0.7903929949956414
+          },
+          "usage": {
+            "input_tokens": 423,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.05.251.674 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 155, t_last = 1295321508720\n0.05.251.682 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0\n0.05.842.821 I slot      release: id  0 | task 10 | stop processing: n_tokens = 423, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "climb_ladders_02",
+          "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+          "latency_ms": 643.447181,
+          "wall_start_ns": 1796583742186606096,
+          "wall_end_ns": 1796583742830057655,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.03304440042684589,
+              "yes": 0.9669555995731541
+            },
+            "confidence": 0.9339111991463083
+          },
+          "usage": {
+            "input_tokens": 423,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.05.916.304 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 423, t_last = 1295322180031\n0.05.916.316 I slot launch_slot_: id  0 | task 12 | processing task, is_child = 0\n0.06.511.648 I slot      release: id  0 | task 12 | stop processing: n_tokens = 423, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "hammer_nails_02",
+          "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+          "latency_ms": 673.219665,
+          "wall_start_ns": 1796583742855480646,
+          "wall_end_ns": 1796583743528704348,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.03716070549345146,
+              "yes": 0.9628392945065485
+            },
+            "confidence": 0.925678589013097
+          },
+          "usage": {
+            "input_tokens": 423,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.06.624.009 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 423, t_last = 1295322848858\n0.06.624.019 I slot launch_slot_: id  0 | task 14 | processing task, is_child = 0\n0.07.210.284 I slot      release: id  0 | task 14 | stop processing: n_tokens = 423, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "install_scaffolding_02",
+          "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+          "latency_ms": 625.339072,
+          "wall_start_ns": 1796583743554059285,
+          "wall_end_ns": 1796583744179403165,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.05119056666057424,
+              "yes": 0.9488094333394258
+            },
+            "confidence": 0.8976188666788516
+          },
+          "usage": {
+            "input_tokens": 423,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.07.265.919 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 423, t_last = 1295323547494\n0.07.265.927 I slot launch_slot_: id  0 | task 16 | processing task, is_child = 0\n0.07.861.102 I slot      release: id  0 | task 16 | stop processing: n_tokens = 423, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "laying_bricks_02",
+          "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+          "latency_ms": 644.805654,
+          "wall_start_ns": 1796583744204800911,
+          "wall_end_ns": 1796583744849610772,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.01585219812211057,
+              "yes": 0.9841478018778893
+            },
+            "confidence": 0.9682956037557786
+          },
+          "usage": {
+            "input_tokens": 423,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.07.944.342 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 423, t_last = 1295324198312\n0.07.944.351 I slot launch_slot_: id  0 | task 18 | processing task, is_child = 0\n0.08.531.205 I slot      release: id  0 | task 18 | stop processing: n_tokens = 423, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        }
+      ],
+      "startup_s": 3.142804843839258,
+      "status": "ok",
+      "server_exit_code": 0,
+      "summary": {
+        "text": {
+          "n": 3,
+          "mean_ms": 326.8881446666667,
+          "median_ms": 326.845059
+        },
+        "image": {
+          "n": 5,
+          "mean_ms": 646.5788276,
+          "median_ms": 644.805654
+        }
+      }
+    },
+    "v100-flash-1024-baseline-r1.json": {
+      "variant": "flash-1024",
+      "gpu": "v100",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+        "--model",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-flash/clef-flash.Q4_K_M.gguf",
+        "--mmproj",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-flash/clef-flash.mmproj-bf16.gguf",
+        "--alias",
+        "decision-local",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "46375",
+        "--ctx-size",
+        "4096",
+        "--batch-size",
+        "4096",
+        "--ubatch-size",
+        "4096",
+        "--parallel",
+        "1",
+        "--device",
+        "CUDA0",
+        "--gpu-layers",
+        "all",
+        "--flash-attn",
+        "on",
+        "--image-min-tokens",
+        "1024",
+        "--image-max-tokens",
+        "1024",
+        "--cache-ram",
+        "0",
+        "--no-webui",
+        "--threads",
+        "12",
+        "--threads-batch",
+        "12",
+        "--mmproj-offload"
+      ],
+      "binary_commit": "version: 1.1.1-dev (build 13167, commit 0ba7c15e6)\nbuilt with GNU 14.3.1 for Linux x86_64",
+      "model_bytes": 5721299200,
+      "projector_bytes": 921704928,
+      "results": [
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 110.16881,
+          "wall_start_ns": 1796583767691081163,
+          "wall_end_ns": 1796583767801255172,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.02149083721963287,
+              "yes": 0.9785091627803673
+            },
+            "confidence": 0.9570183255607345
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.03.241.284 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.232 (> 0.100 thold), f_keep = 0.029\n0.03.241.293 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.03.348.798 I slot      release: id  0 | task 4 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 111.597002,
+          "wall_start_ns": 1796583767826624499,
+          "wall_end_ns": 1796583767938226359,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.02149083721963287,
+              "yes": 0.9785091627803673
+            },
+            "confidence": 0.9570183255607345
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.03.376.531 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.03.376.537 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.03.485.794 I slot      release: id  0 | task 6 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 105.690672,
+          "wall_start_ns": 1796583767963612366,
+          "wall_end_ns": 1796583768069306844,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.02149083721963287,
+              "yes": 0.9785091627803673
+            },
+            "confidence": 0.9570183255607345
+          },
+          "usage": {
+            "input_tokens": 155,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.03.513.927 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.03.513.933 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.03.616.888 I slot      release: id  0 | task 8 | stop processing: n_tokens = 155, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "carry_object_02",
+          "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+          "latency_ms": 1028.316174,
+          "wall_start_ns": 1796583768094680009,
+          "wall_end_ns": 1796583769123000020,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.15218666490138713,
+              "yes": 0.8478133350986129
+            },
+            "confidence": 0.6956266701972258
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.03.707.477 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 155, t_last = 1295348088222\n0.03.707.490 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0\n0.04.670.480 I slot      release: id  0 | task 10 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "climb_ladders_02",
+          "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+          "latency_ms": 1036.678328,
+          "wall_start_ns": 1796583769148385577,
+          "wall_end_ns": 1796583770185068845,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.059884912320843794,
+              "yes": 0.9401150876791562
+            },
+            "confidence": 0.8802301753583124
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.04.768.061 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1295349141815\n0.04.768.070 I slot launch_slot_: id  0 | task 12 | processing task, is_child = 0\n0.05.732.495 I slot      release: id  0 | task 12 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "hammer_nails_02",
+          "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+          "latency_ms": 993.078439,
+          "wall_start_ns": 1796583770210448892,
+          "wall_end_ns": 1796583771203531619,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.04726825809869588,
+              "yes": 0.952731741901304
+            },
+            "confidence": 0.9054634838026081
+          },
+          "usage": {
+            "input_tokens": 1179,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.05.855.723 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1295350203830\n0.05.855.733 I slot launch_slot_: id  0 | task 14 | processing task, is_child = 0\n0.06.750.949 I slot      release: id  0 | task 14 | stop processing: n_tokens = 1179, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "install_scaffolding_02",
+          "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+          "latency_ms": 1044.832453,
+          "wall_start_ns": 1796583771228909393,
+          "wall_end_ns": 1796583772273746275,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.20742786583602507,
+              "yes": 0.792572134163975
+            },
+            "confidence": 0.58514426832795
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.06.850.379 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1179, t_last = 1295351222284\n0.06.850.388 I slot launch_slot_: id  0 | task 16 | processing task, is_child = 0\n0.07.821.196 I slot      release: id  0 | task 16 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "laying_bricks_02",
+          "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+          "latency_ms": 1032.9362,
+          "wall_start_ns": 1796583772299124901,
+          "wall_end_ns": 1796583773332065700,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "no": 0.03129068512571467,
+              "yes": 0.9687093148742852
+            },
+            "confidence": 0.9374186297485705
+          },
+          "usage": {
+            "input_tokens": 1246,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.07.921.895 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1295352292531\n0.07.921.905 I slot launch_slot_: id  0 | task 18 | processing task, is_child = 0\n0.08.879.509 I slot      release: id  0 | task 18 | stop processing: n_tokens = 1246, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        }
+      ],
+      "startup_s": 2.1103344860021025,
+      "status": "ok",
+      "server_exit_code": 0,
+      "summary": {
+        "text": {
+          "n": 3,
+          "mean_ms": 109.15216133333334,
+          "median_ms": 110.16881
+        },
+        "image": {
+          "n": 5,
+          "mean_ms": 1027.1683188,
+          "median_ms": 1032.9362
+        }
+      }
+    },
+    "v100-pplx-q4-1024-baseline-r1.json": {
+      "variant": "pplx-q4-1024",
+      "gpu": "v100",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+        "--model",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF/pplx-decider-v1.3-Q4_K_M.gguf",
+        "--mmproj",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF/mmproj-pplx-decider-v1.3-F16.gguf",
+        "--alias",
+        "decision-local",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "40117",
+        "--ctx-size",
+        "4096",
+        "--batch-size",
+        "4096",
+        "--ubatch-size",
+        "4096",
+        "--parallel",
+        "1",
+        "--device",
+        "CUDA0",
+        "--gpu-layers",
+        "all",
+        "--flash-attn",
+        "on",
+        "--image-min-tokens",
+        "1024",
+        "--image-max-tokens",
+        "1024",
+        "--cache-ram",
+        "0",
+        "--no-webui",
+        "--threads",
+        "12",
+        "--threads-batch",
+        "12",
+        "--mmproj-offload"
+      ],
+      "binary_commit": "version: 1.1.1-dev (build 13167, commit 0ba7c15e6)\nbuilt with GNU 14.3.1 for Linux x86_64",
+      "model_bytes": 16742038304,
+      "projector_bytes": 927607232,
+      "results": [
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 297.794494,
+          "wall_start_ns": 1796583860727554171,
+          "wall_end_ns": 1796583861025353795,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9915102446238261,
+              "no": 0.008489755376173887
+            },
+            "confidence": 0.9830204892476522
+          },
+          "usage": {
+            "input_tokens": 115,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.26.828.822 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.322 (> 0.100 thold), f_keep = 0.031\n1.26.828.828 I slot launch_slot_: id  0 | task 5 | processing task, is_child = 0\n1.27.124.393 I slot      release: id  0 | task 5 | stop processing: n_tokens = 115, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 296.443157,
+          "wall_start_ns": 1796583861050738669,
+          "wall_end_ns": 1796583861347186043,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9915102446238261,
+              "no": 0.008489755376173887
+            },
+            "confidence": 0.9830204892476522
+          },
+          "usage": {
+            "input_tokens": 115,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.27.152.041 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n1.27.152.047 I slot launch_slot_: id  0 | task 7 | processing task, is_child = 0\n1.27.446.234 I slot      release: id  0 | task 7 | stop processing: n_tokens = 115, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 293.7186,
+          "wall_start_ns": 1796583861372593347,
+          "wall_end_ns": 1796583861666316737,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9915102446238261,
+              "no": 0.008489755376173887
+            },
+            "confidence": 0.9830204892476522
+          },
+          "usage": {
+            "input_tokens": 115,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.27.473.374 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n1.27.473.380 I slot launch_slot_: id  0 | task 9 | processing task, is_child = 0\n1.27.765.344 I slot      release: id  0 | task 9 | stop processing: n_tokens = 115, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "carry_object_02",
+          "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+          "latency_ms": 1814.938318,
+          "wall_start_ns": 1796583861691721807,
+          "wall_end_ns": 1796583863506667950,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.8640095675524996,
+              "no": 0.13599043244750048
+            },
+            "confidence": 0.7280191351049992
+          },
+          "usage": {
+            "input_tokens": 1205,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.27.863.274 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 115, t_last = 1295441685267\n1.27.863.284 I slot launch_slot_: id  0 | task 11 | processing task, is_child = 0\n1.29.605.526 I slot      release: id  0 | task 11 | stop processing: n_tokens = 1205, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "climb_ladders_02",
+          "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+          "latency_ms": 1821.448572,
+          "wall_start_ns": 1796583863532072871,
+          "wall_end_ns": 1796583865353527224,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9741917944379666,
+              "no": 0.025808205562033504
+            },
+            "confidence": 0.9483835888759331
+          },
+          "usage": {
+            "input_tokens": 1205,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.29.708.062 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1205, t_last = 1295443525445\n1.29.708.075 I slot launch_slot_: id  0 | task 14 | processing task, is_child = 0\n1.31.452.585 I slot      release: id  0 | task 14 | stop processing: n_tokens = 1205, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "hammer_nails_02",
+          "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+          "latency_ms": 1687.413176,
+          "wall_start_ns": 1796583865378778584,
+          "wall_end_ns": 1796583867066198052,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9711599356647764,
+              "no": 0.02884006433522352
+            },
+            "confidence": 0.9423198713295529
+          },
+          "usage": {
+            "input_tokens": 1138,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.31.578.102 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1205, t_last = 1295445372504\n1.31.578.111 I slot launch_slot_: id  0 | task 17 | processing task, is_child = 0\n1.33.165.152 I slot      release: id  0 | task 17 | stop processing: n_tokens = 1138, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "install_scaffolding_02",
+          "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+          "latency_ms": 1830.902602,
+          "wall_start_ns": 1796583867091572359,
+          "wall_end_ns": 1796583868922481723,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.917180664043034,
+              "no": 0.08281933595696589
+            },
+            "confidence": 0.834361328086068
+          },
+          "usage": {
+            "input_tokens": 1205,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.33.268.138 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1138, t_last = 1295447085072\n1.33.268.148 I slot launch_slot_: id  0 | task 20 | processing task, is_child = 0\n1.35.021.461 I slot      release: id  0 | task 20 | stop processing: n_tokens = 1205, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "laying_bricks_02",
+          "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+          "latency_ms": 1829.142381,
+          "wall_start_ns": 1796583868947849438,
+          "wall_end_ns": 1796583870776998391,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9878618024806981,
+              "no": 0.01213819751930195
+            },
+            "confidence": 0.9757236049613962
+          },
+          "usage": {
+            "input_tokens": 1205,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "1.35.121.889 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1205, t_last = 1295448941381\n1.35.121.898 I slot launch_slot_: id  0 | task 23 | processing task, is_child = 0\n1.36.875.852 I slot      release: id  0 | task 23 | stop processing: n_tokens = 1205, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        }
+      ],
+      "startup_s": 84.67456302186474,
+      "status": "ok",
+      "server_exit_code": 0,
+      "summary": {
+        "text": {
+          "n": 3,
+          "mean_ms": 295.985417,
+          "median_ms": 296.443157
+        },
+        "image": {
+          "n": 5,
+          "mean_ms": 1796.7690098,
+          "median_ms": 1821.448572
+        }
+      }
+    },
+    "v100-d3-1024-baseline-r1.json": {
+      "variant": "d3-1024",
+      "gpu": "v100",
+      "command": [
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+        "--model",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/d3-27b/d3.Q4_K_M.gguf",
+        "--mmproj",
+        "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/d3-27b/d3.mmproj-bf16.gguf",
+        "--alias",
+        "decision-local",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "57225",
+        "--ctx-size",
+        "4096",
+        "--batch-size",
+        "4096",
+        "--ubatch-size",
+        "4096",
+        "--parallel",
+        "1",
+        "--device",
+        "CUDA0",
+        "--gpu-layers",
+        "all",
+        "--flash-attn",
+        "on",
+        "--image-min-tokens",
+        "1024",
+        "--image-max-tokens",
+        "1024",
+        "--cache-ram",
+        "0",
+        "--no-webui",
+        "--threads",
+        "12",
+        "--threads-batch",
+        "12",
+        "--mmproj-offload"
+      ],
+      "binary_commit": "version: 1.1.1-dev (build 13167, commit 0ba7c15e6)\nbuilt with GNU 14.3.1 for Linux x86_64",
+      "model_bytes": 16742038464,
+      "projector_bytes": 931146240,
+      "results": [
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 300.937035,
+          "wall_start_ns": 1796583754089456873,
+          "wall_end_ns": 1796583754390399168,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9994472413841305,
+              "no": 0.0005527586158695406
+            },
+            "confidence": 0.9932213226486418
+          },
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.08.569.711 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.350 (> 0.100 thold), f_keep = 0.035\n0.08.569.717 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.08.868.296 I slot      release: id  0 | task 4 | stop processing: n_tokens = 120, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 296.725165,
+          "wall_start_ns": 1796583754415767485,
+          "wall_end_ns": 1796583754712497259,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9994472413841305,
+              "no": 0.0005527586158695406
+            },
+            "confidence": 0.9932213226486418
+          },
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.08.896.087 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.08.896.092 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.09.190.287 I slot      release: id  0 | task 6 | stop processing: n_tokens = 120, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "text",
+          "id": null,
+          "image_sha256": null,
+          "latency_ms": 294.308952,
+          "wall_start_ns": 1796583754737893528,
+          "wall_end_ns": 1796583755032206106,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9994472413841305,
+              "no": 0.0005527586158695406
+            },
+            "confidence": 0.9932213226486418
+          },
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.09.218.233 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.09.218.239 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.09.510.269 I slot      release: id  0 | task 8 | stop processing: n_tokens = 120, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "carry_object_02",
+          "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+          "latency_ms": 1761.221394,
+          "wall_start_ns": 1796583755057559637,
+          "wall_end_ns": 1796583756818786101,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9625223802428319,
+              "no": 0.03747761975716826
+            },
+            "confidence": 0.7693948346795337
+          },
+          "usage": {
+            "input_tokens": 1210,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.09.607.516 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 120, t_last = 1295335051227\n0.09.607.523 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0\n0.11.296.756 I slot      release: id  0 | task 10 | stop processing: n_tokens = 1210, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "climb_ladders_02",
+          "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+          "latency_ms": 1759.978986,
+          "wall_start_ns": 1796583756844156994,
+          "wall_end_ns": 1796583758604142501,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9949945721760309,
+              "no": 0.005005427823969018
+            },
+            "confidence": 0.9545438616822328
+          },
+          "usage": {
+            "input_tokens": 1210,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.11.397.294 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1210, t_last = 1295336837716\n0.11.397.303 I slot launch_slot_: id  0 | task 13 | processing task, is_child = 0\n0.13.081.958 I slot      release: id  0 | task 13 | stop processing: n_tokens = 1210, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "hammer_nails_02",
+          "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+          "latency_ms": 1670.698901,
+          "wall_start_ns": 1796583758629559040,
+          "wall_end_ns": 1796583760300264332,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9895431970610941,
+              "no": 0.010456802938905942
+            },
+            "confidence": 0.9161935347628948
+          },
+          "usage": {
+            "input_tokens": 1143,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.13.208.269 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1210, t_last = 1295338622918\n0.13.208.277 I slot launch_slot_: id  0 | task 15 | processing task, is_child = 0\n0.14.778.117 I slot      release: id  0 | task 15 | stop processing: n_tokens = 1143, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "install_scaffolding_02",
+          "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+          "latency_ms": 1756.997889,
+          "wall_start_ns": 1796583760325688155,
+          "wall_end_ns": 1796583762082691353,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9839455933469795,
+              "no": 0.016054406653020516
+            },
+            "confidence": 0.8813268117390372
+          },
+          "usage": {
+            "input_tokens": 1210,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.14.869.068 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1143, t_last = 1295340319077\n0.14.869.075 I slot launch_slot_: id  0 | task 17 | processing task, is_child = 0\n0.16.560.728 I slot      release: id  0 | task 17 | stop processing: n_tokens = 1210, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        },
+        {
+          "mode": "image",
+          "id": "laying_bricks_02",
+          "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+          "latency_ms": 1725.520525,
+          "wall_start_ns": 1796583762107945956,
+          "wall_end_ns": 1796583763833471571,
+          "answer": {
+            "type": "choice",
+            "choice": "yes",
+            "probabilities": {
+              "yes": 0.9973131609872641,
+              "no": 0.0026868390127359606
+            },
+            "confidence": 0.973183655124621
+          },
+          "usage": {
+            "input_tokens": 1210,
+            "output_tokens": 0
+          },
+          "timings": null,
+          "log": "0.16.620.446 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1210, t_last = 1295342101688\n0.16.620.456 I slot launch_slot_: id  0 | task 19 | processing task, is_child = 0\n0.18.311.308 I slot      release: id  0 | task 19 | stop processing: n_tokens = 1210, truncated = 0\n",
+          "image_encode_ms": [],
+          "image_eval_ms": []
+        }
+      ],
+      "startup_s": 6.490807372843847,
+      "status": "ok",
+      "server_exit_code": 0,
+      "summary": {
+        "text": {
+          "n": 3,
+          "mean_ms": 297.3237173333333,
+          "median_ms": 296.725165
+        },
+        "image": {
+          "n": 5,
+          "mean_ms": 1734.883539,
+          "median_ms": 1756.997889
+        }
+      }
+    }
+  },
+  "compact_head": {
+    "runs": {
+      "compact-0-r1": {
+        "variant": "clef-1024",
+        "gpu": "v100",
+        "command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+          "--model",
+          "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.Q4_K_M.gguf",
+          "--mmproj",
+          "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.mmproj-bf16.gguf",
+          "--alias",
+          "decision-local",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "58617",
+          "--ctx-size",
+          "4096",
+          "--batch-size",
+          "4096",
+          "--ubatch-size",
+          "4096",
+          "--parallel",
+          "1",
+          "--device",
+          "CUDA0",
+          "--gpu-layers",
+          "all",
+          "--flash-attn",
+          "on",
+          "--image-min-tokens",
+          "1024",
+          "--image-max-tokens",
+          "1024",
+          "--cache-ram",
+          "0",
+          "--no-webui",
+          "--threads",
+          "12",
+          "--threads-batch",
+          "12",
+          "--mmproj-offload"
+        ],
+        "binary_commit": "version: 1.1.1-dev (build 13168, commit 263ec08e5)\nbuilt with GNU 14.3.1 for Linux x86_64",
+        "model_bytes": 16586907808,
+        "projector_bytes": 931146336,
+        "results": [
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 320.271548,
+            "wall_start_ns": 1796584829395332196,
+            "wall_end_ns": 1796584829715609755,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.010422565618471026,
+                "yes": 0.9895774343815289
+              },
+              "confidence": 0.9791548687630578
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.09.481.944 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.232 (> 0.100 thold), f_keep = 0.029\n0.09.481.952 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.09.799.700 I slot      release: id  0 | task 4 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 320.576781,
+            "wall_start_ns": 1796584829741033052,
+            "wall_end_ns": 1796584830061613650,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.010422565618471026,
+                "yes": 0.9895774343815289
+              },
+              "confidence": 0.9791548687630578
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.09.827.853 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.09.827.859 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.10.145.662 I slot      release: id  0 | task 6 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 315.44342,
+            "wall_start_ns": 1796584830086848149,
+            "wall_end_ns": 1796584830402294433,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.010422565618471026,
+                "yes": 0.9895774343815289
+              },
+              "confidence": 0.9791548687630578
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.10.173.184 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.10.173.193 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.10.486.379 I slot      release: id  0 | task 8 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "carry_object_02",
+            "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+            "latency_ms": 1777.634936,
+            "wall_start_ns": 1796584830427632082,
+            "wall_end_ns": 1796584832205271947,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.07453557347602827,
+                "yes": 0.9254644265239717
+              },
+              "confidence": 0.8509288530479433
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.10.582.494 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 155, t_last = 1296410421315\n0.10.582.506 I slot launch_slot_: id  0 | task 11 | processing task, is_child = 0\n0.12.289.244 I slot      release: id  0 | task 11 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "climb_ladders_02",
+            "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+            "latency_ms": 1794.712641,
+            "wall_start_ns": 1796584832230644861,
+            "wall_end_ns": 1796584834025364064,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.025286527722030185,
+                "yes": 0.9747134722779698
+              },
+              "confidence": 0.9494269445559396
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.12.386.721 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296412224181\n0.12.386.734 I slot launch_slot_: id  0 | task 13 | processing task, is_child = 0\n0.14.109.226 I slot      release: id  0 | task 13 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "hammer_nails_02",
+            "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+            "latency_ms": 1740.426498,
+            "wall_start_ns": 1796584834050709388,
+            "wall_end_ns": 1796584835791142288,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.028676942327528286,
+                "yes": 0.9713230576724716
+              },
+              "confidence": 0.9426461153449432
+            },
+            "usage": {
+              "input_tokens": 1179,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.14.231.460 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296414044163\n0.14.231.470 I slot launch_slot_: id  0 | task 15 | processing task, is_child = 0\n0.15.875.007 I slot      release: id  0 | task 15 | stop processing: n_tokens = 1179, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "install_scaffolding_02",
+            "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+            "latency_ms": 1770.191967,
+            "wall_start_ns": 1796584835816494985,
+            "wall_end_ns": 1796584837586693544,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.0669922313029127,
+                "yes": 0.9330077686970872
+              },
+              "confidence": 0.8660155373941745
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.15.969.676 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1179, t_last = 1296415809943\n0.15.969.687 I slot launch_slot_: id  0 | task 17 | processing task, is_child = 0\n0.17.670.403 I slot      release: id  0 | task 17 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "laying_bricks_02",
+            "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+            "latency_ms": 1794.381887,
+            "wall_start_ns": 1796584837612017598,
+            "wall_end_ns": 1796584839406405356,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.013379522771620874,
+                "yes": 0.9866204772283791
+              },
+              "confidence": 0.9732409544567582
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.17.772.407 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296417605340\n0.17.772.416 I slot launch_slot_: id  0 | task 19 | processing task, is_child = 0\n0.19.490.317 I slot      release: id  0 | task 19 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          }
+        ],
+        "startup_s": 7.352035321062431,
+        "status": "ok",
+        "server_exit_code": 0,
+        "summary": {
+          "text": {
+            "n": 3,
+            "mean_ms": 318.7639163333333,
+            "median_ms": 320.271548
+          },
+          "image": {
+            "n": 5,
+            "mean_ms": 1775.4695858,
+            "median_ms": 1777.634936
+          }
+        }
+      },
+      "compact-1-r1": {
+        "variant": "clef-1024",
+        "gpu": "v100",
+        "command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+          "--model",
+          "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.Q4_K_M.gguf",
+          "--mmproj",
+          "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.mmproj-bf16.gguf",
+          "--alias",
+          "decision-local",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "33905",
+          "--ctx-size",
+          "4096",
+          "--batch-size",
+          "4096",
+          "--ubatch-size",
+          "4096",
+          "--parallel",
+          "1",
+          "--device",
+          "CUDA0",
+          "--gpu-layers",
+          "all",
+          "--flash-attn",
+          "on",
+          "--image-min-tokens",
+          "1024",
+          "--image-max-tokens",
+          "1024",
+          "--cache-ram",
+          "0",
+          "--no-webui",
+          "--threads",
+          "12",
+          "--threads-batch",
+          "12",
+          "--mmproj-offload"
+        ],
+        "binary_commit": "version: 1.1.1-dev (build 13168, commit 263ec08e5)\nbuilt with GNU 14.3.1 for Linux x86_64",
+        "model_bytes": 16586907808,
+        "projector_bytes": 931146336,
+        "results": [
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 328.053384,
+            "wall_start_ns": 1796584845373174510,
+            "wall_end_ns": 1796584845701234645,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.01043188455865698,
+                "yes": 0.989568115441343
+              },
+              "confidence": 0.9791362308826861
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.05.194.235 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.232 (> 0.100 thold), f_keep = 0.029\n0.05.194.243 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.05.519.557 I slot      release: id  0 | task 4 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 328.66387,
+            "wall_start_ns": 1796584845726663514,
+            "wall_end_ns": 1796584846055333385,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.01043188455865698,
+                "yes": 0.989568115441343
+              },
+              "confidence": 0.9791362308826861
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.05.547.860 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.05.547.866 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.05.873.587 I slot      release: id  0 | task 6 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 323.624351,
+            "wall_start_ns": 1796584846080735494,
+            "wall_end_ns": 1796584846404363962,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.01043188455865698,
+                "yes": 0.989568115441343
+              },
+              "confidence": 0.9791362308826861
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.05.901.951 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.05.901.959 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.06.222.677 I slot      release: id  0 | task 8 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "carry_object_02",
+            "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+            "latency_ms": 1771.882237,
+            "wall_start_ns": 1796584846429739101,
+            "wall_end_ns": 1796584848201626117,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.07459606430028844,
+                "yes": 0.9254039356997116
+              },
+              "confidence": 0.8508078713994232
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.06.324.610 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 155, t_last = 1296426423263\n0.06.324.620 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0\n0.08.020.074 I slot      release: id  0 | task 10 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "climb_ladders_02",
+            "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+            "latency_ms": 1770.055824,
+            "wall_start_ns": 1796584848226844096,
+            "wall_end_ns": 1796584849996906112,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.025315352426089965,
+                "yes": 0.97468464757391
+              },
+              "confidence": 0.9493692951478201
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.08.120.714 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296428220662\n0.08.120.724 I slot launch_slot_: id  0 | task 12 | processing task, is_child = 0\n0.09.815.085 I slot      release: id  0 | task 12 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "hammer_nails_02",
+            "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+            "latency_ms": 1707.305349,
+            "wall_start_ns": 1796584850022287373,
+            "wall_end_ns": 1796584851729598142,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.02867137433321486,
+                "yes": 0.971328625666785
+              },
+              "confidence": 0.94265725133357
+            },
+            "usage": {
+              "input_tokens": 1179,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.09.912.087 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296430015672\n0.09.912.096 I slot launch_slot_: id  0 | task 14 | processing task, is_child = 0\n0.11.547.942 I slot      release: id  0 | task 14 | stop processing: n_tokens = 1179, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "install_scaffolding_02",
+            "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+            "latency_ms": 1767.103002,
+            "wall_start_ns": 1796584851754966008,
+            "wall_end_ns": 1796584853522075502,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.0670546686218414,
+                "yes": 0.9329453313781587
+              },
+              "confidence": 0.8658906627563174
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.11.646.606 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1179, t_last = 1296431748528\n0.11.646.615 I slot launch_slot_: id  0 | task 17 | processing task, is_child = 0\n0.13.338.478 I slot      release: id  0 | task 17 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "laying_bricks_02",
+            "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+            "latency_ms": 1788.563476,
+            "wall_start_ns": 1796584853547468063,
+            "wall_end_ns": 1796584855336035557,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.013370459369060922,
+                "yes": 0.986629540630939
+              },
+              "confidence": 0.973259081261878
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.13.441.035 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296433539064\n0.13.441.046 I slot launch_slot_: id  0 | task 19 | processing task, is_child = 0\n0.15.154.427 I slot      release: id  0 | task 19 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          }
+        ],
+        "startup_s": 3.0914815689902753,
+        "status": "ok",
+        "server_exit_code": 0,
+        "summary": {
+          "text": {
+            "n": 3,
+            "mean_ms": 326.780535,
+            "median_ms": 328.053384
+          },
+          "image": {
+            "n": 5,
+            "mean_ms": 1760.9819776,
+            "median_ms": 1770.055824
+          }
+        }
+      },
+      "compact-0-r2": {
+        "variant": "clef-1024",
+        "gpu": "v100",
+        "command": [
+          "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+          "--model",
+          "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.Q4_K_M.gguf",
+          "--mmproj",
+          "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/clef-27b/clef.mmproj-bf16.gguf",
+          "--alias",
+          "decision-local",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "52563",
+          "--ctx-size",
+          "4096",
+          "--batch-size",
+          "4096",
+          "--ubatch-size",
+          "4096",
+          "--parallel",
+          "1",
+          "--device",
+          "CUDA0",
+          "--gpu-layers",
+          "all",
+          "--flash-attn",
+          "on",
+          "--image-min-tokens",
+          "1024",
+          "--image-max-tokens",
+          "1024",
+          "--cache-ram",
+          "0",
+          "--no-webui",
+          "--threads",
+          "12",
+          "--threads-batch",
+          "12",
+          "--mmproj-offload"
+        ],
+        "binary_commit": "version: 1.1.1-dev (build 13168, commit 263ec08e5)\nbuilt with GNU 14.3.1 for Linux x86_64",
+        "model_bytes": 16586907808,
+        "projector_bytes": 931146336,
+        "results": [
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 323.203307,
+            "wall_start_ns": 1796584861398896382,
+            "wall_end_ns": 1796584861722106831,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.010422565618471026,
+                "yes": 0.9895774343815289
+              },
+              "confidence": 0.9791548687630578
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.05.273.867 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 0.232 (> 0.100 thold), f_keep = 0.029\n0.05.273.874 I slot launch_slot_: id  0 | task 4 | processing task, is_child = 0\n0.05.594.492 I slot      release: id  0 | task 4 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 323.820625,
+            "wall_start_ns": 1796584861747571046,
+            "wall_end_ns": 1796584862071397041,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.010422565618471026,
+                "yes": 0.9895774343815289
+              },
+              "confidence": 0.9791548687630578
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.05.622.884 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.05.622.892 I slot launch_slot_: id  0 | task 6 | processing task, is_child = 0\n0.05.943.764 I slot      release: id  0 | task 6 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "text",
+            "id": null,
+            "image_sha256": null,
+            "latency_ms": 318.254524,
+            "wall_start_ns": 1796584862096777121,
+            "wall_end_ns": 1796584862415036514,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.010422565618471026,
+                "yes": 0.9895774343815289
+              },
+              "confidence": 0.9791548687630578
+            },
+            "usage": {
+              "input_tokens": 155,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.05.972.025 I slot       select: id  0 | task -1 | selected slot by LCP similarity, f_sim_best = 1.000 (> 0.100 thold), f_keep = 1.000\n0.05.972.034 I slot launch_slot_: id  0 | task 8 | processing task, is_child = 0\n0.06.287.390 I slot      release: id  0 | task 8 | stop processing: n_tokens = 155, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "carry_object_02",
+            "image_sha256": "870e4f1d740528bb321a6f749364896cb41b9aca76e5d85191f32e9c30f71b5b",
+            "latency_ms": 1802.709014,
+            "wall_start_ns": 1796584862440382861,
+            "wall_end_ns": 1796584864243099027,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.07453557347602827,
+                "yes": 0.9254644265239717
+              },
+              "confidence": 0.8509288530479433
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.06.386.094 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 155, t_last = 1296442433874\n0.06.386.107 I slot launch_slot_: id  0 | task 10 | processing task, is_child = 0\n0.08.115.377 I slot      release: id  0 | task 10 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "climb_ladders_02",
+            "image_sha256": "556d9dff2d5394fca681c8239d6b31019b162ceff494d8435279fea88c4147a4",
+            "latency_ms": 1814.265911,
+            "wall_start_ns": 1796584864268498442,
+            "wall_end_ns": 1796584866082771276,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.025286527722030185,
+                "yes": 0.9747134722779698
+              },
+              "confidence": 0.9494269445559396
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.08.216.698 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296444261862\n0.08.216.709 I slot launch_slot_: id  0 | task 12 | processing task, is_child = 0\n0.09.955.056 I slot      release: id  0 | task 12 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "hammer_nails_02",
+            "image_sha256": "1363170d21b15ec7f2c2deb4021bacb107c749814b572ec128ef46b8e5e78b2a",
+            "latency_ms": 1746.172761,
+            "wall_start_ns": 1796584866108145775,
+            "wall_end_ns": 1796584867854326290,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.028676942327528286,
+                "yes": 0.9713230576724716
+              },
+              "confidence": 0.9426461153449432
+            },
+            "usage": {
+              "input_tokens": 1179,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.10.078.688 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296446101541\n0.10.078.698 I slot launch_slot_: id  0 | task 14 | processing task, is_child = 0\n0.11.726.614 I slot      release: id  0 | task 14 | stop processing: n_tokens = 1179, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "install_scaffolding_02",
+            "image_sha256": "c4687dc47eda6e3405ac7b5239be90be0341f7d38cb5c8ff115cb395d9d93e04",
+            "latency_ms": 1809.514007,
+            "wall_start_ns": 1796584867879676154,
+            "wall_end_ns": 1796584869689194239,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.0669922313029127,
+                "yes": 0.9330077686970872
+              },
+              "confidence": 0.8660155373941745
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.11.827.445 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1179, t_last = 1296447873099\n0.11.827.459 I slot launch_slot_: id  0 | task 16 | processing task, is_child = 0\n0.13.559.873 I slot      release: id  0 | task 16 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          },
+          {
+            "mode": "image",
+            "id": "laying_bricks_02",
+            "image_sha256": "f78fee46d375c1178ff2f6e750859113c2b33e81496f3e399376866d00a1ed40",
+            "latency_ms": 1820.22279,
+            "wall_start_ns": 1796584869714491486,
+            "wall_end_ns": 1796584871534720297,
+            "answer": {
+              "type": "choice",
+              "choice": "yes",
+              "probabilities": {
+                "no": 0.013379522771620874,
+                "yes": 0.9866204772283791
+              },
+              "confidence": 0.9732409544567582
+            },
+            "usage": {
+              "input_tokens": 1246,
+              "output_tokens": 0
+            },
+            "timings": null,
+            "log": "0.13.661.353 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 1246, t_last = 1296449706358\n0.13.661.364 I slot launch_slot_: id  0 | task 18 | processing task, is_child = 0\n0.15.407.071 I slot      release: id  0 | task 18 | stop processing: n_tokens = 1246, truncated = 0\n",
+            "image_encode_ms": [],
+            "image_eval_ms": []
+          }
+        ],
+        "startup_s": 3.1570464719552547,
+        "status": "ok",
+        "server_exit_code": 0,
+        "summary": {
+          "text": {
+            "n": 3,
+            "mean_ms": 321.7594853333333,
+            "median_ms": 323.203307
+          },
+          "image": {
+            "n": 5,
+            "mean_ms": 1798.5768966,
+            "median_ms": 1809.514007
+          }
+        }
+      }
+    },
+    "control_mean_ms": 1787.0232412,
+    "candidate_mean_ms": 1760.9819776,
+    "throughput_gain_pct": 1.4787921700079476,
+    "comparisons": [
+      {
+        "mode": "text",
+        "id": null,
+        "choice_match": true,
+        "max_probability_difference": 9.31894018595461e-06
+      },
+      {
+        "mode": "text",
+        "id": null,
+        "choice_match": true,
+        "max_probability_difference": 9.31894018595461e-06
+      },
+      {
+        "mode": "text",
+        "id": null,
+        "choice_match": true,
+        "max_probability_difference": 9.31894018595461e-06
+      },
+      {
+        "mode": "image",
+        "id": "carry_object_02",
+        "choice_match": true,
+        "max_probability_difference": 6.0490824260170384e-05
+      },
+      {
+        "mode": "image",
+        "id": "climb_ladders_02",
+        "choice_match": true,
+        "max_probability_difference": 2.8824704059779438e-05
+      },
+      {
+        "mode": "image",
+        "id": "hammer_nails_02",
+        "choice_match": true,
+        "max_probability_difference": 5.567994313424723e-06
+      },
+      {
+        "mode": "image",
+        "id": "install_scaffolding_02",
+        "choice_match": true,
+        "max_probability_difference": 6.243731892870141e-05
+      },
+      {
+        "mode": "image",
+        "id": "laying_bricks_02",
+        "choice_match": true,
+        "max_probability_difference": 9.063402559952513e-06
+      }
+    ],
+    "patch_sha256": "b38b05400064d2ce28715b80b9ed5e0d329bbe3d84569923d20d6211db71556d",
+    "selected": false
+  },
+  "profile": [
+    {
+      "id": "carry_object_02",
+      "wall_ms": 1799.704115,
+      "kernel_ms": 1668.776711,
+      "kernels": [
+        [
+          "Kernel2",
+          468,
+          743.677227
+        ],
+        [
+          "volta_sgemm_128x64_tn",
+          112,
+          279.562183
+        ],
+        [
+          "flash_attn_tile",
+          27,
+          248.976411
+        ],
+        [
+          "gated_delta_net_cuda_128x4_volta",
+          48,
+          84.215106
+        ],
+        [
+          "dequantize_block_q4_K_packed",
+          479,
+          71.414346
+        ],
+        [
+          "convert_unary_cont_vec4",
+          667,
+          36.668879
+        ],
+        [
+          "unary_gated_op_kernel",
+          128,
+          28.938892
+        ],
+        [
+          "flash_attn_ext_f16",
+          16,
+          25.209446
+        ],
+        [
+          "k_bin_bcast",
+          352,
+          19.142763
+        ],
+        [
+          "concat_dim0_transposed_src1",
+          48,
+          17.27964
+        ],
+        [
+          "add_rms_norm_mul_f32",
+          127,
+          17.201686
+        ],
+        [
+          "dequantize_block_q6_K_grouped",
+          75,
+          15.33994
+        ],
+        [
+          "cpy_scalar",
+          126,
+          13.146548
+        ],
+        [
+          "ssm_conv_long_token_f32",
+          48,
+          12.417816
+        ],
+        [
+          "volta_s884gemm_fp16_128x128_ldg8_tn",
+          39,
+          8.236972
+        ],
+        [
+          "rope_vision",
+          54,
+          6.801655
+        ],
+        [
+          "unary_op_kernel",
+          132,
+          5.797085
+        ],
+        [
+          "rms_norm_f32",
+          50,
+          5.26291
+        ],
+        [
+          "rms_norm_scale_f32",
+          96,
+          4.002182
+        ],
+        [
+          "norm_f32",
+          77,
+          3.664872
+        ],
+        [
+          "volta_sgemm_128x32_tn",
+          3,
+          3.616137
+        ],
+        [
+          "soft_max_f32",
+          11,
+          3.237867
+        ],
+        [
+          "flash_attn_combine_results",
+          27,
+          3.231114
+        ],
+        [
+          "volta_sgemm_32x128_tn",
+          12,
+          2.589361
+        ],
+        [
+          "rms_norm_mul_rope_f32",
+          32,
+          2.058162
+        ],
+        [
+          "volta_sgemm_64x64_tn",
+          8,
+          1.757207
+        ],
+        [
+          "volta_s884gemm_fp16_64x128_ldg8_tn",
+          16,
+          0.782969
+        ],
+        [
+          "pad_f32",
+          34,
+          0.780444
+        ],
+        [
+          "volta_s884gemm_fp16_128x64_ldg8_tn",
+          24,
+          0.771163
+        ],
+        [
+          "volta_s884gemm_fp16_256x128_ldg8_tn",
+          7,
+          0.756282
+        ],
+        [
+          "fill_kernel",
+          96,
+          0.420639
+        ],
+        [
+          "splitKreduce_kernel",
+          96,
+          0.37267
+        ],
+        [
+          "volta_s884gemm_fp16_128x256_ldg8_tn",
+          2,
+          0.313982
+        ],
+        [
+          "concat_cont",
+          3,
+          0.261822
+        ],
+        [
+          "cpy_scalar_transpose",
+          3,
+          0.238079
+        ],
+        [
+          "l2_norm_f32",
+          4,
+          0.193439
+        ],
+        [
+          "im2col_kernel",
+          2,
+          0.122975
+        ],
+        [
+          "upscale_f32_bilinear",
+          1,
+          0.116736
+        ],
+        [
+          "k_get_rows_float_vec",
+          3,
+          0.051872
+        ],
+        [
+          "k_get_rows_kq",
+          1,
+          0.046944
+        ],
+        [
+          "reduce_rows_f32",
+          2,
+          0.046528
+        ],
+        [
+          "k_set_rows",
+          1,
+          0.012736
+        ],
+        [
+          "mul_mat_vec_q",
+          1,
+          0.011584
+        ],
+        [
+          "k_get_rows_float",
+          1,
+          0.0096
+        ],
+        [
+          "gemv2T_kernel_val",
+          1,
+          0.008896
+        ],
+        [
+          "scale_f32",
+          1,
+          0.00816
+        ],
+        [
+          "quantize_q8_1",
+          1,
+          0.002784
+        ]
+      ]
+    },
+    {
+      "id": "climb_ladders_02",
+      "wall_ms": 1768.524194,
+      "kernel_ms": 1672.243997,
+      "kernels": [
+        [
+          "Kernel2",
+          468,
+          746.098155
+        ],
+        [
+          "volta_sgemm_128x64_tn",
+          112,
+          279.280501
+        ],
+        [
+          "flash_attn_tile",
+          27,
+          248.709838
+        ],
+        [
+          "gated_delta_net_cuda_128x4_volta",
+          48,
+          84.278278
+        ],
+        [
+          "dequantize_block_q4_K_packed",
+          479,
+          71.538673
+        ],
+        [
+          "convert_unary_cont_vec4",
+          667,
+          36.819984
+        ],
+        [
+          "unary_gated_op_kernel",
+          128,
+          28.936597
+        ],
+        [
+          "flash_attn_ext_f16",
+          16,
+          25.194504
+        ],
+        [
+          "k_bin_bcast",
+          352,
+          19.255343
+        ],
+        [
+          "concat_dim0_transposed_src1",
+          48,
+          17.258743
+        ],
+        [
+          "add_rms_norm_mul_f32",
+          127,
+          17.242965
+        ],
+        [
+          "dequantize_block_q6_K_grouped",
+          75,
+          15.356224
+        ],
+        [
+          "cpy_scalar",
+          126,
+          13.207189
+        ],
+        [
+          "ssm_conv_long_token_f32",
+          48,
+          12.417145
+        ],
+        [
+          "volta_s884gemm_fp16_128x128_ldg8_tn",
+          39,
+          8.343342
+        ],
+        [
+          "rope_vision",
+          54,
+          6.809403
+        ],
+        [
+          "unary_op_kernel",
+          132,
+          5.854492
+        ],
+        [
+          "rms_norm_f32",
+          50,
+          5.2729
+        ],
+        [
+          "rms_norm_scale_f32",
+          96,
+          4.060742
+        ],
+        [
+          "norm_f32",
+          77,
+          3.705194
+        ],
+        [
+          "volta_sgemm_128x32_tn",
+          3,
+          3.652043
+        ],
+        [
+          "soft_max_f32",
+          11,
+          3.303595
+        ],
+        [
+          "flash_attn_combine_results",
+          27,
+          3.232456
+        ],
+        [
+          "volta_sgemm_32x128_tn",
+          12,
+          2.767408
+        ],
+        [
+          "rms_norm_mul_rope_f32",
+          32,
+          2.08536
+        ],
+        [
+          "volta_sgemm_64x64_tn",
+          8,
+          1.811572
+        ],
+        [
+          "volta_s884gemm_fp16_128x64_ldg8_tn",
+          24,
+          0.933757
+        ],
+        [
+          "volta_s884gemm_fp16_64x128_ldg8_tn",
+          16,
+          0.829304
+        ],
+        [
+          "volta_s884gemm_fp16_256x128_ldg8_tn",
+          7,
+          0.800443
+        ],
+        [
+          "pad_f32",
+          34,
+          0.782006
+        ],
+        [
+          "fill_kernel",
+          96,
+          0.46742
+        ],
+        [
+          "splitKreduce_kernel",
+          96,
+          0.46384
+        ],
+        [
+          "volta_s884gemm_fp16_128x256_ldg8_tn",
+          2,
+          0.325886
+        ],
+        [
+          "concat_cont",
+          3,
+          0.266655
+        ],
+        [
+          "cpy_scalar_transpose",
+          3,
+          0.231903
+        ],
+        [
+          "l2_norm_f32",
+          4,
+          0.199133
+        ],
+        [
+          "im2col_kernel",
+          2,
+          0.126751
+        ],
+        [
+          "upscale_f32_bilinear",
+          1,
+          0.118655
+        ],
+        [
+          "k_get_rows_float_vec",
+          3,
+          0.0536
+        ],
+        [
+          "k_get_rows_kq",
+          1,
+          0.047776
+        ],
+        [
+          "reduce_rows_f32",
+          2,
+          0.047615
+        ],
+        [
+          "k_set_rows",
+          1,
+          0.013216
+        ],
+        [
+          "mul_mat_vec_q",
+          1,
+          0.01232
+        ],
+        [
+          "k_get_rows_float",
+          1,
+          0.010144
+        ],
+        [
+          "gemv2T_kernel_val",
+          1,
+          0.009567
+        ],
+        [
+          "scale_f32",
+          1,
+          0.008096
+        ],
+        [
+          "quantize_q8_1",
+          1,
+          0.003264
+        ]
+      ]
+    }
+  ],
+  "answer_codes": {
+    "d3": {
+      "n": 255,
+      "matches": 255,
+      "reference_config_sha256": "6b80ca11bd6ba481df4b3c187db8a5d1983786563ca05e2edccb0bdac0d2fc4f"
+    },
+    "pplx": {
+      "n": 255,
+      "matches": 255,
+      "reference_config_sha256": "4ee1c1e80044f6249c82e644b5334678670701b87f3972989c542ca86483e200"
+    }
+  },
+  "limitations": [
+    "No native BF16/FP32 raw-logit parity established.",
+    "Nsight request windows are selected by client wall timestamps relative to capture epoch; there are no explicit encoder/backbone NVTX ranges. Kernel durations, not separate measured end-to-end phase times.",
+    "Compact head tested only on single two-option schema, not a broader multiquestion workload. Experiment reverted.",
+    "Different image budgets and models were not evaluated for accuracy on a labeled test set.",
+    "Legacy Perplexity Q4 result excluded from valid model performance comparisons."
+  ]
+}
