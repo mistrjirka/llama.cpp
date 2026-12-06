@@ -1,0 +1,1116 @@
+{
+  "pplx-v4-Q5_K_M-v100-r1.json": {
+    "command": [
+      "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+      "--model",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF-fixed/pplx-decider-v1.3-Q5_K_M-v4.gguf",
+      "--mmproj",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF/mmproj-pplx-decider-v1.3-F16.gguf",
+      "--alias",
+      "pplx-v4-port",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "40823",
+      "--ctx-size",
+      "8192",
+      "--batch-size",
+      "4096",
+      "--ubatch-size",
+      "4096",
+      "--parallel",
+      "2",
+      "--device",
+      "CUDA0",
+      "--gpu-layers",
+      "all",
+      "--flash-attn",
+      "on",
+      "--image-min-tokens",
+      "1024",
+      "--image-max-tokens",
+      "1024",
+      "--cache-ram",
+      "0",
+      "--no-webui",
+      "--threads",
+      "12",
+      "--threads-batch",
+      "12"
+    ],
+    "model_bytes": 19331365696,
+    "projector_bytes": 927607232,
+    "tests": [
+      {
+        "name": "text_three_questions",
+        "ms": 938.6251671239734,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.996755636979609
+            },
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_choice",
+        "ms": 302.956969011575,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            }
+          },
+          "usage": {
+            "input_tokens": 85,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_noul",
+        "ms": 300.02239090390503,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967462662283144
+            }
+          },
+          "usage": {
+            "input_tokens": 77,
+            "output_tokens": 0
+          }
+        }
+      }
+    ],
+    "server_sha256": "7c3813c626f84aa5d85563823edb7287fa926da6137326425bd2039ebc9799b3",
+    "status": "failed",
+    "error": "AssertionError(('noul', {'type': 'noul', 'noul': 0.996755636979609}, {'type': 'noul', 'noul': 0.9967462662283144}))",
+    "server_exit_code": 0
+  },
+  "pplx-v4-Q5_K_M-v100-r2.json": {
+    "command": [
+      "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+      "--model",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF-fixed/pplx-decider-v1.3-Q5_K_M-v4.gguf",
+      "--mmproj",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF/mmproj-pplx-decider-v1.3-F16.gguf",
+      "--alias",
+      "pplx-v4-port",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "39995",
+      "--ctx-size",
+      "8192",
+      "--batch-size",
+      "4096",
+      "--ubatch-size",
+      "4096",
+      "--parallel",
+      "2",
+      "--device",
+      "CUDA0",
+      "--gpu-layers",
+      "all",
+      "--flash-attn",
+      "on",
+      "--image-min-tokens",
+      "1024",
+      "--image-max-tokens",
+      "1024",
+      "--cache-ram",
+      "0",
+      "--no-webui",
+      "--threads",
+      "12",
+      "--threads-batch",
+      "12"
+    ],
+    "model_bytes": 19331365696,
+    "projector_bytes": 927607232,
+    "tests": [
+      {
+        "name": "text_three_questions",
+        "ms": 940.9136259928346,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967583768750692
+            },
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_choice",
+        "ms": 303.5445259884,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            }
+          },
+          "usage": {
+            "input_tokens": 85,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_noul",
+        "ms": 299.7924101073295,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967583768750692
+            }
+          },
+          "usage": {
+            "input_tokens": 77,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_score",
+        "ms": 302.576471818611,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 88,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_repeated",
+        "ms": 903.9961700327694,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967583768750692
+            },
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "literal_marker_payload",
+        "ms": 299.89496199414134,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9992818028888917,
+                "sleeping": 0.0007181971111083803
+              },
+              "confidence": 0.9985636057777834
+            }
+          },
+          "usage": {
+            "input_tokens": 100,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "reject_invalid_state",
+        "status": 400
+      }
+    ],
+    "server_sha256": "1845815b9c9251ff789fb85d2d23c090f2771ab4b0cf38023ccb3c97cd58c169",
+    "status": "failed",
+    "error": "RemoteDisconnected('Remote end closed connection without response')",
+    "server_exit_code": -6
+  },
+  "pplx-v4-Q5_K_M-v100-r3.json": {
+    "command": [
+      "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+      "--model",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF-fixed/pplx-decider-v1.3-Q5_K_M-v4.gguf",
+      "--mmproj",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF/mmproj-pplx-decider-v1.3-F16.gguf",
+      "--alias",
+      "pplx-v4-port",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "39243",
+      "--ctx-size",
+      "8192",
+      "--batch-size",
+      "4096",
+      "--ubatch-size",
+      "4096",
+      "--parallel",
+      "2",
+      "--device",
+      "CUDA0",
+      "--gpu-layers",
+      "all",
+      "--flash-attn",
+      "on",
+      "--image-min-tokens",
+      "1024",
+      "--image-max-tokens",
+      "1024",
+      "--cache-ram",
+      "0",
+      "--no-webui",
+      "--threads",
+      "12",
+      "--threads-batch",
+      "12"
+    ],
+    "model_bytes": 19331365696,
+    "projector_bytes": 927607232,
+    "tests": [
+      {
+        "name": "text_three_questions",
+        "ms": 941.8425490148365,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967583768750692
+            },
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_choice",
+        "ms": 302.29984782636166,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            }
+          },
+          "usage": {
+            "input_tokens": 85,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_noul",
+        "ms": 300.08191685192287,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967583768750692
+            }
+          },
+          "usage": {
+            "input_tokens": 77,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_score",
+        "ms": 303.57146286405623,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 88,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_repeated",
+        "ms": 904.0823520626873,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9994038921442726,
+                "sleeping": 0.0005961078557273989
+              },
+              "confidence": 0.9988077842885452
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.9967583768750692
+            },
+            "score": {
+              "type": "score",
+              "score": 1.1677176260365731,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.016814686702843994,
+                "1": 0.7986530005577388,
+                "2": 0.18453231273941714
+              },
+              "confidence": 0.6979795008366083
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "literal_marker_payload",
+        "ms": 301.8034950364381,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9992818028888917,
+                "sleeping": 0.0007181971111083803
+              },
+              "confidence": 0.9985636057777834
+            }
+          },
+          "usage": {
+            "input_tokens": 100,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "reject_invalid_state",
+        "status": 400
+      },
+      {
+        "name": "image_carry_object_02_joint",
+        "ms": 2967.2849220223725,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "carrying",
+              "probabilities": {
+                "carrying": 0.9990412206588369,
+                "climbing": 0.0009587793411631378
+              },
+              "confidence": 0.9980824413176739
+            },
+            "working": {
+              "type": "noul",
+              "noul": 0.8580339029642577
+            }
+          },
+          "usage": {
+            "input_tokens": 2313,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_carry_object_02_independent_activity",
+        "ms": 1522.9348009452224,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "carrying",
+              "probabilities": {
+                "carrying": 0.9990412206588369,
+                "climbing": 0.0009587793411631378
+              },
+              "confidence": 0.9980824413176739
+            }
+          },
+          "usage": {
+            "input_tokens": 1162,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_carry_object_02_independent_working",
+        "ms": 1478.606202173978,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "working": {
+              "type": "noul",
+              "noul": 0.8580339029642577
+            }
+          },
+          "usage": {
+            "input_tokens": 1151,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_repeated",
+        "ms": 2955.5924700107425,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "carrying",
+              "probabilities": {
+                "carrying": 0.9990412206588369,
+                "climbing": 0.0009587793411631378
+              },
+              "confidence": 0.9980824413176739
+            },
+            "working": {
+              "type": "noul",
+              "noul": 0.8580339029642577
+            }
+          },
+          "usage": {
+            "input_tokens": 2313,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_climb_ladders_02_joint",
+        "ms": 2934.7400090191513,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "climbing",
+              "probabilities": {
+                "carrying": 0.02042261873034705,
+                "climbing": 0.979577381269653
+              },
+              "confidence": 0.959154762539306
+            },
+            "working": {
+              "type": "noul",
+              "noul": 0.9188751325837382
+            }
+          },
+          "usage": {
+            "input_tokens": 2313,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_climb_ladders_02_independent_activity",
+        "ms": 1503.1507841777056,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "climbing",
+              "probabilities": {
+                "carrying": 0.02042261873034705,
+                "climbing": 0.979577381269653
+              },
+              "confidence": 0.959154762539306
+            }
+          },
+          "usage": {
+            "input_tokens": 1162,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_climb_ladders_02_independent_working",
+        "ms": 1483.303121989593,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "working": {
+              "type": "noul",
+              "noul": 0.9188751325837382
+            }
+          },
+          "usage": {
+            "input_tokens": 1151,
+            "output_tokens": 0
+          }
+        }
+      }
+    ],
+    "server_sha256": "0b2340a8e2618f1c6cca114cdc14605d36977e8d5227100a8d663dd4acff8215",
+    "status": "passed",
+    "server_exit_code": 0
+  },
+  "pplx-v4-Q6_K-v100-r3.json": {
+    "command": [
+      "/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda/bin/llama-server",
+      "--model",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF-fixed/pplx-decider-v1.3-Q6_K-v4.gguf",
+      "--mmproj",
+      "/home/jirka/gigant/chatgpt-work/construction-activity-pilot/decision-models/pplx-decider-v13-GGUF/mmproj-pplx-decider-v1.3-F16.gguf",
+      "--alias",
+      "pplx-v4-port",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "35905",
+      "--ctx-size",
+      "8192",
+      "--batch-size",
+      "4096",
+      "--ubatch-size",
+      "4096",
+      "--parallel",
+      "2",
+      "--device",
+      "CUDA0",
+      "--gpu-layers",
+      "all",
+      "--flash-attn",
+      "on",
+      "--image-min-tokens",
+      "1024",
+      "--image-max-tokens",
+      "1024",
+      "--cache-ram",
+      "0",
+      "--no-webui",
+      "--threads",
+      "12",
+      "--threads-batch",
+      "12"
+    ],
+    "model_bytes": 22082526016,
+    "projector_bytes": 927607232,
+    "tests": [
+      {
+        "name": "text_three_questions",
+        "ms": 952.6536741759628,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.999394933918303,
+                "sleeping": 0.0006050660816970076
+              },
+              "confidence": 0.9987898678366061
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.9966348192830657
+            },
+            "score": {
+              "type": "score",
+              "score": 1.2101675934338119,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.013328602778752481,
+                "1": 0.7631752010086832,
+                "2": 0.22349619621256434
+              },
+              "confidence": 0.6447628015130248
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_choice",
+        "ms": 306.5171600319445,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.999394933918303,
+                "sleeping": 0.0006050660816970076
+              },
+              "confidence": 0.9987898678366061
+            }
+          },
+          "usage": {
+            "input_tokens": 85,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_noul",
+        "ms": 303.73831489123404,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "noul": {
+              "type": "noul",
+              "noul": 0.9966348192830657
+            }
+          },
+          "usage": {
+            "input_tokens": 77,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_independent_score",
+        "ms": 307.72838392294943,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "score": {
+              "type": "score",
+              "score": 1.2101675934338119,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.013328602778752481,
+                "1": 0.7631752010086832,
+                "2": 0.22349619621256434
+              },
+              "confidence": 0.6447628015130248
+            }
+          },
+          "usage": {
+            "input_tokens": 88,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "text_repeated",
+        "ms": 915.163662051782,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.999394933918303,
+                "sleeping": 0.0006050660816970076
+              },
+              "confidence": 0.9987898678366061
+            },
+            "noul": {
+              "type": "noul",
+              "noul": 0.9966348192830657
+            },
+            "score": {
+              "type": "score",
+              "score": 1.2101675934338119,
+              "legend": {
+                "0": "No physical work",
+                "1": "Some physical work",
+                "2": "Intense physical work"
+              },
+              "probabilities": {
+                "0": 0.013328602778752481,
+                "1": 0.7631752010086832,
+                "2": 0.22349619621256434
+              },
+              "confidence": 0.6447628015130248
+            }
+          },
+          "usage": {
+            "input_tokens": 250,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "literal_marker_payload",
+        "ms": 302.37686703912914,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "choice": {
+              "type": "choice",
+              "choice": "building",
+              "probabilities": {
+                "building": 0.9993155301845148,
+                "sleeping": 0.0006844698154850971
+              },
+              "confidence": 0.9986310603690296
+            }
+          },
+          "usage": {
+            "input_tokens": 100,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "reject_invalid_state",
+        "status": 400
+      },
+      {
+        "name": "image_carry_object_02_joint",
+        "ms": 3021.2949458509684,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "carrying",
+              "probabilities": {
+                "carrying": 0.99899790164091,
+                "climbing": 0.001002098359090176
+              },
+              "confidence": 0.9979958032818199
+            },
+            "working": {
+              "type": "noul",
+              "noul": 0.8547627082666749
+            }
+          },
+          "usage": {
+            "input_tokens": 2313,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_carry_object_02_independent_activity",
+        "ms": 1537.1995600871742,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "carrying",
+              "probabilities": {
+                "carrying": 0.99899790164091,
+                "climbing": 0.001002098359090176
+              },
+              "confidence": 0.9979958032818199
+            }
+          },
+          "usage": {
+            "input_tokens": 1162,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_carry_object_02_independent_working",
+        "ms": 1482.8941670712084,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "working": {
+              "type": "noul",
+              "noul": 0.8547627082666749
+            }
+          },
+          "usage": {
+            "input_tokens": 1151,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_repeated",
+        "ms": 2988.110956037417,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "carrying",
+              "probabilities": {
+                "carrying": 0.99899790164091,
+                "climbing": 0.001002098359090176
+              },
+              "confidence": 0.9979958032818199
+            },
+            "working": {
+              "type": "noul",
+              "noul": 0.8547627082666749
+            }
+          },
+          "usage": {
+            "input_tokens": 2313,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_climb_ladders_02_joint",
+        "ms": 2995.4644811805338,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "climbing",
+              "probabilities": {
+                "carrying": 0.021620601049377432,
+                "climbing": 0.9783793989506226
+              },
+              "confidence": 0.9567587979012453
+            },
+            "working": {
+              "type": "noul",
+              "noul": 0.9230653798677554
+            }
+          },
+          "usage": {
+            "input_tokens": 2313,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_climb_ladders_02_independent_activity",
+        "ms": 1536.923780106008,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "activity": {
+              "type": "choice",
+              "choice": "climbing",
+              "probabilities": {
+                "carrying": 0.021620601049377432,
+                "climbing": 0.9783793989506226
+              },
+              "confidence": 0.9567587979012453
+            }
+          },
+          "usage": {
+            "input_tokens": 1162,
+            "output_tokens": 0
+          }
+        }
+      },
+      {
+        "name": "image_climb_ladders_02_independent_working",
+        "ms": 1490.8302689436823,
+        "response": {
+          "model": "pplx-v4-port",
+          "answers": {
+            "working": {
+              "type": "noul",
+              "noul": 0.9230653798677554
+            }
+          },
+          "usage": {
+            "input_tokens": 1151,
+            "output_tokens": 0
+          }
+        }
+      }
+    ],
+    "server_sha256": "0b2340a8e2618f1c6cca114cdc14605d36977e8d5227100a8d663dd4acff8215",
+    "status": "passed",
+    "server_exit_code": 0
+  },
+  "base_commit": "0ba7c15e628ae78b395cfc551ef0b097b4ecc9af",
+  "source_fix": "b87b8f912ff98a45f96489a4a1222e5a69290caa",
+  "notes": [
+    "Initial two-slot test revealed a small score difference; stateless cleanup resolved it. Initial media marker validation used text-only get_tokens(); fixed with get_text_tokens(). Both final real-model tests passed.",
+    "Verified both corrected GGUF headers contain only the three intended metadata changes relative to old files; tensor descriptor hashes and tensor region lengths agree. Full tensor-byte comparison not rerun.",
+    "GPU tests use fixed 1024 image-token budget and two distinct frames; not original PyTorch parity or accuracy benchmark."
+  ]
+}

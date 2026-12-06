@@ -1369,6 +1369,9 @@ private:
 
         try {
             decision.init(model_tgt);
+            if (decision.pplx_protocol_v4 && llama_get_causal_attn(ctx_tgt)) {
+                throw std::runtime_error("pplx-decider v4 cannot run with a causal attention override");
+            }
         } catch (const std::exception & e) {
             SRV_ERR("failed to init decision model: %s\n", e.what());
             return false;

@@ -233,6 +233,7 @@ struct server_task {
         int32_t                  pointer = -1;
         // if set, the prompt must be the only sequence of its batch
         bool                     no_batching = false;
+        bool                     stateless   = false; // question-dependent context; never reuse it
 
         // if set, the outputs are the pooled embeddings of the sequence, one score per class
         bool                     pooled = false;
@@ -364,7 +365,8 @@ struct server_task {
 
     // embedding and rerank tasks always process their whole prompt, their state is never reused
     bool is_stateless() const {
-        return type == SERVER_TASK_TYPE_EMBEDDING || type == SERVER_TASK_TYPE_RERANK;
+        return type == SERVER_TASK_TYPE_EMBEDDING || type == SERVER_TASK_TYPE_RERANK ||
+               (type == SERVER_TASK_TYPE_DECISION && decision.stateless);
     }
 };
 
