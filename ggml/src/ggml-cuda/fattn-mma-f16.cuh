@@ -124,6 +124,12 @@ static constexpr __host__ __device__ fattn_mma_config ggml_cuda_fattn_mma_get_co
 }
 
 static constexpr __host__ __device__ fattn_mma_config ggml_cuda_fattn_mma_get_config_volta(const int DKQ, const int DV, const int ncols) {
+#ifdef GGML_CUDA_INKLING_INDEXED_MMA_TUNING
+    // Keep Q in shared storage and load V in 64-value slices. This
+    // preserves the K reduction order and FP32 value accumulation.
+    // Only the dedicated indexed D128 launcher enables this config.
+    GGML_CUDA_FATTN_MMA_CONFIG_CASE(128, 128, 32, 128, 2, 64, 64, 32, 64, 1, false);
+#endif
     GGML_CUDA_FATTN_MMA_CONFIG_CASE(320, 256, 32, 128, 2,  32, 128, 128,  64, 1, false);
     GGML_CUDA_FATTN_MMA_CONFIG_CASE(320, 256, 64, 256, 1,  32, 128, 128,  64, 1, false);
 

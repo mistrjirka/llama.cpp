@@ -3,6 +3,7 @@
 #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_CUDA_FA_FP32_ACC)
 #define GGML_CUDA_FA_FP32_ACC
 #endif
+#define GGML_CUDA_INKLING_INDEXED_MMA_TUNING
 #include "fattn-mma-f16.cuh"
 
 void ggml_cuda_flash_attn_ext_mma_f16_indexed(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
