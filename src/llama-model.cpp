@@ -1989,8 +1989,24 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         splits[i] = split_sum != 0.0f ? splits[i] / split_sum : float(i + 1) / n_devices();
     }
 
-    const int i_gpu_start = std::max(n_layer_all + 1 - n_gpu_layers, 0);
-    const int act_gpu_layers = devices.empty() ? 0 : std::min(n_gpu_layers, n_layer_all + 1);
+    // Inkling's extra logical layers share weights with physical layers, but
+    // have independent attention and convolution states. When splitting a
+    // fully offloaded model, keep each repeated layer's state with its weights.
+    // Opt in while validating the placement and performance on multiple GPUs.
+    const char * physical_split_env = std::getenv("LLAMA_INKLING_PHYSICAL_SPLIT");
+    const bool inkling_physical_split = arch == LLM_ARCH_INKLING2_LOOP &&
+        split_mode == LLAMA_SPLIT_MODE_LAYER && devices.size() > 1 &&
+        n_gpu_layers >= n_layer_all + 1 && physical_split_env &&
+        std::strcmp(physical_split_env, "1") == 0;
+    const auto * loop_model = inkling_physical_split ?
+        static_cast<const llama_model_inkling2_loop *>(this) : nullptr;
+    const int split_layer_all = loop_model ? loop_model->n_phys : n_layer_all;
+    const int i_gpu_start = std::max(split_layer_all + 1 - n_gpu_layers, 0);
+    const int act_gpu_layers = devices.empty() ? 0 : std::min(n_gpu_layers, split_layer_all + 1);
+    if (loop_model) {
+        LLAMA_LOG_INFO("%s: Inkling physical layer split (%d weight layers, %d cache layers)\n",
+                __func__, split_layer_all, n_layer_all);
+    }
     auto get_layer_buft_list = [&](int il) -> llama_model::impl::layer_dev {
         const bool is_swa = il < n_layer_all && hparams.is_swa(il);
         if (il < i_gpu_start || (il - i_gpu_start) >= act_gpu_layers) {
@@ -2010,11 +2026,11 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
     // assign the repeating layers to the devices according to the splits
     pimpl->dev_layer.resize(n_layer_all);
     for (int il = 0; il < n_layer_all; ++il) {
-        pimpl->dev_layer[il] = get_layer_buft_list(il);
+        pimpl->dev_layer[il] = get_layer_buft_list(loop_model ? loop_model->layer_phys(il) : il);
     }
 
     // assign the output layer
-    pimpl->dev_output = get_layer_buft_list(n_layer_all);
+    pimpl->dev_output = get_layer_buft_list(split_layer_all);
 
     const auto TENSOR_NOT_REQUIRED = llama_model_loader::TENSOR_NOT_REQUIRED;
 
