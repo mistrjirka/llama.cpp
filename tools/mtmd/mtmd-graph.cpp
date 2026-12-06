@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <vector>
@@ -67,6 +68,14 @@ mtmd_graph::mtmd_graph(const mtmd_graph & parent) :
 }
 
 ggml_tensor * mtmd_graph::build_mm(ggml_tensor * w, ggml_tensor * x) const {
+    // Experimental legacy-GPU path. Volta uses FP32 sums for F16 GEMM
+    // operands. Keep the BF16 model file unchanged and cast only its
+    // Qwen3VL projection matrices, not the language model.
+    const char * bf16_env = std::getenv("LLAMA_VISION_BF16_AS_F16");
+    if (proj_type == PROJECTOR_TYPE_QWEN3VL && w->type == GGML_TYPE_BF16 &&
+            w->ne[2] == 1 && w->ne[3] == 1 && bf16_env && std::atoi(bf16_env) == 1) {
+        w = ggml_cast(ctx0, w, GGML_TYPE_F16);
+    }
     return ggml_mul_mat(ctx0, w, x);
 }
 
@@ -583,6 +592,20 @@ ggml_tensor * mtmd_graph::build_attn(
     if (flash_attn_type == MTMD_FLASH_ATTN_TYPE_ENABLED) {
         ggml_tensor * v = ggml_permute(ctx0, v_cur, 0, 2, 1, 3);
 
+        // Experimental zero-padding for D72 Qwen3VL attention. Preserve the
+        // original softmax scale and crop the output before its projection.
+        const char * pad_env = std::getenv("LLAMA_VISION_FA_PAD");
+        const int pad_dim = pad_env ? std::atoi(pad_env) : 0;
+        const bool pad_head = proj_type == PROJECTOR_TYPE_QWEN3VL &&
+            q->ne[0] == 72 && k->ne[0] == 72 && v->ne[0] == 72 &&
+            q->type == GGML_TYPE_F32 && k->type == GGML_TYPE_F32 &&
+            v->type == GGML_TYPE_F32 && (pad_dim == 80 || pad_dim == 96) &&
+            !kq_mask && !sinks;
+        if (pad_head) {
+            q = ggml_pad(ctx0, ggml_cont(ctx0, q), pad_dim - 72, 0, 0, 0);
+            k = ggml_pad(ctx0, ggml_cont(ctx0, k), pad_dim - 72, 0, 0, 0);
+            v = ggml_pad(ctx0, ggml_cont(ctx0, v), pad_dim - 72, 0, 0, 0);
+        }
         k = ggml_cast(ctx0, k, GGML_TYPE_F16);
         v = ggml_cast(ctx0, v, GGML_TYPE_F16);
         // mask must be f16 here, use build_inp_attn_mask()
@@ -592,6 +615,11 @@ ggml_tensor * mtmd_graph::build_attn(
         ggml_prec_set_acc(cur, GGML_PREC_F32);
         if (sinks != nullptr) {
             ggml_flash_attn_ext_set_sinks(cur, sinks);
+        }
+
+        if (pad_head) {
+            cur = ggml_cont(ctx0, ggml_view_4d(ctx0, cur, 72, cur->ne[1], cur->ne[2], cur->ne[3],
+                    cur->nb[1], cur->nb[2], cur->nb[3], 0));
         }
 
         cur = ggml_reshape_2d(ctx0, cur, cur->ne[0]*cur->ne[1], cur->ne[2]*cur->ne[3]);
