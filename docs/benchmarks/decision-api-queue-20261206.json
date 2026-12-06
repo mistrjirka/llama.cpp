@@ -1,0 +1,134 @@
+{
+  "base_commit": "b6186f88bb33bd74aa466b3cefbc18bfcad59fd1",
+  "model": "Perplexity Decider v1.3 Q5_K_M-v4",
+  "gpu": "Tesla V100-SXM2-32GB",
+  "api": "/v1/systemone",
+  "settings": "256 image tokens, 346 tokens per request, F16 vision projector, all model layers GPU, 2048 context tokens per slot, batch/ubatch 512 times slots, no-kv-unified, 12 CPU threads, queue of 32 HTTP requests, two runs per configuration, warmed process",
+  "runs": [
+    {
+      "name": "queue-pack-0-256-p4-r1",
+      "pack": 0,
+      "slots": 4,
+      "image_token_budget": 256,
+      "mean_decisions_per_s": 2.1749576623876274,
+      "serial_mean_ms": 485.7548422878608,
+      "queue_runs": [
+        {
+          "n": 32,
+          "elapsed_s": 14.698638196103275,
+          "decisions_per_s": 2.177072431681695,
+          "packed_calls": []
+        },
+        {
+          "n": 32,
+          "elapsed_s": 14.727249771123752,
+          "decisions_per_s": 2.1728428930935597,
+          "packed_calls": []
+        }
+      ],
+      "choice_match_count": 64,
+      "max_probability_diff_vs_serial_control": 0.0,
+      "joint_request_ms": 1900.782251963392,
+      "joint_max_prob_diff": 0.0,
+      "unequal_max_prob_diff": 0.0,
+      "server_sha256": "1c4d378e8614968694484b4ccaf0849a4938554eb31139a5c81ddb3da66f6bdd",
+      "raw_result_sha256": "248c8482bffd9d1ca0cc6545705a6ddf7d8ce06caa445e3a002cd1c7187033b1"
+    },
+    {
+      "name": "queue-pack-1-256-p4-r1",
+      "pack": 1,
+      "slots": 4,
+      "image_token_budget": 256,
+      "mean_decisions_per_s": 2.8195300424533345,
+      "serial_mean_ms": 486.5145433577709,
+      "queue_runs": [
+        {
+          "n": 32,
+          "elapsed_s": 11.348523203050718,
+          "decisions_per_s": 2.8197501496404165,
+          "packed_calls": [
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "3 independent decisions, 1038 tokens"
+          ]
+        },
+        {
+          "n": 32,
+          "elapsed_s": 11.35029519093223,
+          "decisions_per_s": 2.8193099352662525,
+          "packed_calls": [
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "4 independent decisions, 1384 tokens",
+            "3 independent decisions, 1038 tokens"
+          ]
+        }
+      ],
+      "choice_match_count": 64,
+      "max_probability_diff_vs_serial_control": 0.0009608344738615548,
+      "joint_request_ms": 1432.0847070775926,
+      "joint_max_prob_diff": 2.682871244885643e-05,
+      "unequal_max_prob_diff": 0.0,
+      "server_sha256": "1c4d378e8614968694484b4ccaf0849a4938554eb31139a5c81ddb3da66f6bdd",
+      "raw_result_sha256": "39a5200436757bd0fbcfd7bbc10cbe6d4b8d875eea0a74438240e871860962b3"
+    },
+    {
+      "name": "queue-pack-1-256-p8-r1",
+      "pack": 1,
+      "slots": 8,
+      "image_token_budget": 256,
+      "mean_decisions_per_s": 2.949477468290162,
+      "serial_mean_ms": 490.79081349191256,
+      "queue_runs": [
+        {
+          "n": 32,
+          "elapsed_s": 10.873732248088345,
+          "decisions_per_s": 2.942871800583995,
+          "packed_calls": [
+            "8 independent decisions, 2768 tokens",
+            "8 independent decisions, 2768 tokens",
+            "8 independent decisions, 2768 tokens",
+            "7 independent decisions, 2422 tokens"
+          ]
+        },
+        {
+          "n": 32,
+          "elapsed_s": 10.825135332066566,
+          "decisions_per_s": 2.9560831359963293,
+          "packed_calls": [
+            "8 independent decisions, 2768 tokens",
+            "8 independent decisions, 2768 tokens",
+            "8 independent decisions, 2768 tokens",
+            "7 independent decisions, 2422 tokens"
+          ]
+        }
+      ],
+      "choice_match_count": 64,
+      "max_probability_diff_vs_serial_control": 0.0006394238810711883,
+      "joint_request_ms": 2729.3921660166234,
+      "joint_max_prob_diff": 7.660286054742005e-05,
+      "unequal_max_prob_diff": 0.0,
+      "server_sha256": "1c4d378e8614968694484b4ccaf0849a4938554eb31139a5c81ddb3da66f6bdd",
+      "raw_result_sha256": "bc0b9d28f94b3d8afec15c75e48f945f7f8bb814e4b2074cc87999254c102fa0"
+    }
+  ],
+  "limits": [
+    "Eight source images repeated four times per queue; not an accuracy dataset.",
+    "No change to the API payload or output schema. Numeric equality of packed scores is not guaranteed.",
+    "No separate eight-slot packing-disabled control; compare to the measured four-slot disabled control.",
+    "Different prompt lengths use the ordinary independent path. Core packing requires complete equal-length prompts, no shared context, and compatible contiguous sequence IDs.",
+    "Cross-request vision encoding remains separate; within-request image batching is optional.",
+    "Large-image eight-way batches and other decision model types are not validated.",
+    "Initial four-request burst had no throughput benefit because requests arrived at different times; queue test has a sustained backlog.",
+    "No forced queue wait or new API endpoint. Experimental flags default off."
+  ]
+}

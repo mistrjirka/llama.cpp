@@ -553,6 +553,19 @@ struct server_slot {
             return false;
         }
 
+        // The opt-in v4 path is restricted to complete independent
+        // equal-length prompts. The core decoder independently verifies
+        // sequence boundaries and falls back to one sequence per ubatch
+        // when its stricter packing conditions are not met.
+        if (task->decision.pack_equal || other_slot.task->decision.pack_equal) {
+            if (!task->decision.pack_equal || !other_slot.task->decision.pack_equal ||
+                    task->n_tokens() != other_slot.task->n_tokens() ||
+                    !task->is_stateless() || !other_slot.task->is_stateless() ||
+                    task->is_child() || other_slot.task->is_child()) {
+                return false;
+            }
+        }
+
         return task->type == other_slot.task->type
             && inp_embd.size() == other_slot.inp_embd.size()
             && are_lora_equal(lora, other_slot.lora);

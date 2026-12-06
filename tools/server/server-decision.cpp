@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 static const char * decision_question_type_name(server_decision_question_type type) {
@@ -1284,7 +1285,9 @@ void server_decision_context::fill_task(
         task.decision.labels.assign(labels.begin(), labels.begin() + n_outputs(question));
     }
     if (pplx_protocol_v4) {
-        task.decision.no_batching = true;
+        const char * pack = std::getenv("LLAMA_NONCAUSAL_PACK_EQUAL");
+        task.decision.pack_equal = pack && std::string(pack) == "1";
+        task.decision.no_batching = !task.decision.pack_equal;
         task.decision.stateless = true;
         task.params.cache_prompt = false;
     }

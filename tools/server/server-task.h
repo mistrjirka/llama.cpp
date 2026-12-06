@@ -234,6 +234,7 @@ struct server_task {
         // if set, the prompt must be the only sequence of its batch
         bool                     no_batching = false;
         bool                     stateless   = false; // question-dependent context; never reuse it
+        bool                     pack_equal  = false; // complete independent equal-length decision sequences
 
         // if set, the outputs are the pooled embeddings of the sequence, one score per class
         bool                     pooled = false;
