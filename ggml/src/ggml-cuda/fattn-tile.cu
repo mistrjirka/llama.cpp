@@ -1,6 +1,14 @@
 #include "common.cuh"
 #include "fattn-tile.cuh"
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+#include <cstdlib>
+#include <cstring>
+void ggml_cuda_flash_attn_ext_tile_indexed_alt(ggml_backend_cuda_context &, ggml_tensor *);
+void ggml_cuda_flash_attn_ext_indexed_wmma(ggml_backend_cuda_context &, ggml_tensor *);
+void ggml_cuda_flash_attn_ext_mma_f16_indexed(ggml_backend_cuda_context &, ggml_tensor *);
+#endif
+
 template <ggml_type type_K, ggml_type type_V>
 static void ggml_cuda_flash_attn_ext_tile_switch_head_size(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     const ggml_tensor * K = dst->src[1];
@@ -62,6 +70,54 @@ static void ggml_cuda_flash_attn_ext_tile_switch_head_size(ggml_backend_cuda_con
 void ggml_cuda_flash_attn_ext_tile(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     const ggml_tensor * K = dst->src[1];
     const ggml_tensor * V = dst->src[2];
+
+
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+    const ggml_tensor * Q = dst->src[0];
+    const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+    const bool indexed_d128 = (cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) &&
+        ggml_flash_attn_ext_bias_is_indexed(dst) && Q->ne[0] == 128 && K->ne[0] == 128 && V->ne[0] == 128;
+    if (indexed_d128) {
+#ifdef GGML_CUDA_FA_FP32_ACC
+        constexpr bool default_fp16 = false;
+#else
+        constexpr bool default_fp16 = true;
+#endif
+        // Initial runtime override is deliberately limited to this tested route.
+        // Leave the build-time policy unchanged for other attention kernels.
+        const char * precision = std::getenv("ACCUMULATION_FA_FP16");
+        GGML_ASSERT(!precision || std::strcmp(precision, "0") == 0 || std::strcmp(precision, "1") == 0);
+        const bool fp16 = precision ? std::strcmp(precision, "1") == 0 : default_fp16;
+        const char * impl = std::getenv("GGML_CUDA_INKLING_FA_IMPL");
+        GGML_ASSERT(!impl || std::strcmp(impl, "tile") == 0 || std::strcmp(impl, "wmma") == 0 || std::strcmp(impl, "mma") == 0);
+        float max_bias, softcap;
+        memcpy(&max_bias, dst->op_params + 1, sizeof(float));
+        memcpy(&softcap, dst->op_params + 2, sizeof(float));
+        // Long, dense, single-head-mask prefill only. Other shapes (including
+        // sliding window, decode, and row indirection) keep the TILE route.
+        const bool eligible = !fp16 && !dst->src[5] && dst->src[3] && dst->src[3]->ne[2] == 1 &&
+            Q->ne[1] >= 16 && K->ne[1] >= 8192 &&
+            max_bias == 0.0f && softcap == 0.0f &&
+            (K->type == GGML_TYPE_Q8_0 || K->type == GGML_TYPE_F16) &&
+            (V->type == GGML_TYPE_Q8_0 || V->type == GGML_TYPE_F16);
+#ifdef GGML_CUDA_FA_FP32_ACC
+        if (eligible && cc == GGML_CUDA_CC_VOLTA && impl && std::strcmp(impl, "mma") == 0 &&
+                Q->ne[1] % 32 == 0 && K->ne[1] % 64 == 0 &&
+                K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0) {
+            ggml_cuda_flash_attn_ext_mma_f16_indexed(ctx, dst);
+            return;
+        }
+#endif
+        if (eligible && impl && std::strcmp(impl, "wmma") == 0) {
+            ggml_cuda_flash_attn_ext_indexed_wmma(ctx, dst);
+            return;
+        }
+        if (fp16 != default_fp16) {
+            ggml_cuda_flash_attn_ext_tile_indexed_alt(ctx, dst);
+            return;
+        }
+    }
+#endif
 
     if constexpr (GGML_CUDA_FA_F16_F16) {
         if (K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16) {

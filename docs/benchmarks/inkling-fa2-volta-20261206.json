@@ -1,0 +1,391 @@
+{
+  "geometry": {
+    "q": 512,
+    "q_heads": 24,
+    "kv_heads": 8,
+    "head_dim": 128,
+    "kv_cache": "Q8_0",
+    "cached_tokens": [
+      100000,
+      100512
+    ],
+    "cache_rows": [
+      100608,
+      101120
+    ]
+  },
+  "results": [
+    {
+      "gpu": "v100",
+      "mode": "fp16",
+      "mean_ms": 66.9690882365,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 66.722702026,
+          "relative_l2": 0.030160434884656306,
+          "nmse": 0.0009096518324315931,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            66.54020182299999,
+            66.740905762,
+            66.886998494
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 67.215474447,
+          "relative_l2": 0.03136929079185118,
+          "nmse": 0.0009840324047837195,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            67.012608846,
+            67.113983154,
+            67.51983134000001
+          ]
+        }
+      ],
+      "source": "fa2-fp16-tile-v100-both-q512-events-r2.jsonl"
+    },
+    {
+      "gpu": "v100",
+      "mode": "tile",
+      "mean_ms": 78.0166829425,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 77.786453247,
+          "relative_l2": 0.00033050069365002876,
+          "nmse": 1.0923070850315016e-07,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            78.398803711,
+            77.612716675,
+            77.347839355
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 78.246912638,
+          "relative_l2": 0.00032925723803993017,
+          "nmse": 1.0841032880168324e-07,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            77.848917643,
+            77.560490926,
+            79.331329346
+          ]
+        }
+      ],
+      "source": "fa2-tile-tile-v100-both-q512-events-r2.jsonl"
+    },
+    {
+      "gpu": "v100",
+      "mode": "mma",
+      "mean_ms": 73.2508731415,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 72.957724677,
+          "relative_l2": 0.0005333553263904792,
+          "nmse": 2.844679041890946e-07,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            73.070933024,
+            72.87535095199999,
+            72.926890055
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 73.544021606,
+          "relative_l2": 0.0005408079924417406,
+          "nmse": 2.924732846888657e-07,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            73.416361491,
+            73.49009196,
+            73.725611369
+          ]
+        }
+      ],
+      "source": "fa2-mma-tile-v100-both-q512-events-r2.jsonl"
+    },
+    {
+      "gpu": "v100",
+      "mode": "wmma",
+      "mean_ms": 121.067433675,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 120.531285604,
+          "relative_l2": 0.00019761448530432272,
+          "nmse": 3.905148480209238e-08,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            120.439292908,
+            120.717826843,
+            120.436737061
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 121.603581746,
+          "relative_l2": 0.0002000547804013629,
+          "nmse": 4.002191516143754e-08,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            121.812477112,
+            121.515007019,
+            121.48326110800001
+          ]
+        }
+      ],
+      "source": "fa2-wmma-tile-v100-both-q512-events-r2.jsonl"
+    },
+    {
+      "gpu": "turing",
+      "mode": "fp16",
+      "mean_ms": 70.56517876500001,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 70.42331441200001,
+          "relative_l2": 0.01804646704339878,
+          "nmse": 0.00032567497274847836,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            69.85663859,
+            70.752502441,
+            70.660802205
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 70.707043118,
+          "relative_l2": 0.01850342457013773,
+          "nmse": 0.0003423767208227766,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            70.78709411599999,
+            70.61849467,
+            70.715540568
+          ]
+        }
+      ],
+      "source": "fa2-fp16-tile-turing-both-q512-events-r1.jsonl"
+    },
+    {
+      "gpu": "turing",
+      "mode": "tile",
+      "mean_ms": 81.255853441,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 80.516159058,
+          "relative_l2": 0.00032746318144407673,
+          "nmse": 1.0723213520147632e-07,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            80.68925984699999,
+            80.286376953,
+            80.572840373
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 81.995547824,
+          "relative_l2": 0.00032588024726245895,
+          "nmse": 1.0619793555584139e-07,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            81.78273010299999,
+            82.22156779,
+            81.982345581
+          ]
+        }
+      ],
+      "source": "fa2-tile-tile-turing-both-q512-events-r1.jsonl"
+    },
+    {
+      "gpu": "turing",
+      "mode": "wmma",
+      "mean_ms": 146.490308126,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 146.28465271,
+          "relative_l2": 0.00020597248569144712,
+          "nmse": 4.242466486191339e-08,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "a32530a3c5d82325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            146.347015381,
+            146.92938232400002,
+            145.577560425
+          ]
+        },
+        {
+          "case": "second",
+          "mean_ms": 146.69596354200002,
+          "relative_l2": 0.00021023023843712998,
+          "nmse": 4.4196753153332524e-08,
+          "finite": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "466d978ff5982325",
+            "sinks": "0243cfa845185aa5"
+          },
+          "samples_ms": [
+            146.670715332,
+            147.168365479,
+            146.248809814
+          ]
+        }
+      ],
+      "source": "fa2-wmma-tile-turing-both-q512-events-r1.jsonl"
+    }
+  ],
+  "build_sha256": "5706fc07d0c19ff559ff3e772e958bc3aba0e774178890ea99fdaae8593f6f49",
+  "caveats": [
+    "Synthetic faithful-shape attention fixtures, not a full-model benchmark.",
+    "V100 runs permitted only the verified suspended external JIT parent with an idle 980 MiB CUDA context; original harness remains unchanged.",
+    "Numerical comparisons use sampled FP64 reference rows.",
+    "No claim of bitwise equivalence for MMA or WMMA.",
+    "FP32 CMake build tested; default behavior unchanged; FP32-OFF compilation not yet retested."
+  ]
+}
