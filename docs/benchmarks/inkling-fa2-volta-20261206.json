@@ -387,5 +387,114 @@
     "Numerical comparisons use sampled FP64 reference rows.",
     "No claim of bitwise equivalence for MMA or WMMA.",
     "FP32 CMake build tested; default behavior unchanged; FP32-OFF compilation not yet retested."
+  ],
+  "external_plain_attention": [
+    {
+      "implementation": "xormal-fa2-sm70",
+      "kv": 100608,
+      "queries": 512,
+      "q_heads": 24,
+      "kv_heads": 8,
+      "D": 128,
+      "mask": "none",
+      "dtype": "fp16",
+      "samples_ms": [
+        21.793792724609375,
+        21.091327667236328,
+        20.998143513997395
+      ],
+      "mean_ms": 21.2944213019477,
+      "finite": true
+    },
+    {
+      "implementation": "pytorch-sdpa-efficient",
+      "kv": 100608,
+      "queries": 512,
+      "q_heads": 24,
+      "kv_heads": 8,
+      "D": 128,
+      "mask": "none",
+      "dtype": "fp16",
+      "samples_ms": [
+        22.095189412434895,
+        22.733482360839844,
+        22.853291829427082
+      ],
+      "mean_ms": 22.56065453423394,
+      "finite": true
+    },
+    {
+      "implementation": "xormal-fa2-sm70",
+      "kv": 101120,
+      "queries": 512,
+      "q_heads": 24,
+      "kv_heads": 8,
+      "D": 128,
+      "mask": "none",
+      "dtype": "fp16",
+      "samples_ms": [
+        21.51048533121745,
+        20.270421346028645,
+        19.939669291178387
+      ],
+      "mean_ms": 20.57352532280816,
+      "finite": true
+    },
+    {
+      "implementation": "pytorch-sdpa-efficient",
+      "kv": 101120,
+      "queries": 512,
+      "q_heads": 24,
+      "kv_heads": 8,
+      "D": 128,
+      "mask": "none",
+      "dtype": "fp16",
+      "samples_ms": [
+        22.268587748209637,
+        22.681599934895832,
+        23.1724370320638
+      ],
+      "mean_ms": 22.70754157172309,
+      "finite": true
+    }
+  ],
+  "llama_plain_controls": [
+    {
+      "mode": "plain",
+      "mean_ms": 45.112789281000005,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 45.267882029,
+          "finite": true
+        },
+        {
+          "case": "second",
+          "mean_ms": 44.957696533000004,
+          "finite": true
+        }
+      ]
+    },
+    {
+      "mode": "mask-only",
+      "mean_ms": 50.8350289665,
+      "rows": [
+        {
+          "case": "first",
+          "mean_ms": 50.696276347,
+          "finite": true
+        },
+        {
+          "case": "second",
+          "mean_ms": 50.973781585999994,
+          "finite": true
+        }
+      ]
+    }
+  ],
+  "external_caveats": [
+    "External uses F16 Q/K/V with no indexed bias, sink or mask; F16 output. SDPA repeated K/V heads outside timing.",
+    "llama controls use synthetic fixture F32 Q, F16 K/V converted from the fixture Q8 values and F32 output; plain uses no mask, mask-only retains causal mask.",
+    "These are shape-matched comparisons, not identical numerical workloads. Different dispatch, input layouts and precision prevent attribution of timing differences solely to indexed bias."
   ]
 }

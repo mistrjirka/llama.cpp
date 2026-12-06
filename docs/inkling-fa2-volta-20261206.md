@@ -39,3 +39,17 @@ Astra 6.2 through Codex reviewed the design and implemented the indexed MMA rout
 4. Benchmark full Inkling PP1024/TG64 at 100K before enabling MMA by default.
 
 Raw fixture/agent/external experiment artifacts on grammetry: ~/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/. Machine-readable matched results: docs/benchmarks/inkling-fa2-volta-20261206.json.
+
+## External baseline and plain attention controls
+
+V100, 512 queries, D128, 24 query heads and 8 KV heads, same two cache lengths. Average of two shape means.
+
+| Implementation / workload | ms |
+|---|---:|
+| xormal FA2 SM70, plain F16 | 20.934 |
+| PyTorch 2.6.0+cu126 SDPA efficient, plain F16 | 22.634 |
+| llama.cpp generic FP32 build, plain F16 KV | 45.113 |
+| llama.cpp generic FP32 build, causal mask only, F16 KV | 50.835 |
+| llama.cpp experimental FP32 MMA, indexed Inkling bias and Q8 KV | 73.251 |
+
+External uses F16 Q/K/V, F16 output and no mask or sink. PyTorch SDPA K/V heads are expanded outside timing. llama plain controls use F32 Q, F16 KV from the synthetic fixture and F32 output. Shapes are matched, values/layouts/precision and kernels are not identical. The roughly 2.15x gap between our plain control and external FA2 means the gap cannot be explained solely by Inkling indexed bias. It does not establish a 2.15x Inkling speedup. The control and external benchmark sources and logs are preserved in the same benchmark directory. The external library was built with cached CUDA PyTorch in an isolated environment, without changing global packages.
