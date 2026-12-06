@@ -1,0 +1,4664 @@
+{
+  "base_commit": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+  "scope": "FP32 indexed MMA, SM70, 32 query columns per tile; Q8_0 K/V; full model Inkling-2-Mini-Q8_0.gguf.",
+  "operator_round1": [
+    {
+      "name": "base-before",
+      "variant": "baseline",
+      "mean_ms": 70.3416413875,
+      "rows": [
+        {
+          "case": "first",
+          "cached_tokens": 100000,
+          "queries": 512,
+          "cache_rows": 100608,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 2072.295147,
+          "warmup_graphs": 2,
+          "calibration_ms": 75.554817,
+          "iterations_per_sample": 4,
+          "mean_us": 70381.874084,
+          "stdev_us": 677.613457,
+          "samples_us": [
+            71574.272156,
+            70264.831543,
+            70105.59845,
+            70034.942627,
+            69929.725647
+          ],
+          "finite": true,
+          "output_checksum": -310.055445261,
+          "output_l2": 8.49304699413,
+          "output_max_abs": 0.0394342169166,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                100608,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                201216,
+                103022592,
+                103022592
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101120,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                404480,
+                404480,
+                404480
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            71576.39225,
+            70272.413,
+            70107.84175,
+            70037.25625,
+            69931.86925
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "3fafd3a362443665",
+            "sinks": "0243cfa845185aa5"
+          }
+        },
+        {
+          "case": "second",
+          "cached_tokens": 100512,
+          "queries": 512,
+          "cache_rows": 101120,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 1970.450204,
+          "warmup_graphs": 2,
+          "calibration_ms": 70.234116,
+          "iterations_per_sample": 5,
+          "mean_us": 70301.408691,
+          "stdev_us": 54.590601,
+          "samples_us": [
+            70309.069824,
+            70236.773682,
+            70309.887695,
+            70268.927002,
+            70382.385254
+          ],
+          "finite": true,
+          "output_checksum": -298.009989723,
+          "output_l2": 8.46265131709,
+          "output_max_abs": 0.0586875490844,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                101120,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                202240,
+                103546880,
+                103546880
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101632,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                406528,
+                406528,
+                406528
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            70310.7826,
+            70238.2386,
+            70311.4978,
+            70270.1574,
+            70384.044
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "3aa2db789ee99ca5",
+            "sinks": "0243cfa845185aa5"
+          }
+        }
+      ],
+      "cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+      "accuracy": [
+        {
+          "case": "first",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005333553263904792,
+          "nmse": 2.844679041890946e-07,
+          "max_abs_vs_baseline": 0.0
+        },
+        {
+          "case": "second",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005408079924417406,
+          "nmse": 2.924732846888657e-07,
+          "max_abs_vs_baseline": 0.0
+        }
+      ]
+    },
+    {
+      "name": "hoist-positions",
+      "variant": "hoist-positions",
+      "mean_ms": 62.928752441499995,
+      "rows": [
+        {
+          "case": "first",
+          "cached_tokens": 100000,
+          "queries": 512,
+          "cache_rows": 100608,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 2054.981455,
+          "warmup_graphs": 2,
+          "calibration_ms": 62.606335,
+          "iterations_per_sample": 5,
+          "mean_us": 62710.129395,
+          "stdev_us": 69.537286,
+          "samples_us": [
+            62752.563477,
+            62655.285645,
+            62799.664307,
+            62629.47998,
+            62713.653564
+          ],
+          "finite": true,
+          "output_checksum": -310.055445261,
+          "output_l2": 8.49304699413,
+          "output_max_abs": 0.0394342169166,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                100608,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                201216,
+                103022592,
+                103022592
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101120,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                404480,
+                404480,
+                404480
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            62754.3424,
+            62657.207,
+            62801.3814,
+            62631.3474,
+            62715.3526
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "3fafd3a362443665",
+            "sinks": "0243cfa845185aa5"
+          }
+        },
+        {
+          "case": "second",
+          "cached_tokens": 100512,
+          "queries": 512,
+          "cache_rows": 101120,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 1979.647291,
+          "warmup_graphs": 2,
+          "calibration_ms": 63.253506,
+          "iterations_per_sample": 5,
+          "mean_us": 63147.375488,
+          "stdev_us": 101.545005,
+          "samples_us": [
+            63083.929443,
+            63089.868164,
+            63081.878662,
+            63162.365723,
+            63318.835449
+          ],
+          "finite": true,
+          "output_checksum": -298.009989723,
+          "output_l2": 8.46265131709,
+          "output_max_abs": 0.0586875490844,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                101120,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                202240,
+                103546880,
+                103546880
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101632,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                406528,
+                406528,
+                406528
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            63085.7588,
+            63091.327,
+            63083.0398,
+            63163.7328,
+            63320.4704
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "3aa2db789ee99ca5",
+            "sinks": "0243cfa845185aa5"
+          }
+        }
+      ],
+      "cuda_sha256": "d9837f2ef7fd5decac2d256987f23bebc9b7d03934ac10fb9bd3a452aef8caab",
+      "accuracy": [
+        {
+          "case": "first",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005333553263904792,
+          "nmse": 2.844679041890946e-07,
+          "max_abs_vs_baseline": 0.0
+        },
+        {
+          "case": "second",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005408079924417406,
+          "nmse": 2.924732846888657e-07,
+          "max_abs_vs_baseline": 0.0
+        }
+      ]
+    },
+    {
+      "name": "far-warp",
+      "variant": "far-warp",
+      "mean_ms": 60.605460205,
+      "rows": [
+        {
+          "case": "first",
+          "cached_tokens": 100000,
+          "queries": 512,
+          "cache_rows": 100608,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 2049.727153,
+          "warmup_graphs": 2,
+          "calibration_ms": 60.568577,
+          "iterations_per_sample": 5,
+          "mean_us": 60474.901123,
+          "stdev_us": 42.77395,
+          "samples_us": [
+            60433.203125,
+            60533.966064,
+            60443.85376,
+            60504.473877,
+            60459.008789
+          ],
+          "finite": true,
+          "output_checksum": -310.055445261,
+          "output_l2": 8.49304699413,
+          "output_max_abs": 0.0394342169166,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                100608,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                201216,
+                103022592,
+                103022592
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101120,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                404480,
+                404480,
+                404480
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            60434.8254,
+            60535.5194,
+            60445.6012,
+            60506.3656,
+            60461.0098
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "3fafd3a362443665",
+            "sinks": "0243cfa845185aa5"
+          }
+        },
+        {
+          "case": "second",
+          "cached_tokens": 100512,
+          "queries": 512,
+          "cache_rows": 101120,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 1974.344668,
+          "warmup_graphs": 2,
+          "calibration_ms": 60.865536,
+          "iterations_per_sample": 5,
+          "mean_us": 60736.019287,
+          "stdev_us": 34.223161,
+          "samples_us": [
+            60726.269531,
+            60786.071777,
+            60751.049805,
+            60721.154785,
+            60695.550537
+          ],
+          "finite": true,
+          "output_checksum": -298.009989723,
+          "output_l2": 8.46265131709,
+          "output_max_abs": 0.0586875490844,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                101120,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                202240,
+                103546880,
+                103546880
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101632,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                406528,
+                406528,
+                406528
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            60727.7466,
+            60787.495,
+            60753.1114,
+            60724.7392,
+            60696.9876
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "3aa2db789ee99ca5",
+            "sinks": "0243cfa845185aa5"
+          }
+        }
+      ],
+      "cuda_sha256": "a825b7969197881be1f6abf96a1c5b578ee1bc90d27349940384c3fbedf0d1ee",
+      "accuracy": [
+        {
+          "case": "first",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005333553263904792,
+          "nmse": 2.844679041890946e-07,
+          "max_abs_vs_baseline": 0.0
+        },
+        {
+          "case": "second",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005408079924417406,
+          "nmse": 2.924732846888657e-07,
+          "max_abs_vs_baseline": 0.0
+        }
+      ]
+    },
+    {
+      "name": "base-after",
+      "variant": "baseline",
+      "mean_ms": 70.131854858,
+      "rows": [
+        {
+          "case": "first",
+          "cached_tokens": 100000,
+          "queries": 512,
+          "cache_rows": 100608,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 2048.496434,
+          "warmup_graphs": 2,
+          "calibration_ms": 70.04467,
+          "iterations_per_sample": 5,
+          "mean_us": 69999.287109,
+          "stdev_us": 43.889586,
+          "samples_us": [
+            70017.431641,
+            70063.311768,
+            69948.00415,
+            69993.060303,
+            69974.627686
+          ],
+          "finite": true,
+          "output_checksum": -310.055445261,
+          "output_l2": 8.49304699413,
+          "output_max_abs": 0.0394342169166,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                100608,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                100608,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                201216,
+                103022592,
+                103022592
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101120,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                404480,
+                404480,
+                404480
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            70019.1964,
+            70065.001,
+            69949.7762,
+            69994.8052,
+            69976.4274
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "64671b53d681b565",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "71a96c63f2b92325",
+            "bias": "6237d4db8fa03500",
+            "indices": "3fafd3a362443665",
+            "sinks": "0243cfa845185aa5"
+          }
+        },
+        {
+          "case": "second",
+          "cached_tokens": 100512,
+          "queries": 512,
+          "cache_rows": 101120,
+          "cache_capacity": 101120,
+          "query_slice": 512,
+          "attention_nodes": 1,
+          "seed": 173,
+          "setup_ms": 1973.973397,
+          "warmup_graphs": 2,
+          "calibration_ms": 70.341629,
+          "iterations_per_sample": 5,
+          "mean_us": 70264.422607,
+          "stdev_us": 23.257439,
+          "samples_us": [
+            70288.793945,
+            70273.840332,
+            70280.194092,
+            70241.07666,
+            70238.208008
+          ],
+          "finite": true,
+          "output_checksum": -298.009989723,
+          "output_l2": 8.46265131709,
+          "output_max_abs": 0.0586875490844,
+          "tensors": {
+            "q": {
+              "ne": [
+                128,
+                512,
+                24,
+                1
+              ],
+              "nb": [
+                4,
+                12288,
+                512,
+                6291456
+              ],
+              "type": "f32"
+            },
+            "k": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "v": {
+              "ne": [
+                128,
+                101120,
+                8,
+                1
+              ],
+              "nb": [
+                34,
+                1088,
+                136,
+                110018560
+              ],
+              "type": "q8_0"
+            },
+            "mask": {
+              "ne": [
+                101120,
+                512,
+                1,
+                1
+              ],
+              "nb": [
+                2,
+                202240,
+                103546880,
+                103546880
+              ],
+              "type": "f16"
+            },
+            "bias": {
+              "ne": [
+                1025,
+                24,
+                512,
+                1
+              ],
+              "nb": [
+                4,
+                4100,
+                98400,
+                50380800
+              ],
+              "type": "f32"
+            },
+            "bias_indices": {
+              "ne": [
+                101632,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                406528,
+                406528,
+                406528
+              ],
+              "type": "i32"
+            },
+            "sinks": {
+              "ne": [
+                24,
+                1,
+                1,
+                1
+              ],
+              "nb": [
+                4,
+                96,
+                96,
+                96
+              ],
+              "type": "f32"
+            }
+          },
+          "timing_method": "cuda_events_backend_stream",
+          "kv_input_mode": "q8_with_device_conversion",
+          "samples_host_us": [
+            70290.7682,
+            70275.3276,
+            70281.511,
+            70242.499,
+            70239.77
+          ],
+          "timing_performed": true,
+          "input_fingerprints": {
+            "algorithm": "fnv1a64",
+            "q": "e27b4ffac21d7b1f",
+            "k": "d5a8d2cfb160cef3",
+            "v": "9b8a0b905cb70c41",
+            "mask": "3d14e42979992325",
+            "bias": "971090a876f4c855",
+            "indices": "3aa2db789ee99ca5",
+            "sinks": "0243cfa845185aa5"
+          }
+        }
+      ],
+      "cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03",
+      "accuracy": [
+        {
+          "case": "first",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005333553263904792,
+          "nmse": 2.844679041890946e-07,
+          "max_abs_vs_baseline": 0.0
+        },
+        {
+          "case": "second",
+          "bit_identical": true,
+          "relative_l2_vs_fp64": 0.0005408079924417406,
+          "nmse": 2.924732846888657e-07,
+          "max_abs_vs_baseline": 0.0
+        }
+      ]
+    }
+  ],
+  "operator_round2_partial": {
+    "r2-base-before": [
+      {
+        "case": "first",
+        "cached_tokens": 100000,
+        "queries": 512,
+        "cache_rows": 100608,
+        "cache_capacity": 101120,
+        "query_slice": 512,
+        "attention_nodes": 1,
+        "seed": 173,
+        "setup_ms": 2046.085529,
+        "warmup_graphs": 2,
+        "calibration_ms": 77.32531,
+        "iterations_per_sample": 4,
+        "mean_us": 70404.914856,
+        "stdev_us": 949.625027,
+        "samples_us": [
+          72102.653503,
+          70023.933411,
+          69934.082031,
+          69992.195129,
+          69971.710205
+        ],
+        "finite": true,
+        "output_checksum": -310.055445261,
+        "output_l2": 8.49304699413,
+        "output_max_abs": 0.0394342169166,
+        "tensors": {
+          "q": {
+            "ne": [
+              128,
+              512,
+              24,
+              1
+            ],
+            "nb": [
+              4,
+              12288,
+              512,
+              6291456
+            ],
+            "type": "f32"
+          },
+          "k": {
+            "ne": [
+              128,
+              100608,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "v": {
+            "ne": [
+              128,
+              100608,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "mask": {
+            "ne": [
+              100608,
+              512,
+              1,
+              1
+            ],
+            "nb": [
+              2,
+              201216,
+              103022592,
+              103022592
+            ],
+            "type": "f16"
+          },
+          "bias": {
+            "ne": [
+              1025,
+              24,
+              512,
+              1
+            ],
+            "nb": [
+              4,
+              4100,
+              98400,
+              50380800
+            ],
+            "type": "f32"
+          },
+          "bias_indices": {
+            "ne": [
+              101120,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              404480,
+              404480,
+              404480
+            ],
+            "type": "i32"
+          },
+          "sinks": {
+            "ne": [
+              24,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              96,
+              96,
+              96
+            ],
+            "type": "f32"
+          }
+        },
+        "timing_method": "cuda_events_backend_stream",
+        "kv_input_mode": "q8_with_device_conversion",
+        "samples_host_us": [
+          72104.8295,
+          70026.22175,
+          69936.63875,
+          69994.293,
+          69973.77
+        ],
+        "timing_performed": true,
+        "input_fingerprints": {
+          "algorithm": "fnv1a64",
+          "q": "64671b53d681b565",
+          "k": "d5a8d2cfb160cef3",
+          "v": "9b8a0b905cb70c41",
+          "mask": "71a96c63f2b92325",
+          "bias": "6237d4db8fa03500",
+          "indices": "3fafd3a362443665",
+          "sinks": "0243cfa845185aa5"
+        }
+      },
+      {
+        "case": "second",
+        "cached_tokens": 100512,
+        "queries": 512,
+        "cache_rows": 101120,
+        "cache_capacity": 101120,
+        "query_slice": 512,
+        "attention_nodes": 1,
+        "seed": 173,
+        "setup_ms": 1970.974462,
+        "warmup_graphs": 2,
+        "calibration_ms": 70.177795,
+        "iterations_per_sample": 5,
+        "mean_us": 70283.222656,
+        "stdev_us": 88.550574,
+        "samples_us": [
+          70355.761719,
+          70376.855469,
+          70300.878906,
+          70183.319092,
+          70199.298096
+        ],
+        "finite": true,
+        "output_checksum": -298.009989723,
+        "output_l2": 8.46265131709,
+        "output_max_abs": 0.0586875490844,
+        "tensors": {
+          "q": {
+            "ne": [
+              128,
+              512,
+              24,
+              1
+            ],
+            "nb": [
+              4,
+              12288,
+              512,
+              6291456
+            ],
+            "type": "f32"
+          },
+          "k": {
+            "ne": [
+              128,
+              101120,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "v": {
+            "ne": [
+              128,
+              101120,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "mask": {
+            "ne": [
+              101120,
+              512,
+              1,
+              1
+            ],
+            "nb": [
+              2,
+              202240,
+              103546880,
+              103546880
+            ],
+            "type": "f16"
+          },
+          "bias": {
+            "ne": [
+              1025,
+              24,
+              512,
+              1
+            ],
+            "nb": [
+              4,
+              4100,
+              98400,
+              50380800
+            ],
+            "type": "f32"
+          },
+          "bias_indices": {
+            "ne": [
+              101632,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              406528,
+              406528,
+              406528
+            ],
+            "type": "i32"
+          },
+          "sinks": {
+            "ne": [
+              24,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              96,
+              96,
+              96
+            ],
+            "type": "f32"
+          }
+        },
+        "timing_method": "cuda_events_backend_stream",
+        "kv_input_mode": "q8_with_device_conversion",
+        "samples_host_us": [
+          70357.5266,
+          70378.2008,
+          70302.052,
+          70184.4648,
+          70200.3962
+        ],
+        "timing_performed": true,
+        "input_fingerprints": {
+          "algorithm": "fnv1a64",
+          "q": "e27b4ffac21d7b1f",
+          "k": "d5a8d2cfb160cef3",
+          "v": "9b8a0b905cb70c41",
+          "mask": "3d14e42979992325",
+          "bias": "971090a876f4c855",
+          "indices": "3aa2db789ee99ca5",
+          "sinks": "0243cfa845185aa5"
+        }
+      }
+    ],
+    "r2-far-warp": [
+      {
+        "case": "first",
+        "cached_tokens": 100000,
+        "queries": 512,
+        "cache_rows": 100608,
+        "cache_capacity": 101120,
+        "query_slice": 512,
+        "attention_nodes": 1,
+        "seed": 173,
+        "setup_ms": 2054.027566,
+        "warmup_graphs": 2,
+        "calibration_ms": 60.50816,
+        "iterations_per_sample": 5,
+        "mean_us": 60540.600586,
+        "stdev_us": 76.457376,
+        "samples_us": [
+          60572.875977,
+          60600.732422,
+          60471.911621,
+          60611.584473,
+          60445.898438
+        ],
+        "finite": true,
+        "output_checksum": -310.055445261,
+        "output_l2": 8.49304699413,
+        "output_max_abs": 0.0394342169166,
+        "tensors": {
+          "q": {
+            "ne": [
+              128,
+              512,
+              24,
+              1
+            ],
+            "nb": [
+              4,
+              12288,
+              512,
+              6291456
+            ],
+            "type": "f32"
+          },
+          "k": {
+            "ne": [
+              128,
+              100608,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "v": {
+            "ne": [
+              128,
+              100608,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "mask": {
+            "ne": [
+              100608,
+              512,
+              1,
+              1
+            ],
+            "nb": [
+              2,
+              201216,
+              103022592,
+              103022592
+            ],
+            "type": "f16"
+          },
+          "bias": {
+            "ne": [
+              1025,
+              24,
+              512,
+              1
+            ],
+            "nb": [
+              4,
+              4100,
+              98400,
+              50380800
+            ],
+            "type": "f32"
+          },
+          "bias_indices": {
+            "ne": [
+              101120,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              404480,
+              404480,
+              404480
+            ],
+            "type": "i32"
+          },
+          "sinks": {
+            "ne": [
+              24,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              96,
+              96,
+              96
+            ],
+            "type": "f32"
+          }
+        },
+        "timing_method": "cuda_events_backend_stream",
+        "kv_input_mode": "q8_with_device_conversion",
+        "samples_host_us": [
+          60574.5764,
+          60603.0068,
+          60473.8924,
+          60613.36,
+          60447.6478
+        ],
+        "timing_performed": true,
+        "input_fingerprints": {
+          "algorithm": "fnv1a64",
+          "q": "64671b53d681b565",
+          "k": "d5a8d2cfb160cef3",
+          "v": "9b8a0b905cb70c41",
+          "mask": "71a96c63f2b92325",
+          "bias": "6237d4db8fa03500",
+          "indices": "3fafd3a362443665",
+          "sinks": "0243cfa845185aa5"
+        }
+      },
+      {
+        "case": "second",
+        "cached_tokens": 100512,
+        "queries": 512,
+        "cache_rows": 101120,
+        "cache_capacity": 101120,
+        "query_slice": 512,
+        "attention_nodes": 1,
+        "seed": 173,
+        "setup_ms": 1980.382396,
+        "warmup_graphs": 2,
+        "calibration_ms": 60.906494,
+        "iterations_per_sample": 5,
+        "mean_us": 60774.154053,
+        "stdev_us": 62.088894,
+        "samples_us": [
+          60863.079834,
+          60750.848389,
+          60716.644287,
+          60727.502441,
+          60812.695312
+        ],
+        "finite": true,
+        "output_checksum": -298.009989723,
+        "output_l2": 8.46265131709,
+        "output_max_abs": 0.0586875490844,
+        "tensors": {
+          "q": {
+            "ne": [
+              128,
+              512,
+              24,
+              1
+            ],
+            "nb": [
+              4,
+              12288,
+              512,
+              6291456
+            ],
+            "type": "f32"
+          },
+          "k": {
+            "ne": [
+              128,
+              101120,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "v": {
+            "ne": [
+              128,
+              101120,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "mask": {
+            "ne": [
+              101120,
+              512,
+              1,
+              1
+            ],
+            "nb": [
+              2,
+              202240,
+              103546880,
+              103546880
+            ],
+            "type": "f16"
+          },
+          "bias": {
+            "ne": [
+              1025,
+              24,
+              512,
+              1
+            ],
+            "nb": [
+              4,
+              4100,
+              98400,
+              50380800
+            ],
+            "type": "f32"
+          },
+          "bias_indices": {
+            "ne": [
+              101632,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              406528,
+              406528,
+              406528
+            ],
+            "type": "i32"
+          },
+          "sinks": {
+            "ne": [
+              24,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              96,
+              96,
+              96
+            ],
+            "type": "f32"
+          }
+        },
+        "timing_method": "cuda_events_backend_stream",
+        "kv_input_mode": "q8_with_device_conversion",
+        "samples_host_us": [
+          60864.7928,
+          60752.3488,
+          60718.1818,
+          60729.0038,
+          60814.1432
+        ],
+        "timing_performed": true,
+        "input_fingerprints": {
+          "algorithm": "fnv1a64",
+          "q": "e27b4ffac21d7b1f",
+          "k": "d5a8d2cfb160cef3",
+          "v": "9b8a0b905cb70c41",
+          "mask": "3d14e42979992325",
+          "bias": "971090a876f4c855",
+          "indices": "3aa2db789ee99ca5",
+          "sinks": "0243cfa845185aa5"
+        }
+      }
+    ],
+    "r2-far-pairs": [
+      {
+        "case": "first",
+        "cached_tokens": 100000,
+        "queries": 512,
+        "cache_rows": 100608,
+        "cache_capacity": 101120,
+        "query_slice": 512,
+        "attention_nodes": 1,
+        "seed": 173,
+        "setup_ms": 2047.727018,
+        "warmup_graphs": 2,
+        "calibration_ms": 61.008896,
+        "iterations_per_sample": 5,
+        "mean_us": 60947.74292,
+        "stdev_us": 35.823679,
+        "samples_us": [
+          60988.006592,
+          60933.734131,
+          60917.76123,
+          60914.892578,
+          60984.320068
+        ],
+        "finite": true,
+        "output_checksum": -310.055445261,
+        "output_l2": 8.49304699413,
+        "output_max_abs": 0.0394342169166,
+        "tensors": {
+          "q": {
+            "ne": [
+              128,
+              512,
+              24,
+              1
+            ],
+            "nb": [
+              4,
+              12288,
+              512,
+              6291456
+            ],
+            "type": "f32"
+          },
+          "k": {
+            "ne": [
+              128,
+              100608,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "v": {
+            "ne": [
+              128,
+              100608,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "mask": {
+            "ne": [
+              100608,
+              512,
+              1,
+              1
+            ],
+            "nb": [
+              2,
+              201216,
+              103022592,
+              103022592
+            ],
+            "type": "f16"
+          },
+          "bias": {
+            "ne": [
+              1025,
+              24,
+              512,
+              1
+            ],
+            "nb": [
+              4,
+              4100,
+              98400,
+              50380800
+            ],
+            "type": "f32"
+          },
+          "bias_indices": {
+            "ne": [
+              101120,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              404480,
+              404480,
+              404480
+            ],
+            "type": "i32"
+          },
+          "sinks": {
+            "ne": [
+              24,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              96,
+              96,
+              96
+            ],
+            "type": "f32"
+          }
+        },
+        "timing_method": "cuda_events_backend_stream",
+        "kv_input_mode": "q8_with_device_conversion",
+        "samples_host_us": [
+          60989.7716,
+          60935.355,
+          60919.4738,
+          60916.452,
+          60986.0368
+        ],
+        "timing_performed": true,
+        "input_fingerprints": {
+          "algorithm": "fnv1a64",
+          "q": "64671b53d681b565",
+          "k": "d5a8d2cfb160cef3",
+          "v": "9b8a0b905cb70c41",
+          "mask": "71a96c63f2b92325",
+          "bias": "6237d4db8fa03500",
+          "indices": "3fafd3a362443665",
+          "sinks": "0243cfa845185aa5"
+        }
+      },
+      {
+        "case": "second",
+        "cached_tokens": 100512,
+        "queries": 512,
+        "cache_rows": 101120,
+        "cache_capacity": 101120,
+        "query_slice": 512,
+        "attention_nodes": 1,
+        "seed": 173,
+        "setup_ms": 1971.750081,
+        "warmup_graphs": 2,
+        "calibration_ms": 61.336575,
+        "iterations_per_sample": 5,
+        "mean_us": 61271.654053,
+        "stdev_us": 35.117155,
+        "samples_us": [
+          61241.137695,
+          61259.161377,
+          61324.084473,
+          61289.880371,
+          61244.006348
+        ],
+        "finite": true,
+        "output_checksum": -298.009989723,
+        "output_l2": 8.46265131709,
+        "output_max_abs": 0.0586875490844,
+        "tensors": {
+          "q": {
+            "ne": [
+              128,
+              512,
+              24,
+              1
+            ],
+            "nb": [
+              4,
+              12288,
+              512,
+              6291456
+            ],
+            "type": "f32"
+          },
+          "k": {
+            "ne": [
+              128,
+              101120,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "v": {
+            "ne": [
+              128,
+              101120,
+              8,
+              1
+            ],
+            "nb": [
+              34,
+              1088,
+              136,
+              110018560
+            ],
+            "type": "q8_0"
+          },
+          "mask": {
+            "ne": [
+              101120,
+              512,
+              1,
+              1
+            ],
+            "nb": [
+              2,
+              202240,
+              103546880,
+              103546880
+            ],
+            "type": "f16"
+          },
+          "bias": {
+            "ne": [
+              1025,
+              24,
+              512,
+              1
+            ],
+            "nb": [
+              4,
+              4100,
+              98400,
+              50380800
+            ],
+            "type": "f32"
+          },
+          "bias_indices": {
+            "ne": [
+              101632,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              406528,
+              406528,
+              406528
+            ],
+            "type": "i32"
+          },
+          "sinks": {
+            "ne": [
+              24,
+              1,
+              1,
+              1
+            ],
+            "nb": [
+              4,
+              96,
+              96,
+              96
+            ],
+            "type": "f32"
+          }
+        },
+        "timing_method": "cuda_events_backend_stream",
+        "kv_input_mode": "q8_with_device_conversion",
+        "samples_host_us": [
+          61242.743,
+          61260.3416,
+          61325.4196,
+          61290.9742,
+          61245.5642
+        ],
+        "timing_performed": true,
+        "input_fingerprints": {
+          "algorithm": "fnv1a64",
+          "q": "e27b4ffac21d7b1f",
+          "k": "d5a8d2cfb160cef3",
+          "v": "9b8a0b905cb70c41",
+          "mask": "3d14e42979992325",
+          "bias": "971090a876f4c855",
+          "indices": "3aa2db789ee99ca5",
+          "sinks": "0243cfa845185aa5"
+        }
+      }
+    ]
+  },
+  "rejected": {
+    "far-pairs": "61.1096984865 ms versus 60.6573773195 ms for far-warp in round 2; bit-identical",
+    "far-wide64": "No valid timing: launch-resource assertion max_blocks_per_sm > 0"
+  },
+  "edge_cases": [
+    {
+      "cached": 100000,
+      "queries": 512,
+      "variant": "baseline",
+      "compact": true,
+      "count": 1572864,
+      "finite": true,
+      "bit_identical": true,
+      "max_abs": 0.0
+    },
+    {
+      "cached": 100000,
+      "queries": 512,
+      "variant": "far-warp",
+      "compact": true,
+      "count": 1572864,
+      "finite": true,
+      "bit_identical": true,
+      "max_abs": 0.0
+    },
+    {
+      "cached": 100000,
+      "queries": 512,
+      "variant": "far-warp",
+      "compact": false,
+      "count": 1572864,
+      "finite": true,
+      "bit_identical": true,
+      "max_abs": 0.0
+    },
+    {
+      "cached": 8192,
+      "queries": 32,
+      "variant": "baseline",
+      "compact": true,
+      "count": 98304,
+      "finite": true,
+      "bit_identical": true,
+      "max_abs": 0.0
+    },
+    {
+      "cached": 8192,
+      "queries": 32,
+      "variant": "far-warp",
+      "compact": true,
+      "count": 98304,
+      "finite": true,
+      "bit_identical": true,
+      "max_abs": 0.0
+    },
+    {
+      "cached": 8192,
+      "queries": 32,
+      "variant": "far-warp",
+      "compact": false,
+      "count": 98304,
+      "finite": true,
+      "bit_identical": true,
+      "max_abs": 0.0
+    }
+  ],
+  "integrated_instruction_proof": {
+    "indexed_sm70_instructions": 20912,
+    "identical": true,
+    "instruction_sha256": "7cd10a79f86172a8dfec4870e3e91281c66577ac9eafd04ad92b7e5b09f3f697"
+  },
+  "builds": {
+    "hoist-positions": {
+      "variant": "hoist-positions",
+      "base_commit": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+      "compile": [
+        "/opt/cuda/bin/nvcc",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda",
+        "-forward-unknown-to-host-compiler",
+        "-ccbin=/usr/bin/g++-14",
+        "-DGGML_BACKEND_BUILD",
+        "-DGGML_BACKEND_SHARED",
+        "-DGGML_CUDA_FA_BF16_BF16=1",
+        "-DGGML_CUDA_FA_BF16_F16=0",
+        "-DGGML_CUDA_FA_BF16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_BF16_Q4_0=0",
+        "-DGGML_CUDA_FA_BF16_Q4_1=0",
+        "-DGGML_CUDA_FA_BF16_Q5_0=0",
+        "-DGGML_CUDA_FA_BF16_Q5_1=0",
+        "-DGGML_CUDA_FA_BF16_Q8_0=0",
+        "-DGGML_CUDA_FA_F16_BF16=0",
+        "-DGGML_CUDA_FA_F16_F16=1",
+        "-DGGML_CUDA_FA_F16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_F16_Q4_0=0",
+        "-DGGML_CUDA_FA_F16_Q4_1=0",
+        "-DGGML_CUDA_FA_F16_Q5_0=0",
+        "-DGGML_CUDA_FA_F16_Q5_1=0",
+        "-DGGML_CUDA_FA_F16_Q8_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_BF16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F8_E4M3=1",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q8_0=0",
+        "-DGGML_CUDA_FA_FP32_ACC",
+        "-DGGML_CUDA_FA_Q4_0_BF16=0",
+        "-DGGML_CUDA_FA_Q4_0_F16=0",
+        "-DGGML_CUDA_FA_Q4_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_0_Q4_0=1",
+        "-DGGML_CUDA_FA_Q4_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q4_1_BF16=0",
+        "-DGGML_CUDA_FA_Q4_1_F16=0",
+        "-DGGML_CUDA_FA_Q4_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_0_BF16=0",
+        "-DGGML_CUDA_FA_Q5_0_F16=0",
+        "-DGGML_CUDA_FA_Q5_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_1_BF16=0",
+        "-DGGML_CUDA_FA_Q5_1_F16=0",
+        "-DGGML_CUDA_FA_Q5_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q8_0_BF16=0",
+        "-DGGML_CUDA_FA_Q8_0_F16=0",
+        "-DGGML_CUDA_FA_Q8_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q8_0=1",
+        "-DGGML_CUDA_FA_QUANTS=\"q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3\"",
+        "-DGGML_CUDA_USE_GRAPHS",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SHARED",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-Dggml_cuda_EXPORTS",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/..",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/../include",
+        "-isystem",
+        "/opt/cuda/targets/x86_64-linux/include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=c++17",
+        "--generate-code=arch=compute_70,code=[sm_70]",
+        "--generate-code=arch=compute_75,code=[sm_75]",
+        "-Xcompiler=-fPIC",
+        "-use_fast_math",
+        "-extended-lambda",
+        "-compress-mode=size",
+        "-Xcompiler",
+        "-Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -Wno-pedantic",
+        "-x",
+        "cu",
+        "-c",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/hoist-positions/fattn-mma-indexed.cu",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/hoist-positions/fattn-mma-indexed.cu.o"
+      ],
+      "link": [
+        "/usr/bin/g++-14",
+        "-fPIC",
+        "-shared",
+        "-Wl,-soname,libggml-cuda.so.1",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/hoist-positions/bin/libggml-cuda.so.1.2.0",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/acc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/add-id.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/allreduce.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/arange.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argsort.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/batch-copy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/binbcast.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/clamp.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/col2im-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/concat.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv-transpose-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-dw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-transpose.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv3d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/convert.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/count-equal.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cpy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cross-entropy-loss.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cumsum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diag.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/dsv4-hc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-indexed-wmma.cu.o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/hoist-positions/fattn-mma-indexed.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile-indexed-alt.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fill.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fp8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fusion.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fwht.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated-delta-net-mma.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated_delta_net.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/getrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gla.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/im2col.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/inkling2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/internal-ops.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/lightning-indexer.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mean.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmid.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq-few.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/moe-weighted-reduction.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/norm.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-adamw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-sgd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/out-prod.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad_reflect_1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pxq4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/quantize.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/roll.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/rope.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/scale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set-rows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sleep.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/snake.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softcap.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/solve_tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-scan.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sumrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k-mask.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/topk-moe.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tsembd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/unary.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/upscale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/wkv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq1_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_nl.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-mxfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-nvfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q1_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q3_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q6_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_10.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_11.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_12.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_13.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_14.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_15.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_3.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_5.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_6.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_7.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_9.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f16-f16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq112-dv112.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq128-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq192-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq256-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq320-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq40-dv40.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq512-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq576-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq64-dv64.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq72-dv72.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq80-dv80.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq96-dv96.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_64-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q4_0-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q8_0-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f8_e4m3-f8_e4m3.cu.o",
+        "-Wl,-rpath,/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin:",
+        "bin/libggml-base.so.1.2.0",
+        "-ldl",
+        "/opt/cuda/targets/x86_64-linux/lib/libcudart.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublas.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublasLt.so",
+        "/opt/cuda/targets/x86_64-linux/lib/stubs/libcuda.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libculibos.a",
+        "-ldl",
+        "/usr/lib/librt.a",
+        "-lcudadevrt",
+        "-lcudart_static",
+        "-lrt",
+        "-lpthread",
+        "-ldl",
+        "-L/opt/cuda/targets/x86_64-linux/lib/stubs",
+        "-L/opt/cuda/targets/x86_64-linux/lib"
+      ],
+      "header_sha256": "7eb14a02cc8c5d75424fe2da7061c9f069d527ab751df3e8729833bfc6e991f0",
+      "cuda_sha256": "d9837f2ef7fd5decac2d256987f23bebc9b7d03934ac10fb9bd3a452aef8caab",
+      "baseline_cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03"
+    },
+    "far-warp": {
+      "variant": "far-warp",
+      "base_commit": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+      "compile": [
+        "/opt/cuda/bin/nvcc",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda",
+        "-forward-unknown-to-host-compiler",
+        "-ccbin=/usr/bin/g++-14",
+        "-DGGML_BACKEND_BUILD",
+        "-DGGML_BACKEND_SHARED",
+        "-DGGML_CUDA_FA_BF16_BF16=1",
+        "-DGGML_CUDA_FA_BF16_F16=0",
+        "-DGGML_CUDA_FA_BF16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_BF16_Q4_0=0",
+        "-DGGML_CUDA_FA_BF16_Q4_1=0",
+        "-DGGML_CUDA_FA_BF16_Q5_0=0",
+        "-DGGML_CUDA_FA_BF16_Q5_1=0",
+        "-DGGML_CUDA_FA_BF16_Q8_0=0",
+        "-DGGML_CUDA_FA_F16_BF16=0",
+        "-DGGML_CUDA_FA_F16_F16=1",
+        "-DGGML_CUDA_FA_F16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_F16_Q4_0=0",
+        "-DGGML_CUDA_FA_F16_Q4_1=0",
+        "-DGGML_CUDA_FA_F16_Q5_0=0",
+        "-DGGML_CUDA_FA_F16_Q5_1=0",
+        "-DGGML_CUDA_FA_F16_Q8_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_BF16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F8_E4M3=1",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q8_0=0",
+        "-DGGML_CUDA_FA_FP32_ACC",
+        "-DGGML_CUDA_FA_Q4_0_BF16=0",
+        "-DGGML_CUDA_FA_Q4_0_F16=0",
+        "-DGGML_CUDA_FA_Q4_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_0_Q4_0=1",
+        "-DGGML_CUDA_FA_Q4_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q4_1_BF16=0",
+        "-DGGML_CUDA_FA_Q4_1_F16=0",
+        "-DGGML_CUDA_FA_Q4_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_0_BF16=0",
+        "-DGGML_CUDA_FA_Q5_0_F16=0",
+        "-DGGML_CUDA_FA_Q5_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_1_BF16=0",
+        "-DGGML_CUDA_FA_Q5_1_F16=0",
+        "-DGGML_CUDA_FA_Q5_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q8_0_BF16=0",
+        "-DGGML_CUDA_FA_Q8_0_F16=0",
+        "-DGGML_CUDA_FA_Q8_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q8_0=1",
+        "-DGGML_CUDA_FA_QUANTS=\"q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3\"",
+        "-DGGML_CUDA_USE_GRAPHS",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SHARED",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-Dggml_cuda_EXPORTS",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/..",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/../include",
+        "-isystem",
+        "/opt/cuda/targets/x86_64-linux/include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=c++17",
+        "--generate-code=arch=compute_70,code=[sm_70]",
+        "--generate-code=arch=compute_75,code=[sm_75]",
+        "-Xcompiler=-fPIC",
+        "-use_fast_math",
+        "-extended-lambda",
+        "-compress-mode=size",
+        "-Xcompiler",
+        "-Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -Wno-pedantic",
+        "-x",
+        "cu",
+        "-c",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/fattn-mma-indexed.cu",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/fattn-mma-indexed.cu.o"
+      ],
+      "link": [
+        "/usr/bin/g++-14",
+        "-fPIC",
+        "-shared",
+        "-Wl,-soname,libggml-cuda.so.1",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml-cuda.so.1.2.0",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/acc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/add-id.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/allreduce.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/arange.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argsort.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/batch-copy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/binbcast.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/clamp.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/col2im-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/concat.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv-transpose-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-dw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-transpose.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv3d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/convert.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/count-equal.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cpy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cross-entropy-loss.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cumsum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diag.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/dsv4-hc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-indexed-wmma.cu.o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/fattn-mma-indexed.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile-indexed-alt.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fill.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fp8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fusion.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fwht.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated-delta-net-mma.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated_delta_net.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/getrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gla.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/im2col.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/inkling2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/internal-ops.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/lightning-indexer.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mean.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmid.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq-few.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/moe-weighted-reduction.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/norm.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-adamw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-sgd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/out-prod.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad_reflect_1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pxq4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/quantize.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/roll.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/rope.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/scale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set-rows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sleep.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/snake.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softcap.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/solve_tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-scan.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sumrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k-mask.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/topk-moe.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tsembd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/unary.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/upscale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/wkv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq1_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_nl.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-mxfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-nvfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q1_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q3_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q6_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_10.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_11.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_12.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_13.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_14.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_15.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_3.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_5.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_6.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_7.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_9.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f16-f16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq112-dv112.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq128-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq192-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq256-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq320-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq40-dv40.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq512-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq576-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq64-dv64.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq72-dv72.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq80-dv80.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq96-dv96.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_64-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q4_0-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q8_0-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f8_e4m3-f8_e4m3.cu.o",
+        "-Wl,-rpath,/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin:",
+        "bin/libggml-base.so.1.2.0",
+        "-ldl",
+        "/opt/cuda/targets/x86_64-linux/lib/libcudart.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublas.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublasLt.so",
+        "/opt/cuda/targets/x86_64-linux/lib/stubs/libcuda.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libculibos.a",
+        "-ldl",
+        "/usr/lib/librt.a",
+        "-lcudadevrt",
+        "-lcudart_static",
+        "-lrt",
+        "-lpthread",
+        "-ldl",
+        "-L/opt/cuda/targets/x86_64-linux/lib/stubs",
+        "-L/opt/cuda/targets/x86_64-linux/lib"
+      ],
+      "header_sha256": "dbb79e1abd613ef0861c4f250409a727619f6dd0c716731144403cb8f66ae4a3",
+      "cuda_sha256": "a825b7969197881be1f6abf96a1c5b578ee1bc90d27349940384c3fbedf0d1ee",
+      "baseline_cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03"
+    },
+    "far-pairs": {
+      "variant": "far-pairs",
+      "base_commit": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+      "compile": [
+        "/opt/cuda/bin/nvcc",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda",
+        "-forward-unknown-to-host-compiler",
+        "-ccbin=/usr/bin/g++-14",
+        "-DGGML_BACKEND_BUILD",
+        "-DGGML_BACKEND_SHARED",
+        "-DGGML_CUDA_FA_BF16_BF16=1",
+        "-DGGML_CUDA_FA_BF16_F16=0",
+        "-DGGML_CUDA_FA_BF16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_BF16_Q4_0=0",
+        "-DGGML_CUDA_FA_BF16_Q4_1=0",
+        "-DGGML_CUDA_FA_BF16_Q5_0=0",
+        "-DGGML_CUDA_FA_BF16_Q5_1=0",
+        "-DGGML_CUDA_FA_BF16_Q8_0=0",
+        "-DGGML_CUDA_FA_F16_BF16=0",
+        "-DGGML_CUDA_FA_F16_F16=1",
+        "-DGGML_CUDA_FA_F16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_F16_Q4_0=0",
+        "-DGGML_CUDA_FA_F16_Q4_1=0",
+        "-DGGML_CUDA_FA_F16_Q5_0=0",
+        "-DGGML_CUDA_FA_F16_Q5_1=0",
+        "-DGGML_CUDA_FA_F16_Q8_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_BF16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F8_E4M3=1",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q8_0=0",
+        "-DGGML_CUDA_FA_FP32_ACC",
+        "-DGGML_CUDA_FA_Q4_0_BF16=0",
+        "-DGGML_CUDA_FA_Q4_0_F16=0",
+        "-DGGML_CUDA_FA_Q4_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_0_Q4_0=1",
+        "-DGGML_CUDA_FA_Q4_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q4_1_BF16=0",
+        "-DGGML_CUDA_FA_Q4_1_F16=0",
+        "-DGGML_CUDA_FA_Q4_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_0_BF16=0",
+        "-DGGML_CUDA_FA_Q5_0_F16=0",
+        "-DGGML_CUDA_FA_Q5_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_1_BF16=0",
+        "-DGGML_CUDA_FA_Q5_1_F16=0",
+        "-DGGML_CUDA_FA_Q5_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q8_0_BF16=0",
+        "-DGGML_CUDA_FA_Q8_0_F16=0",
+        "-DGGML_CUDA_FA_Q8_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q8_0=1",
+        "-DGGML_CUDA_FA_QUANTS=\"q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3\"",
+        "-DGGML_CUDA_USE_GRAPHS",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SHARED",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-Dggml_cuda_EXPORTS",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/..",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/../include",
+        "-isystem",
+        "/opt/cuda/targets/x86_64-linux/include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=c++17",
+        "--generate-code=arch=compute_70,code=[sm_70]",
+        "--generate-code=arch=compute_75,code=[sm_75]",
+        "-Xcompiler=-fPIC",
+        "-use_fast_math",
+        "-extended-lambda",
+        "-compress-mode=size",
+        "-Xcompiler",
+        "-Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -Wno-pedantic",
+        "-x",
+        "cu",
+        "-c",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-pairs/fattn-mma-indexed.cu",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-pairs/fattn-mma-indexed.cu.o"
+      ],
+      "link": [
+        "/usr/bin/g++-14",
+        "-fPIC",
+        "-shared",
+        "-Wl,-soname,libggml-cuda.so.1",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-pairs/bin/libggml-cuda.so.1.2.0",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/acc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/add-id.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/allreduce.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/arange.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argsort.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/batch-copy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/binbcast.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/clamp.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/col2im-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/concat.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv-transpose-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-dw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-transpose.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv3d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/convert.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/count-equal.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cpy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cross-entropy-loss.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cumsum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diag.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/dsv4-hc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-indexed-wmma.cu.o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-pairs/fattn-mma-indexed.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile-indexed-alt.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fill.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fp8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fusion.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fwht.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated-delta-net-mma.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated_delta_net.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/getrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gla.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/im2col.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/inkling2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/internal-ops.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/lightning-indexer.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mean.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmid.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq-few.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/moe-weighted-reduction.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/norm.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-adamw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-sgd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/out-prod.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad_reflect_1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pxq4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/quantize.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/roll.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/rope.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/scale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set-rows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sleep.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/snake.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softcap.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/solve_tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-scan.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sumrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k-mask.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/topk-moe.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tsembd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/unary.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/upscale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/wkv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq1_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_nl.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-mxfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-nvfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q1_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q3_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q6_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_10.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_11.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_12.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_13.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_14.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_15.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_3.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_5.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_6.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_7.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_9.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f16-f16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq112-dv112.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq128-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq192-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq256-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq320-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq40-dv40.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq512-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq576-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq64-dv64.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq72-dv72.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq80-dv80.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq96-dv96.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_64-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q4_0-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q8_0-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f8_e4m3-f8_e4m3.cu.o",
+        "-Wl,-rpath,/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin:",
+        "bin/libggml-base.so.1.2.0",
+        "-ldl",
+        "/opt/cuda/targets/x86_64-linux/lib/libcudart.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublas.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublasLt.so",
+        "/opt/cuda/targets/x86_64-linux/lib/stubs/libcuda.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libculibos.a",
+        "-ldl",
+        "/usr/lib/librt.a",
+        "-lcudadevrt",
+        "-lcudart_static",
+        "-lrt",
+        "-lpthread",
+        "-ldl",
+        "-L/opt/cuda/targets/x86_64-linux/lib/stubs",
+        "-L/opt/cuda/targets/x86_64-linux/lib"
+      ],
+      "header_sha256": "d79af26a747d1a4a370984abef86220685847651466a79fa70ac2389c20bf7d3",
+      "cuda_sha256": "25828b9f2bcd6c53e592ad0e7949c33c2054784b7b76ada4e567c73ce31d0aab",
+      "baseline_cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03"
+    },
+    "far-wide64": {
+      "variant": "far-wide64",
+      "base_commit": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+      "compile": [
+        "/opt/cuda/bin/nvcc",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda",
+        "-forward-unknown-to-host-compiler",
+        "-ccbin=/usr/bin/g++-14",
+        "-DGGML_BACKEND_BUILD",
+        "-DGGML_BACKEND_SHARED",
+        "-DGGML_CUDA_FA_BF16_BF16=1",
+        "-DGGML_CUDA_FA_BF16_F16=0",
+        "-DGGML_CUDA_FA_BF16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_BF16_Q4_0=0",
+        "-DGGML_CUDA_FA_BF16_Q4_1=0",
+        "-DGGML_CUDA_FA_BF16_Q5_0=0",
+        "-DGGML_CUDA_FA_BF16_Q5_1=0",
+        "-DGGML_CUDA_FA_BF16_Q8_0=0",
+        "-DGGML_CUDA_FA_F16_BF16=0",
+        "-DGGML_CUDA_FA_F16_F16=1",
+        "-DGGML_CUDA_FA_F16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_F16_Q4_0=0",
+        "-DGGML_CUDA_FA_F16_Q4_1=0",
+        "-DGGML_CUDA_FA_F16_Q5_0=0",
+        "-DGGML_CUDA_FA_F16_Q5_1=0",
+        "-DGGML_CUDA_FA_F16_Q8_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_BF16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F8_E4M3=1",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q8_0=0",
+        "-DGGML_CUDA_FA_FP32_ACC",
+        "-DGGML_CUDA_FA_Q4_0_BF16=0",
+        "-DGGML_CUDA_FA_Q4_0_F16=0",
+        "-DGGML_CUDA_FA_Q4_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_0_Q4_0=1",
+        "-DGGML_CUDA_FA_Q4_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q4_1_BF16=0",
+        "-DGGML_CUDA_FA_Q4_1_F16=0",
+        "-DGGML_CUDA_FA_Q4_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_0_BF16=0",
+        "-DGGML_CUDA_FA_Q5_0_F16=0",
+        "-DGGML_CUDA_FA_Q5_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_1_BF16=0",
+        "-DGGML_CUDA_FA_Q5_1_F16=0",
+        "-DGGML_CUDA_FA_Q5_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q8_0_BF16=0",
+        "-DGGML_CUDA_FA_Q8_0_F16=0",
+        "-DGGML_CUDA_FA_Q8_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q8_0=1",
+        "-DGGML_CUDA_FA_QUANTS=\"q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3\"",
+        "-DGGML_CUDA_USE_GRAPHS",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SHARED",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-Dggml_cuda_EXPORTS",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/..",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/../include",
+        "-isystem",
+        "/opt/cuda/targets/x86_64-linux/include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=c++17",
+        "--generate-code=arch=compute_70,code=[sm_70]",
+        "--generate-code=arch=compute_75,code=[sm_75]",
+        "-Xcompiler=-fPIC",
+        "-use_fast_math",
+        "-extended-lambda",
+        "-compress-mode=size",
+        "-Xcompiler",
+        "-Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -Wno-pedantic",
+        "-x",
+        "cu",
+        "-c",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-wide64/fattn-mma-indexed.cu",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-wide64/fattn-mma-indexed.cu.o"
+      ],
+      "link": [
+        "/usr/bin/g++-14",
+        "-fPIC",
+        "-shared",
+        "-Wl,-soname,libggml-cuda.so.1",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-wide64/bin/libggml-cuda.so.1.2.0",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/acc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/add-id.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/allreduce.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/arange.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argsort.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/batch-copy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/binbcast.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/clamp.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/col2im-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/concat.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv-transpose-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-dw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-transpose.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv3d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/convert.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/count-equal.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cpy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cross-entropy-loss.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cumsum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diag.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/dsv4-hc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-indexed-wmma.cu.o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-wide64/fattn-mma-indexed.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile-indexed-alt.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fill.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fp8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fusion.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fwht.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated-delta-net-mma.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated_delta_net.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/getrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gla.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/im2col.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/inkling2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/internal-ops.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/lightning-indexer.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mean.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmid.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq-few.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/moe-weighted-reduction.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/norm.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-adamw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-sgd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/out-prod.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad_reflect_1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pxq4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/quantize.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/roll.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/rope.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/scale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set-rows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sleep.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/snake.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softcap.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/solve_tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-scan.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sumrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k-mask.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/topk-moe.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tsembd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/unary.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/upscale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/wkv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq1_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_nl.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-mxfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-nvfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q1_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q3_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q6_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_10.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_11.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_12.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_13.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_14.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_15.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_3.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_5.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_6.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_7.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_9.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f16-f16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq112-dv112.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq128-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq192-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq256-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq320-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq40-dv40.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq512-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq576-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq64-dv64.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq72-dv72.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq80-dv80.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq96-dv96.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_64-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q4_0-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q8_0-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f8_e4m3-f8_e4m3.cu.o",
+        "-Wl,-rpath,/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin:",
+        "bin/libggml-base.so.1.2.0",
+        "-ldl",
+        "/opt/cuda/targets/x86_64-linux/lib/libcudart.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublas.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublasLt.so",
+        "/opt/cuda/targets/x86_64-linux/lib/stubs/libcuda.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libculibos.a",
+        "-ldl",
+        "/usr/lib/librt.a",
+        "-lcudadevrt",
+        "-lcudart_static",
+        "-lrt",
+        "-lpthread",
+        "-ldl",
+        "-L/opt/cuda/targets/x86_64-linux/lib/stubs",
+        "-L/opt/cuda/targets/x86_64-linux/lib"
+      ],
+      "header_sha256": "3eff0bb3ac0006b2a445baab407021a5df34007db3191e96a4fef80cd67586f4",
+      "cuda_sha256": "9578ea25b9fd918fedc9ee085a59dd5aade70f61a14e70ec5a5c0832a618a793",
+      "baseline_cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03"
+    },
+    "integrated": {
+      "variant": "integrated",
+      "base_commit": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+      "compile": [
+        "/opt/cuda/bin/nvcc",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda",
+        "-forward-unknown-to-host-compiler",
+        "-ccbin=/usr/bin/g++-14",
+        "-DGGML_BACKEND_BUILD",
+        "-DGGML_BACKEND_SHARED",
+        "-DGGML_CUDA_FA_BF16_BF16=1",
+        "-DGGML_CUDA_FA_BF16_F16=0",
+        "-DGGML_CUDA_FA_BF16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_BF16_Q4_0=0",
+        "-DGGML_CUDA_FA_BF16_Q4_1=0",
+        "-DGGML_CUDA_FA_BF16_Q5_0=0",
+        "-DGGML_CUDA_FA_BF16_Q5_1=0",
+        "-DGGML_CUDA_FA_BF16_Q8_0=0",
+        "-DGGML_CUDA_FA_F16_BF16=0",
+        "-DGGML_CUDA_FA_F16_F16=1",
+        "-DGGML_CUDA_FA_F16_F8_E4M3=0",
+        "-DGGML_CUDA_FA_F16_Q4_0=0",
+        "-DGGML_CUDA_FA_F16_Q4_1=0",
+        "-DGGML_CUDA_FA_F16_Q5_0=0",
+        "-DGGML_CUDA_FA_F16_Q5_1=0",
+        "-DGGML_CUDA_FA_F16_Q8_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_BF16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F16=0",
+        "-DGGML_CUDA_FA_F8_E4M3_F8_E4M3=1",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q4_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_0=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q5_1=0",
+        "-DGGML_CUDA_FA_F8_E4M3_Q8_0=0",
+        "-DGGML_CUDA_FA_FP32_ACC",
+        "-DGGML_CUDA_FA_Q4_0_BF16=0",
+        "-DGGML_CUDA_FA_Q4_0_F16=0",
+        "-DGGML_CUDA_FA_Q4_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_0_Q4_0=1",
+        "-DGGML_CUDA_FA_Q4_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q4_1_BF16=0",
+        "-DGGML_CUDA_FA_Q4_1_F16=0",
+        "-DGGML_CUDA_FA_Q4_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q4_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q4_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_0_BF16=0",
+        "-DGGML_CUDA_FA_Q5_0_F16=0",
+        "-DGGML_CUDA_FA_Q5_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_0_Q8_0=0",
+        "-DGGML_CUDA_FA_Q5_1_BF16=0",
+        "-DGGML_CUDA_FA_Q5_1_F16=0",
+        "-DGGML_CUDA_FA_Q5_1_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q4_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_0=0",
+        "-DGGML_CUDA_FA_Q5_1_Q5_1=0",
+        "-DGGML_CUDA_FA_Q5_1_Q8_0=0",
+        "-DGGML_CUDA_FA_Q8_0_BF16=0",
+        "-DGGML_CUDA_FA_Q8_0_F16=0",
+        "-DGGML_CUDA_FA_Q8_0_F8_E4M3=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q4_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_0=0",
+        "-DGGML_CUDA_FA_Q8_0_Q5_1=0",
+        "-DGGML_CUDA_FA_Q8_0_Q8_0=1",
+        "-DGGML_CUDA_FA_QUANTS=\"q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3\"",
+        "-DGGML_CUDA_USE_GRAPHS",
+        "-DGGML_SCHED_MAX_COPIES=4",
+        "-DGGML_SHARED",
+        "-D_GNU_SOURCE",
+        "-D_XOPEN_SOURCE=600",
+        "-Dggml_cuda_EXPORTS",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/..",
+        "-I/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/../include",
+        "-isystem",
+        "/opt/cuda/targets/x86_64-linux/include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=c++17",
+        "--generate-code=arch=compute_70,code=[sm_70]",
+        "--generate-code=arch=compute_75,code=[sm_75]",
+        "-Xcompiler=-fPIC",
+        "-use_fast_math",
+        "-extended-lambda",
+        "-compress-mode=size",
+        "-Xcompiler",
+        "-Wmissing-declarations -Wmissing-noreturn -Wall -Wextra -Wpedantic -Wcast-qual -Wno-unused-function -Wno-array-bounds -Wextra-semi -Wno-pedantic",
+        "-x",
+        "cu",
+        "-c",
+        "/home/jirka/programy/llama-v100-inkling-full-20261128/ggml/src/ggml-cuda/fattn-mma-indexed.cu",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/integrated/fattn-mma-indexed.cu.o"
+      ],
+      "link": [
+        "/usr/bin/g++-14",
+        "-fPIC",
+        "-shared",
+        "-Wl,-soname,libggml-cuda.so.1",
+        "-o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/integrated/bin/libggml-cuda.so.1.2.0",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/acc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/add-id.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/allreduce.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/arange.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/argsort.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/batch-copy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/binbcast.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/clamp.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/col2im-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/concat.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv-transpose-1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-dw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d-transpose.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/conv3d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/convert.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/count-equal.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cpy.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cross-entropy-loss.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/cumsum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/diag.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/dsv4-hc.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-indexed-wmma.cu.o",
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/integrated/fattn-mma-indexed.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile-indexed-alt.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn-tile.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fattn.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fill.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fp8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fusion.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/fwht.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated-delta-net-mma.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gated_delta_net.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/getrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ggml-cuda.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/gla.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/im2col.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/inkling2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/internal-ops.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/lightning-indexer.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mean.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmid.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq-few.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvf.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/mmvq.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/moe-weighted-reduction.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/norm.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-adamw.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/opt-step-sgd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/out-prod.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pad_reflect_1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool1d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pool2d.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/pxq4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/quantize.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/roll.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/rope.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/scale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set-rows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/set.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sleep.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/snake.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softcap.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/softmax.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/solve_tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-conv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/ssm-scan.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sum.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/sumrows.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k-mask.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/top-k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/topk-moe.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tri.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/tsembd.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/unary.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/upscale.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/wkv.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq1_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq2_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_s.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq3_xxs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_nl.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-iq4_xs.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-mxfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-nvfp4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q1_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q2_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q3_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q4_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q5_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q6_k.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmq-instance-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_10.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_11.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_12.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_13.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_14.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_15.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_3.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_5.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_6.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_7.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/mmf-instance-ncols_9.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f16-f16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq112-dv112.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq128-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq192-dv128.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq256-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq320-dv256.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq40-dv40.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq512-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq576-dv512.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq64-dv64.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq72-dv72.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq80-dv80.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-f16-f16-dkq96-dv96.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_1-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_16-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_32.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_2-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_32-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_4-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_64-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_1.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_2.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_4.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-mma-f16-instance-f16-f16-ncols1_8-ncols2_8.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q4_0-q4_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-q8_0-q8_0.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o",
+        "ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f8_e4m3-f8_e4m3.cu.o",
+        "-Wl,-rpath,/home/jirka/programy/llama-v100-inkling-full-20261128/build-cuda-fp32/bin:",
+        "bin/libggml-base.so.1.2.0",
+        "-ldl",
+        "/opt/cuda/targets/x86_64-linux/lib/libcudart.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublas.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libcublasLt.so",
+        "/opt/cuda/targets/x86_64-linux/lib/stubs/libcuda.so",
+        "/opt/cuda/targets/x86_64-linux/lib/libculibos.a",
+        "-ldl",
+        "/usr/lib/librt.a",
+        "-lcudadevrt",
+        "-lcudart_static",
+        "-lrt",
+        "-lpthread",
+        "-ldl",
+        "-L/opt/cuda/targets/x86_64-linux/lib/stubs",
+        "-L/opt/cuda/targets/x86_64-linux/lib"
+      ],
+      "header_sha256": "264fa7b45674234c9bd9aabd03cc0e88842a565b5db6a1152eaa16e2361879ed",
+      "cuda_sha256": "7f9f27653d329e41448089f0e10514ebf541253ddc15c80445a49c68b92734ec",
+      "baseline_cuda_sha256": "eb2c75c12eb6d6a6e06c25caee6a561269ac3c2c6e6a8acad0692b3910ef8b03"
+    }
+  },
+  "full_model": {
+    "previous_single_fp32": [
+      {
+        "build_commit": "fb0616b2b",
+        "build_number": 13163,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:34:58Z",
+        "avg_ns": 1943717285,
+        "stddev_ns": 4239329,
+        "avg_ts": 526.827256,
+        "stddev_ts": 1.147626,
+        "samples_ns": [
+          1940628584,
+          1948549944,
+          1941973329
+        ],
+        "samples_ts": [
+          527.664,
+          525.519,
+          527.299
+        ]
+      },
+      {
+        "build_commit": "fb0616b2b",
+        "build_number": 13163,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:37:18Z",
+        "avg_ns": 1647905206,
+        "stddev_ns": 10238889,
+        "avg_ts": 38.838181,
+        "stddev_ts": 0.240449,
+        "samples_ns": [
+          1659725542,
+          1641787791,
+          1642202286
+        ],
+        "samples_ts": [
+          38.5606,
+          38.9819,
+          38.9721
+        ]
+      }
+    ],
+    "previous_single_fp16": [
+      {
+        "build_commit": "fb0616b2b",
+        "build_number": 13163,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:32:39Z",
+        "avg_ns": 1814682983,
+        "stddev_ns": 6452393,
+        "avg_ts": 564.290641,
+        "stddev_ts": 2.004804,
+        "samples_ns": [
+          1813701888,
+          1821569597,
+          1808777465
+        ],
+        "samples_ts": [
+          564.591,
+          562.153,
+          566.128
+        ]
+      },
+      {
+        "build_commit": "fb0616b2b",
+        "build_number": 13163,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:34:48Z",
+        "avg_ns": 1645687381,
+        "stddev_ns": 10704139,
+        "avg_ts": 38.890617,
+        "stddev_ts": 0.25201,
+        "samples_ns": [
+          1658044800,
+          1639294256,
+          1639723089
+        ],
+        "samples_ts": [
+          38.5997,
+          39.0412,
+          39.031
+        ]
+      }
+    ],
+    "previous_dual_fp32": [
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "50.00/50.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:47:35Z",
+        "avg_ns": 1791454829,
+        "stddev_ns": 1566389,
+        "avg_ts": 571.602758,
+        "stddev_ts": 0.499524,
+        "samples_ns": [
+          1791693901,
+          1792886786,
+          1789783802
+        ],
+        "samples_ts": [
+          571.526,
+          571.146,
+          572.136
+        ]
+      },
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "50.00/50.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:49:31Z",
+        "avg_ns": 1709997377,
+        "stddev_ns": 5840434,
+        "avg_ts": 37.427248,
+        "stddev_ts": 0.127581,
+        "samples_ns": [
+          1716728631,
+          1706275903,
+          1706987598
+        ],
+        "samples_ts": [
+          37.2802,
+          37.5086,
+          37.4929
+        ]
+      },
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "60.00/40.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:49:41Z",
+        "avg_ns": 1780448047,
+        "stddev_ns": 1431046,
+        "avg_ts": 575.136378,
+        "stddev_ts": 0.462118,
+        "samples_ns": [
+          1778957493,
+          1781809603,
+          1780577046
+        ],
+        "samples_ts": [
+          575.618,
+          574.697,
+          575.094
+        ]
+      },
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "60.00/40.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T13:49:49Z",
+        "avg_ns": 1752233267,
+        "stddev_ns": 15363861,
+        "avg_ts": 36.526691,
+        "stddev_ts": 0.320574,
+        "samples_ns": [
+          1736361332,
+          1753305857,
+          1767032614
+        ],
+        "samples_ts": [
+          36.8587,
+          36.5025,
+          36.2189
+        ]
+      }
+    ],
+    "previous_dual_fp16": [
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "60.00/40.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T14:06:13Z",
+        "avg_ns": 1647794376,
+        "stddev_ns": 934176,
+        "avg_ts": 621.436894,
+        "stddev_ts": 0.351903,
+        "samples_ns": [
+          1647550541,
+          1647007203,
+          1648825385
+        ],
+        "samples_ts": [
+          621.529,
+          621.734,
+          621.048
+        ]
+      },
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "60.00/40.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T14:08:02Z",
+        "avg_ns": 1736320481,
+        "stddev_ns": 15981514,
+        "avg_ts": 36.861626,
+        "stddev_ts": 0.337502,
+        "samples_ns": [
+          1754759716,
+          1726466014,
+          1727735714
+        ],
+        "samples_ts": [
+          36.4722,
+          37.0699,
+          37.0427
+        ]
+      }
+    ],
+    "selected_single_fp32": [
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T14:27:23Z",
+        "avg_ns": 1777933940,
+        "stddev_ns": 7918909,
+        "avg_ts": 575.957005,
+        "stddev_ts": 2.558719,
+        "samples_ns": [
+          1773131685,
+          1787073844,
+          1773596292
+        ],
+        "samples_ts": [
+          577.509,
+          573.004,
+          577.358
+        ]
+      },
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "0.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T14:29:39Z",
+        "avg_ns": 1646887462,
+        "stddev_ns": 9966016,
+        "avg_ts": 38.862131,
+        "stddev_ts": 0.234356,
+        "samples_ns": [
+          1658389220,
+          1641458528,
+          1640814638
+        ],
+        "samples_ts": [
+          38.5917,
+          38.9897,
+          39.005
+        ]
+      }
+    ],
+    "selected_single_metadata": {
+      "variant": "far-warp-q8-0-fp32",
+      "case": "v100-100k",
+      "run_id": "20261206-r1",
+      "command": [
+        "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/llama-bench",
+        "-m",
+        "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "-p",
+        "1024",
+        "-n",
+        "64",
+        "-d",
+        "100000",
+        "-ngl",
+        "99",
+        "-fa",
+        "on",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        "-b",
+        "2048",
+        "-ub",
+        "512",
+        "-t",
+        "24",
+        "-r",
+        "3",
+        "--progress",
+        "--verbose",
+        "-o",
+        "jsonl"
+      ],
+      "git_head": "6cd9a69af784667a65d254b5d0c6e885ff3123d5",
+      "working_tree": "",
+      "binary_identity": {
+        "llama-bench": {
+          "resolved_path": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/llama-bench",
+          "sha256": "527e2075cc6e81200ffbba2cadbcbba30f30a7df34819180b0a5635ed1e8e53b",
+          "bytes": 15992
+        },
+        "libllama-bench-impl.so": {
+          "resolved_path": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libllama-bench-impl.so",
+          "sha256": "5373dc0e629467222d328cad57dfee6aff564992541cd372ff57f93f55834422",
+          "bytes": 464384
+        },
+        "libllama.so.1": {
+          "resolved_path": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libllama.so.1.1.1",
+          "sha256": "34c9f0b43de865232a5ad1e9fe628e0f1bcf2d9fe7fe363d9f36018bc6fab87d",
+          "bytes": 6486472
+        },
+        "libggml-cuda.so.1": {
+          "resolved_path": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml-cuda.so.1.2.0",
+          "sha256": "a825b7969197881be1f6abf96a1c5b578ee1bc90d27349940384c3fbedf0d1ee",
+          "bytes": 78466200
+        },
+        "libggml-base.so.1": {
+          "resolved_path": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml-base.so.1.2.0",
+          "sha256": "f2183350577cb58bb941084e31bf9edeb09c0cb31a5c12f8b44630bbfbbdff5d",
+          "bytes": 988688
+        }
+      },
+      "gpu_before": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79, Tesla V100-SXM2-32GB, 125 MiB, 32768 MiB, 0 %, 37, 23.30 W, 135 MHz, 877 MHz",
+      "ldd": "\tlinux-vdso.so.1 (0x00007efd2b04b000)\n\tlibllama-bench-impl.so => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libllama-bench-impl.so (0x00007efd2afa1000)\n\tlibllama-common.so.1 => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libllama-common.so.1 (0x00007efd2a800000)\n\tlibllama.so.1 => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libllama.so.1 (0x00007efd2a200000)\n\tlibggml.so.1 => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml.so.1 (0x00007efd2af92000)\n\tlibggml-cpu.so.1 => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml-cpu.so.1 (0x00007efd2adb2000)\n\tlibggml-cuda.so.1 => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml-cuda.so.1 (0x00007efd25a00000)\n\tlibggml-base.so.1 => /home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin/libggml-base.so.1 (0x00007efd25921000)\n\tlibcuda.so.1 => /usr/lib/libcuda.so.1 (0x00007efd1fc00000)\n\tlibstdc++.so.6 => /usr/lib/libstdc++.so.6 (0x00007efd1f800000)\n\tlibm.so.6 => /usr/lib/libm.so.6 (0x00007efd1f6c9000)\n\tlibgcc_s.so.1 => /usr/lib/libgcc_s.so.1 (0x00007efd2a7d3000)\n\tlibc.so.6 => /usr/lib/libc.so.6 (0x00007efd1f400000)\n\tlibssl.so.4 => /usr/lib/libssl.so.4 (0x00007efd1fae4000)\n\tlibcrypto.so.4 => /usr/lib/libcrypto.so.4 (0x00007efd1ee00000)\n\t/lib64/ld-linux-x86-64.so.2 => /usr/lib64/ld-linux-x86-64.so.2 (0x00007efd2b04d000)\n\tlibgomp.so.1 => /usr/lib/libgomp.so.1 (0x00007efd2a779000)\n\tlibcudart.so.12 => /opt/cuda/lib64/libcudart.so.12 (0x00007efd1ea00000)\n\tlibcublas.so.12 => /opt/cuda/lib64/libcublas.so.12 (0x00007efd18200000)\n\tlibcublasLt.so.12 => /opt/cuda/lib64/libcublasLt.so.12 (0x00007efce5e00000)\n\tlibdl.so.2 => /usr/lib/libdl.so.2 (0x00007efd2a772000)\n\tlibpthread.so.0 => /usr/lib/libpthread.so.0 (0x00007efd2a76d000)\n\tlibrt.so.1 => /usr/lib/librt.so.1 (0x00007efd2a768000)\n\tlibz.so.1 => /usr/lib/libz.so.1 (0x00007efd25906000)\n\tlibbrotlienc.so.1 => /usr/lib/libbrotlienc.so.1 (0x00007efd1ed3b000)\n\tlibbrotlidec.so.1 => /usr/lib/libbrotlidec.so.1 (0x00007efd2a1f0000)\n\tlibzstd.so.1 => /usr/lib/libzstd.so.1 (0x00007efd2584c000)\n\tlibbrotlicommon.so.1 => /usr/lib/libbrotlicommon.so.1 (0x00007efd1f6a6000)\n",
+      "controlled_environment": {
+        "LD_LIBRARY_PATH": "/home/jirka/programy/inkling-bench-20261128/fp32-accum-20261205/inkling-tuning/far-attention-20261206/far-warp/bin:/opt/cuda/lib64",
+        "ACCUMULATION_FA_FP16": "0",
+        "LLAMA_INKLING_COMPACT_BIAS": "1",
+        "GGML_CUDA_INKLING_FA_IMPL": "auto",
+        "CUDA_VISIBLE_DEVICES": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79"
+      },
+      "removed_environment_keys": [],
+      "started_unix": 1796567240.4502273,
+      "exit_code": 0,
+      "seconds": 145.6782622539904,
+      "gpu_after": "GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79, Tesla V100-SXM2-32GB, 125 MiB, 32768 MiB, 100 %, 64, 71.30 W, 1530 MHz, 877 MHz",
+      "binary_unchanged": true
+    },
+    "selected_dual_fp32": [
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "60.00/40.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 1024,
+        "n_gen": 0,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T14:29:49Z",
+        "avg_ns": 1705542432,
+        "stddev_ns": 2201870,
+        "avg_ts": 600.396166,
+        "stddev_ts": 0.77458,
+        "samples_ns": [
+          1708064893,
+          1704005292,
+          1704557111
+        ],
+        "samples_ts": [
+          599.509,
+          600.937,
+          600.743
+        ]
+      },
+      {
+        "build_commit": "9ac525aa9",
+        "build_number": 13164,
+        "cpu_info": "AMD EPYC 7352 24-Core Processor",
+        "gpu_info": "Tesla V100-SXM2-32GB, NVIDIA GeForce RTX 2080 Ti",
+        "backends": "CUDA",
+        "model_filename": "/home/jirka/models/Inkling-2-Mini/Inkling-2-Mini-Q8_0.gguf",
+        "model_type": "inkling2_loop ?B Q8_0",
+        "model_size": 27808121856,
+        "model_n_params": 26070385152,
+        "n_batch": 2048,
+        "n_ubatch": 512,
+        "n_threads": 24,
+        "cpu_mask": "0x0",
+        "cpu_strict": false,
+        "poll": 50,
+        "type_k": "q8_0",
+        "type_v": "q8_0",
+        "n_gpu_layers": 99,
+        "n_cpu_moe": 0,
+        "split_mode": "layer",
+        "main_gpu": 0,
+        "no_kv_offload": false,
+        "flash_attn": 1,
+        "devices": "auto",
+        "tensor_split": "60.00/40.00",
+        "tensor_buft_overrides": "none",
+        "load_mode": "auto",
+        "lazy_mode": "auto",
+        "embeddings": false,
+        "no_op_offload": 0,
+        "no_host": false,
+        "repack": true,
+        "fit_target": 0,
+        "fit_min_ctx": 0,
+        "n_prompt": 0,
+        "n_gen": 64,
+        "n_depth": 100000,
+        "test_time": "2026-12-06T14:31:45Z",
+        "avg_ns": 1752752612,
+        "stddev_ns": 16456755,
+        "avg_ts": 36.516152,
+        "stddev_ts": 0.344672,
+        "samples_ns": [
+          1733805742,
+          1760967026,
+          1763485069
+        ],
+        "samples_ts": [
+          36.913,
+          36.3437,
+          36.2918
+        ]
+      }
+    ]
+  },
+  "validation": {
+    "V100": "59/59 indexed attention cases passed",
+    "RTX2080Ti": "59/59 indexed attention cases passed",
+    "integrated_long_and_shuffled": "Exact equality to frozen baseline outputs",
+    "build": "Selective rebuild from integrated source and relink against unchanged objects; indexed SM70 instruction stream matches measured candidate. Full clean build not repeated.",
+    "limitations": [
+      "Full model timing comparisons use earlier same-day controls, not interleaved full-model A/B runs.",
+      "Full model logits and quality for the new path were not independently tested.",
+      "Dual-GPU placement remains opt-in and its previous numerical differences are unchanged as a caveat.",
+      "No changes to FP16 TILE, generic MMA, or generation kernels."
+    ]
+  },
+  "evidence_sha256": {
+    "comparison.json": "6d79db588ad78a8dddae1842e8e1fd71ff49cce9e696abb2bb174a058bfa33a2",
+    "edge-comparison.json": "d3d2638985165227c6b6ee82ebd2c01e181afb1d4cc7fc586543b828b594b0da",
+    "integrated-instruction-proof.json": "daac955e68d97a0d79918e34b83ee1c039d034e5d5b55d58bb7472861ad7c79f",
+    "integrated-v100-regression.log": "6958e891410420bdb5c67096d82191a99ec18bed677e76876e5dd272261b0bcd",
+    "integrated-turing-regression.log": "65ee33d14c163ad77fd4336a5d4a65005b22e5e56f371232cb7a406bed28d1a5",
+    "integrated-long.jsonl": "a73deed0ce3e32181afcf8dbfad95d9f94918129eaa39db395e86358fef964dc",
+    "integrated-edge.jsonl": "60c06dcdeb60a333ddfd89f90eea1058f3347df871687075787849b7f779e172",
+    "fullmodel-dual-fp32-r1.jsonl": "429ba103cf426d1c37f27387829becac8488d1dd7bd7ebaf5ce2b653d4bbe2be",
+    "fullmodel-dual-fp32-r1.log": "d583cd11b49f4d048e851e7537933136dd4526ffddcdbe6e59b408eba786f0da",
+    "r2-far-wide64.log": "1477a0cab82c21f78c83829f70ab90815b797b701e657cb3487576341f2f96ff"
+  },
+  "integrated_source_sha256": "264fa7b45674234c9bd9aabd03cc0e88842a565b5db6a1152eaa16e2361879ed"
+}

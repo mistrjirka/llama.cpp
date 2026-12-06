@@ -1001,20 +1001,96 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
     } else { // not Turing mma or T_B_KQ::I > 8
         if constexpr (bias_indexed) {
             static_assert(ncols1 == cols_per_warp && ncols2 == 1, "indexed MMA requires one query head per tile");
+#if defined(VOLTA_MMA_AVAILABLE)
+            // The indexed launcher accepts complete 32-query tiles.
+            if (tile_bias.query_pos) {
+                const int jq0 = T_C_KQ::get_i(0);
+                const int jq1 = T_C_KQ::get_i(2);
+                const int32_t qp0 = tile_bias.query_pos[jq0];
+                const int32_t qp1 = tile_bias.query_pos[jq1];
+                const uint32_t extent = uint32_t(tile_bias.n_bins - 1);
+                const float * b0 = tile_bias.bias + jq0*tile_bias.query_stride;
+                const float * b1 = tile_bias.bias + jq1*tile_bias.query_stride;
+                // Each warp covers T_C_KQ::J keys per key group. Reduce
+                // their largest position, then verify every query in the
+                // 32-query tile is distant. No assumed physical row order.
+                static_assert(T_C_KQ::I == 32 && T_C_KQ::J == 8);
+                int32_t max_key = 0;
 #pragma unroll
-            for (int i00 = 0; i00 < nbatch_fa; i00 += np*T_C_KQ::J) {
-                const int i0 = i00 + (threadIdx.y % np)*T_C_KQ::J;
+                for (int i00 = 0; i00 < nbatch_fa; i00 += np*T_C_KQ::J) {
+                    const int i = i00 + (threadIdx.y % np)*T_C_KQ::J + (threadIdx.x & 7);
+                    const int k = k_VKQ_0 + i;
+                    if (i < k_VKQ_sup && k < tile_bias.n_keys) {
+                        max_key = max(max_key, tile_bias.bias_idxs[k]);
+                    }
+                }
 #pragma unroll
-                for (int l = 0; l < T_C_KQ::ne; ++l) {
-                    const int j = T_C_KQ::get_i(l);
-                    const int i = i0 + T_C_KQ::get_j(l);
-                    const int key = k_VKQ_0 + i;
-                    const float m = __half2float(tile_mask[j*(nbatch_fa + 8) + i]);
-                    float & score = KQ_C[i00/(np*T_C_KQ::J)].x[l];
-                    if (jt*ncols1 + j >= int(ne01.z) || i >= k_VKQ_sup || key >= tile_bias.n_keys || m == -INFINITY) {
-                        score = -INFINITY;
-                    } else {
-                        score += tile_bias.add(m, j, key);
+                for (int off = 4; off >= 1; off >>= 1) {
+                    max_key = max(max_key, __shfl_xor_sync(0xffffffffu, max_key, off));
+                }
+                const int32_t qp = tile_bias.query_pos[threadIdx.x];
+                const bool all_far = __all_sync(0xffffffffu,
+                    qp >= 0 && uint32_t(qp) >= extent && uint32_t(qp)-extent >= uint32_t(max_key));
+                if (all_far) {
+                    const float far0 = b0[extent], far1 = b1[extent];
+#pragma unroll
+                    for (int i00 = 0; i00 < nbatch_fa; i00 += np*T_C_KQ::J) {
+                        const int i0 = i00 + (threadIdx.y % np)*T_C_KQ::J;
+#pragma unroll
+                        for (int l = 0; l < T_C_KQ::ne; ++l) {
+                            const int j = T_C_KQ::get_i(l);
+                            const int i = i0 + T_C_KQ::get_j(l);
+                            const int key = k_VKQ_0 + i;
+                            const float m = __half2float(tile_mask[j*(nbatch_fa + 8) + i]);
+                            float & score = KQ_C[i00/(np*T_C_KQ::J)].x[l];
+                            if (jt*ncols1 + j >= int(ne01.z) || i >= k_VKQ_sup || key >= tile_bias.n_keys || m == -INFINITY) {
+                                score = -INFINITY;
+                            } else {
+                                score += m + ((l & 2) ? far1 : far0);
+                            }
+                        }
+                    }
+                } else {
+#pragma unroll
+                    for (int i00 = 0; i00 < nbatch_fa; i00 += np*T_C_KQ::J) {
+                        const int i0 = i00 + (threadIdx.y % np)*T_C_KQ::J;
+#pragma unroll
+                        for (int l = 0; l < T_C_KQ::ne; ++l) {
+                            const int j = T_C_KQ::get_i(l);
+                            const int i = i0 + T_C_KQ::get_j(l);
+                            const int key = k_VKQ_0 + i;
+                            const float m = __half2float(tile_mask[j*(nbatch_fa + 8) + i]);
+                            float & score = KQ_C[i00/(np*T_C_KQ::J)].x[l];
+                            if (jt*ncols1 + j >= int(ne01.z) || i >= k_VKQ_sup || key >= tile_bias.n_keys || m == -INFINITY) {
+                                score = -INFINITY;
+                            } else {
+                                const int32_t kp = tile_bias.bias_idxs[key];
+                                const int32_t qp = (l & 2) ? qp1 : qp0;
+                                const uint32_t dist = uint32_t(qp) - uint32_t(kp);
+                                const uint32_t bin = kp >= 0 && qp >= 0 && dist < extent ? dist : extent;
+                                score += m + ((l & 2) ? b1[bin] : b0[bin]);
+                            }
+                        }
+                    }
+                }
+            } else
+#endif // defined(VOLTA_MMA_AVAILABLE)
+            {
+#pragma unroll
+                for (int i00 = 0; i00 < nbatch_fa; i00 += np*T_C_KQ::J) {
+                    const int i0 = i00 + (threadIdx.y % np)*T_C_KQ::J;
+#pragma unroll
+                    for (int l = 0; l < T_C_KQ::ne; ++l) {
+                        const int j = T_C_KQ::get_i(l);
+                        const int i = i0 + T_C_KQ::get_j(l);
+                        const int key = k_VKQ_0 + i;
+                        const float m = __half2float(tile_mask[j*(nbatch_fa + 8) + i]);
+                        float & score = KQ_C[i00/(np*T_C_KQ::J)].x[l];
+                        if (jt*ncols1 + j >= int(ne01.z) || i >= k_VKQ_sup || key >= tile_bias.n_keys || m == -INFINITY) {
+                            score = -INFINITY;
+                        } else {
+                            score += tile_bias.add(m, j, key);
+                        }
                     }
                 }
             }
