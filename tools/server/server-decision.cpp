@@ -1723,6 +1723,12 @@ void server_decision_context::fill_task_joint(
     if (i_question != questions.size() || n_scores != n_options) {
         throw invalid;
     }
+    if (type == COMMON_DECISION_TYPE_CLEF) {
+        const char * pack = std::getenv("LLAMA_CLEF_PACK_EQUAL");
+        task.decision.pack_equal = !pack || std::string(pack) == "1";
+        task.decision.stateless = true;
+        task.params.cache_prompt = false;
+    }
 }
 
 //

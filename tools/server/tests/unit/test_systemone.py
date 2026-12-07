@@ -613,6 +613,40 @@ def test_systemone_clef():
     assert list(res.body["answers"]["q"]["probabilities"].keys()) == ["a", "b", "c"]
 
 
+def test_systemone_clef_parallel(monkeypatch):
+    global server
+    monkeypatch.setenv("LLAMA_CLEF_PACK_EQUAL", "1")
+    server = ServerPreset.tinydecision("clef")
+    server.n_slots = 4
+    server.n_batch = server.n_ubatch = 2048
+    server.server_continuous_batching = True
+    server.start()
+
+    states = [
+        f"Order {i} arrived damaged and the customer wants a replacement."
+        for i in range(4)
+    ]
+    # A different length must not be forced into the equal-length pack.
+    states.append(states[0] + " They also contacted technical support twice.")
+
+    def decide(state):
+        res = server.make_request("POST", "/v1/systemone", data={
+            "state": state, "questions": TEST_QUESTIONS,
+        })
+        assert res.status_code == 200
+        return res.body
+
+    serial = [decide(state) for state in states]
+    assert len({r["usage"]["input_tokens"] for r in serial[:4]}) == 1
+    assert serial[-1]["usage"]["input_tokens"] != serial[0]["usage"]["input_tokens"]
+    parallel = parallel_function_calls([(decide, (state,)) for state in states * 2])
+    for a, b in zip(serial * 2, parallel):
+        assert a["usage"] == b["usage"]
+        for qid in TEST_QUESTIONS:
+            # Batched GEMMs and attention may change floating-point rounding.
+            assert_answers_close(a["answers"][qid], b["answers"][qid], 0.02)
+
+
 @pytest.mark.parametrize("n_images,questions,status", [
     (2, {"q": {"type": "choice", "criteria": {"0": None, "1": None}}}, 200),
     (2, {"q": {"type": "noul"}}, 200),

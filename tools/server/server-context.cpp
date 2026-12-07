@@ -528,11 +528,17 @@ struct server_slot {
         return false;
     }
 
+    // Independent joint-head requests need unique span IDs in a shared batch.
+    int32_t decision_span_id(int32_t span) const {
+        return task->decision.pack_equal ?
+            (span - 1) * (int32_t) llama_n_seq_max(ctx_tgt) + id + 1 : span;
+    }
+
     // set the span and attn scope of the last entry from prompt token i
     void set_batch_decision(server_batch & batch, int32_t i) const {
         const auto & decision = task->decision;
         if (!decision.span.empty() && decision.span[i] != 0) {
-            batch.set_span(batch.size() - 1, decision.span[i], decision.span_types[decision.span[i] - 1]);
+            batch.set_span(batch.size() - 1, decision_span_id(decision.span[i]), decision.span_types[decision.span[i] - 1]);
         }
         if (!decision.attn_scope.empty()) {
             batch.set_attn_scope(batch.size() - 1, decision.attn_scope[i]);
@@ -542,9 +548,12 @@ struct server_slot {
     bool can_batch_with(server_slot & other_slot) const {
         GGML_ASSERT(task);
 
-        // a joint decision head reads the whole batch
+        // Only the sequence-aware Clef joint head can share a batch.
         if (!task->decision.span.empty() || !other_slot.task->decision.span.empty()) {
-            return false;
+            if (task->decision.span.empty() || other_slot.task->decision.span.empty() ||
+                    !task->decision.pack_equal || !other_slot.task->decision.pack_equal) {
+                return false;
+            }
         }
 
         // lfm3 d1 has no memory, its prompt is read as one flat ubatch and the short convs would mix the sequences
@@ -2648,7 +2657,7 @@ private:
                 if (decision.span_types[i] != LLAMA_POOL_SPAN_TYPE_DECISION_OPTION) {
                     continue;
                 }
-                const float * embd = llama_get_embeddings_pool_span(slot.ctx_tgt, i + 1);
+                const float * embd = llama_get_embeddings_pool_span(slot.ctx_tgt, slot.decision_span_id(i + 1));
                 if (embd == nullptr) {
                     send_error(slot, "failed to get embeddings", ERROR_TYPE_SERVER);
                     return;
@@ -4689,7 +4698,8 @@ private:
                     if (!slot.can_split()) {
                         // cannot fit the prompt in the current batch - will try next iter
                         // with non-causal attention the whole batch must fit in one ubatch, see llama_decode
-                        const int32_t n_batch_max = llama_get_causal_attn(ctx_tgt) ? n_batch : std::min(n_batch, n_ubatch);
+                        const int32_t n_batch_max = llama_get_causal_attn(ctx_tgt) && llama_get_memory(ctx_tgt) ?
+                            n_batch : std::min(n_batch, n_ubatch);
                         if (batch.size() + slot.task->n_tokens() > n_batch_max) {
                             return;
                         }

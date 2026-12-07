@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 void llama_clef_head::load_hparams(llama_model_loader & ml, llama_hparams & hparams) {
     ml.get_key(LLM_KV_DECISION_ROUTING_BLOCK_COUNT, n_layer_routing);
@@ -125,6 +126,7 @@ struct clef_spans {
         int32_t type; // noul, choice, score
         int32_t start;
         int32_t end;
+        llama_seq_id seq;
     };
     struct option {
         int32_t question;
@@ -139,27 +141,29 @@ struct clef_spans {
 
 // see llama_batch_ext_set_pool_span_type()
 // if no usable spans, return one empty question and one empty option
-static clef_spans clef_get_spans(const llama_ubatch & ubatch) {
+static clef_spans clef_get_spans(const llama_ubatch & ubatch, bool allow_multi) {
     clef_spans res;
     std::vector<bool> has_option;
 
     const auto spans = llama_ubatch_get_spans(ubatch);
 
-    // TODO: support multiple sequences
-    bool ok = !spans.empty() && ubatch.token != nullptr && ubatch.n_seqs_unq == 1;
+    bool ok = !spans.empty() && ubatch.token != nullptr && (allow_multi || ubatch.n_seqs_unq == 1);
+    std::set<llama_seq_id> question_seqs;
 
     for (size_t i = 0; ok && i < spans.size(); i++) {
         const auto & span = spans[i];
+        const auto seq = ubatch.seq_id[span.start][0];
         switch (span.type) {
             case LLAMA_POOL_SPAN_TYPE_DECISION_QUESTION_NOUL:
             case LLAMA_POOL_SPAN_TYPE_DECISION_QUESTION_CHOICE:
             case LLAMA_POOL_SPAN_TYPE_DECISION_QUESTION_SCORE:
-                res.questions.push_back({ span.type - LLAMA_POOL_SPAN_TYPE_DECISION_QUESTION_NOUL, span.start, span.end });
+                res.questions.push_back({ span.type - LLAMA_POOL_SPAN_TYPE_DECISION_QUESTION_NOUL, span.start, span.end, seq });
+                question_seqs.insert(seq);
                 res.span_option.push_back(-1);
                 has_option.push_back(false);
                 break;
             case LLAMA_POOL_SPAN_TYPE_DECISION_OPTION:
-                ok = !res.questions.empty();
+                ok = !res.questions.empty() && res.questions.back().seq == seq;
                 if (ok) {
                     res.span_option.push_back(res.options.size());
                     res.options.push_back({ (int32_t) res.questions.size() - 1, span.start, span.end });
@@ -177,47 +181,94 @@ static clef_spans clef_get_spans(const llama_ubatch & ubatch) {
     }
 
     // each question needs an option
-    res.valid = ok && !res.questions.empty() && std::find(has_option.begin(), has_option.end(), false) == has_option.end();
+    res.valid = ok && !res.questions.empty() && question_seqs.size() == ubatch.n_seqs_unq &&
+        std::find(has_option.begin(), has_option.end(), false) == has_option.end();
     if (!res.valid) {
         res.questions.clear();
         res.options.clear();
-        res.questions.push_back({ 0, 0, 0 });
+        res.questions.push_back({ 0, 0, 0, ubatch.seq_id_unq[0] });
         res.options.push_back({ 0, 0, 0 });
         res.span_option.assign(spans.size(), -1);
     }
     return res;
 }
 
-// the head always has the max number of spans, so its graph depends only on n_tokens
-// each span has 1 token or more and each question has an option, so there is always a spare question for the padding options
-static size_t clef_n_questions(int64_t n_tokens) { return n_tokens / 2 + 1; }
-static size_t clef_n_options  (int64_t n_tokens) { return std::max<int64_t>(n_tokens - 1, 1); }
+// Use the actual number of spans for real requests. Keep one spare question
+// for the padding row. Graph reservation still uses the original upper bound.
+static std::pair<size_t, size_t> clef_head_shape(const llama_ubatch & ubatch, bool allow_multi) {
+    const char * compact = std::getenv("LLAMA_CLEF_COMPACT_HEAD");
+    if (allow_multi && (!compact || std::string(compact) == "1") && ubatch.span) {
+        const auto spans = clef_get_spans(ubatch, allow_multi);
+        if (spans.valid) {
+            return {spans.questions.size() + 1, spans.options.size()};
+        }
+    }
+    return {ubatch.n_tokens / 2 + 1, std::max<int64_t>(ubatch.n_tokens - 1, 1)};
+}
 
 // pooling matrices and indices computed from the spans
 class llama_clef_head::input_decision : public llm_graph_input_i {
 public:
-    input_decision(const llama_ubatch & ubatch) :
-        n_tokens(ubatch.n_tokens), n_questions(clef_n_questions(n_tokens)), n_options(clef_n_options(n_tokens)) {}
+    input_decision(const llama_ubatch & ubatch, bool allow_multi) :
+        input_decision(ubatch, clef_head_shape(ubatch, allow_multi), allow_multi) {}
+
+    input_decision(const llama_ubatch & ubatch, std::pair<size_t, size_t> shape, bool allow_multi) :
+        n_tokens(ubatch.n_tokens), n_questions(shape.first), n_options(shape.second),
+        allow_multi(allow_multi), multi(allow_multi && ubatch.n_seqs_unq > 1) {}
 
     void set_input(const llama_ubatch * ubatch) override {
         // a batch of embeddings has no token ids, and no usable spans
         const std::vector<llama_token> no_tokens(ubatch->token ? 0 : n_tokens, 0);
         ggml_backend_tensor_set(tokens, ubatch->token ? ubatch->token : no_tokens.data(), 0, n_tokens * sizeof(llama_token));
 
-        auto spans = clef_get_spans(*ubatch);
+        auto spans = clef_get_spans(*ubatch, allow_multi);
         const int32_t n_q_used = spans.questions.size();
         GGML_ASSERT((size_t) n_q_used < n_questions && spans.options.size() <= n_options);
         GGML_ASSERT(spans.span_option.size() <= (size_t) n_tokens);
 
         // the padding options belong to the first padding question, the questions do not read the padding questions
-        spans.questions.resize(n_questions, { 0, 0, 0 });
+        spans.questions.resize(n_questions, { 0, 0, 0, spans.questions.front().seq });
         spans.options.resize(n_options, { n_q_used, 0, 0 });
 
-        std::vector<float> q_mask(n_questions * n_questions, 0.0f);
+        std::vector<float> q_mask(n_questions * n_questions, -INFINITY);
         for (size_t i = 0; i < n_questions; i++) {
-            std::fill(q_mask.begin() + i * n_questions + n_q_used, q_mask.begin() + (i + 1) * n_questions, -INFINITY);
+            for (int32_t j = 0; j < n_q_used; j++) {
+                if (spans.questions[i].seq == spans.questions[j].seq) {
+                    q_mask[i * n_questions + j] = 0.0f;
+                }
+            }
         }
         ggml_backend_tensor_set(question_mask, q_mask.data(), 0, ggml_nbytes(question_mask));
+
+        if (multi) {
+            std::map<llama_seq_id, int32_t> last;
+            for (int32_t j = 0; j < n_tokens; ++j) {
+                last[ubatch->seq_id[j][0]] = j;
+            }
+            std::vector<int32_t> global_data(n_questions);
+            std::vector<float> q_cross(n_tokens * n_questions, -INFINITY);
+            std::vector<float> o_cross(n_tokens * n_options, -INFINITY);
+            for (size_t i = 0; i < n_questions; ++i) {
+                const auto seq = spans.questions[i].seq;
+                global_data[i] = last.at(seq);
+                for (int32_t j = 0; j < n_tokens; ++j) {
+                    if (ubatch->seq_id[j][0] == seq) {
+                        q_cross[i * n_tokens + j] = 0.0f;
+                    }
+                }
+            }
+            for (size_t i = 0; i < n_options; ++i) {
+                const auto seq = spans.questions[spans.options[i].question].seq;
+                for (int32_t j = 0; j < n_tokens; ++j) {
+                    if (ubatch->seq_id[j][0] == seq) {
+                        o_cross[i * n_tokens + j] = 0.0f;
+                    }
+                }
+            }
+            ggml_backend_tensor_set(global_rows, global_data.data(), 0, ggml_nbytes(global_rows));
+            ggml_backend_tensor_set(question_cross_mask, q_cross.data(), 0, ggml_nbytes(question_cross_mask));
+            ggml_backend_tensor_set(option_cross_mask, o_cross.data(), 0, ggml_nbytes(option_cross_mask));
+        }
 
         // scores are NaN if the spans cannot be used
         const float status_data = spans.valid || ubatch->span == nullptr ? 0.0f : NAN;
@@ -263,7 +314,9 @@ public:
 
     bool can_reuse(const llm_graph_params & params) override {
         // the values are computed again in set_input(), only the shapes must match
-        return params.ubatch.n_tokens == (uint32_t) n_tokens;
+        return params.ubatch.n_tokens == (uint32_t) n_tokens &&
+            (allow_multi && params.ubatch.n_seqs_unq > 1) == multi &&
+            clef_head_shape(params.ubatch, allow_multi) == std::make_pair(n_questions, n_options);
     }
 
     ggml_tensor * tokens          = nullptr; // I32 [n_tokens]
@@ -275,10 +328,15 @@ public:
     ggml_tensor * question_mask   = nullptr; // F32 [n_questions, n_questions], -inf for the padding questions
     ggml_tensor * status          = nullptr; // F32 [1], added to the scores: 0, or NaN on invalid input
     ggml_tensor * span_option     = nullptr; // I32 [n_tokens], n_tokens is the max number of spans
+    ggml_tensor * global_rows     = nullptr; // I32 [n_questions], final token of each question's request
+    ggml_tensor * question_cross_mask = nullptr; // F32 [n_tokens, n_questions]
+    ggml_tensor * option_cross_mask   = nullptr; // F32 [n_tokens, n_options]
 
     const int64_t n_tokens;
     const size_t  n_questions;
     const size_t  n_options;
+    const bool    allow_multi;
+    const bool    multi;
 };
 
 // the backbone is copied from llama_model_qwen35::graph, without the memory module
@@ -442,23 +500,24 @@ ggml_tensor * llama_model_clef::graph::build_layer_attn_linear(
     const int64_t num_k_heads = hparams.ssm_n_group;
     const int64_t num_v_heads = hparams.ssm_dt_rank;
     const int64_t head_v_dim  = d_inner / num_v_heads;
-    const int64_t n_seqs      = 1;
+    const int64_t n_seqs      = ubatch.equal_seqs() ? ubatch.n_seqs : 1;
+    const int64_t seq_tokens  = n_tokens / n_seqs;
 
     ggml_tensor * qkv_mixed = build_lora_mm(layer.wqkv, cur);
-    qkv_mixed = ggml_reshape_3d(ctx0, qkv_mixed, qkv_mixed->ne[0], n_tokens, n_seqs);
+    qkv_mixed = ggml_reshape_3d(ctx0, qkv_mixed, qkv_mixed->ne[0], seq_tokens, n_seqs);
 
     ggml_tensor * z = build_lora_mm(layer.wqkv_gate, cur);
 
     ggml_tensor * beta = build_lora_mm(layer.ssm_beta, cur);
-    beta = ggml_reshape_4d(ctx0, beta, 1, num_v_heads, n_tokens, n_seqs);
+    beta = ggml_reshape_4d(ctx0, beta, 1, num_v_heads, seq_tokens, n_seqs);
     beta = ggml_sigmoid(ctx0, beta);
 
     ggml_tensor * alpha = build_lora_mm(layer.ssm_alpha, cur);
-    alpha = ggml_reshape_3d(ctx0, alpha, num_v_heads, n_tokens, n_seqs);
+    alpha = ggml_reshape_3d(ctx0, alpha, num_v_heads, seq_tokens, n_seqs);
 
     ggml_tensor * gate = ggml_softplus(ctx0, ggml_add(ctx0, alpha, layer.ssm_dt));
     gate = ggml_mul(ctx0, gate, layer.ssm_a);
-    gate = ggml_reshape_4d(ctx0, gate, 1, num_v_heads, n_tokens, n_seqs);
+    gate = ggml_reshape_4d(ctx0, gate, 1, num_v_heads, seq_tokens, n_seqs);
 
     const int64_t conv_kernel_size = layer.ssm_conv1d->ne[0];
     const int64_t conv_channels    = d_inner + 2 * num_k_heads * head_k_dim;
@@ -472,14 +531,14 @@ ggml_tensor * llama_model_clef::graph::build_layer_attn_linear(
     const int64_t qkv_dim = head_k_dim * num_k_heads * 2 + head_v_dim * num_v_heads;
     const int64_t nb1_qkv = ggml_row_size(conv_out->type, qkv_dim);
 
-    ggml_tensor * q_conv = ggml_view_4d(ctx0, conv_out, head_k_dim, num_k_heads, n_tokens, n_seqs,
-            ggml_row_size(conv_out->type, head_k_dim), nb1_qkv, nb1_qkv * n_tokens,
+    ggml_tensor * q_conv = ggml_view_4d(ctx0, conv_out, head_k_dim, num_k_heads, seq_tokens, n_seqs,
+            ggml_row_size(conv_out->type, head_k_dim), nb1_qkv, nb1_qkv * seq_tokens,
             0);
-    ggml_tensor * k_conv = ggml_view_4d(ctx0, conv_out, head_k_dim, num_k_heads, n_tokens, n_seqs,
-            ggml_row_size(conv_out->type, head_k_dim), nb1_qkv, nb1_qkv * n_tokens,
+    ggml_tensor * k_conv = ggml_view_4d(ctx0, conv_out, head_k_dim, num_k_heads, seq_tokens, n_seqs,
+            ggml_row_size(conv_out->type, head_k_dim), nb1_qkv, nb1_qkv * seq_tokens,
             head_k_dim * num_k_heads * ggml_element_size(conv_out));
-    ggml_tensor * v_conv = ggml_view_4d(ctx0, conv_out, head_v_dim, num_v_heads, n_tokens, n_seqs,
-            ggml_row_size(conv_out->type, head_v_dim), nb1_qkv, nb1_qkv * n_tokens,
+    ggml_tensor * v_conv = ggml_view_4d(ctx0, conv_out, head_v_dim, num_v_heads, seq_tokens, n_seqs,
+            ggml_row_size(conv_out->type, head_v_dim), nb1_qkv, nb1_qkv * seq_tokens,
             ggml_row_size(conv_out->type, 2 * head_k_dim * num_k_heads));
 
     q_conv = build_gdn_l2_norm(ctx0, q_conv, hparams.f_norm_rms_eps);
@@ -491,11 +550,11 @@ ggml_tensor * llama_model_clef::graph::build_layer_attn_linear(
     cb(output, "attn_output", il);
 
     // gated normalization
-    ggml_tensor * z_4d = ggml_reshape_4d(ctx0, z, head_v_dim, num_v_heads, n_tokens, n_seqs);
+    ggml_tensor * z_4d = ggml_reshape_4d(ctx0, z, head_v_dim, num_v_heads, seq_tokens, n_seqs);
     output = build_norm(output, layer.ssm_norm, nullptr, LLM_NORM_RMS, il);
     output = ggml_mul(ctx0, output, ggml_silu(ctx0, z_4d));
 
-    output = ggml_reshape_3d(ctx0, output, head_v_dim * num_v_heads, n_tokens, n_seqs);
+    output = ggml_reshape_3d(ctx0, output, head_v_dim * num_v_heads, seq_tokens, n_seqs);
 
     cur = build_lora_mm(layer.ssm_out, output);
     cb(cur, "linear_attn_out", il);
@@ -551,7 +610,7 @@ ggml_tensor * llama_clef_head::build(const llm_graph_context & ctx, ggml_tensor 
     const int64_t n_embd   = hidden->ne[0];
     const int64_t n_tokens = hidden->ne[1];
 
-    auto inp_ptr = std::make_unique<input_decision>(ctx.ubatch);
+    auto inp_ptr = std::make_unique<input_decision>(ctx.ubatch, ctx.model.arch == LLM_ARCH_CLEF);
     auto * inp   = inp_ptr.get();
     ctx.res->add_input(std::move(inp_ptr));
 
@@ -571,6 +630,14 @@ ggml_tensor * llama_clef_head::build(const llm_graph_context & ctx, ggml_tensor 
     }
     inp->span_option = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
     ggml_set_input(inp->span_option);
+    if (inp->multi) {
+        inp->global_rows = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_questions);
+        inp->question_cross_mask = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_tokens, n_questions);
+        inp->option_cross_mask = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_tokens, n_options);
+        for (auto * t : {inp->global_rows, inp->question_cross_mask, inp->option_cross_mask}) {
+            ggml_set_input(t);
+        }
+    }
 
     hidden = build_head_norm(ctx, hidden, hidden_norm);
 
@@ -579,7 +646,9 @@ ggml_tensor * llama_clef_head::build(const llm_graph_context & ctx, ggml_tensor 
     const int64_t n_embd_h = memory->ne[0];
 
     // hidden state of the last token
-    ggml_tensor * global = ggml_view_2d(ctx0, hidden, n_embd, 1, hidden->nb[1], (n_tokens - 1) * hidden->nb[1]);
+    ggml_tensor * global = inp->multi ?
+        ggml_get_rows(ctx0, hidden, inp->global_rows) :
+        ggml_view_2d(ctx0, hidden, n_embd, 1, hidden->nb[1], (n_tokens - 1) * hidden->nb[1]);
 
     // mean of the hidden states over each span
     ggml_tensor * hidden_t = ggml_cont(ctx0, ggml_transpose(ctx0, hidden));
@@ -602,7 +671,7 @@ ggml_tensor * llama_clef_head::build(const llm_graph_context & ctx, ggml_tensor 
         ggml_tensor * cur = build_head_attn(ctx,
                 build_head_norm(ctx, options, layer.cross_norm),
                 build_head_norm(ctx, memory,  layer.cross_norm_kv),
-                layer.cross_attn);
+                layer.cross_attn, inp->option_cross_mask);
         options = ggml_add(ctx0, options, cur);
         options = ggml_add(ctx0, options, build_head_ffn(ctx, options, layer));
     }
@@ -631,7 +700,7 @@ ggml_tensor * llama_clef_head::build(const llm_graph_context & ctx, ggml_tensor 
         fields = ggml_add(ctx0, fields, build_head_attn(ctx, cur, cur, layer.self_attn, inp->question_mask));
 
         cur = build_head_norm(ctx, fields, layer.cross_norm);
-        fields = ggml_add(ctx0, fields, build_head_attn(ctx, cur, memory, layer.cross_attn));
+        fields = ggml_add(ctx0, fields, build_head_attn(ctx, cur, memory, layer.cross_attn, inp->question_cross_mask));
 
         fields = ggml_add(ctx0, fields, build_head_ffn(ctx, fields, layer));
     }

@@ -2029,9 +2029,48 @@ int llama_context::encode(const llama_batch_ext & batch_inp) {
 
     const uint32_t n_tokens = balloc->get_n_tokens();
 
-    // [TAG_NO_CACHE_PAD]
-    // TODO: add new split mode where we pad the input sequences so that ubatch.equal_seqs == true
-    const llama_ubatch ubatch = balloc->split_simple(n_tokens);
+    // Clef's convolution and recurrent layers require complete equal-length
+    // independent sequences. Keep the original order for span output lookup.
+    bool clef_pack = false;
+    if (model.arch == LLM_ARCH_CLEF) {
+        std::map<llama_seq_id, uint32_t> lengths;
+        llama_seq_id previous = -1;
+        bool independent = true;
+        for (const auto & t : batch_inp.tokens) {
+            if (t.seq_ids.size() != 1) {
+                independent = false;
+                break;
+            }
+            const auto id = *t.seq_ids.begin();
+            if (id != previous && lengths.count(id)) {
+                independent = false;
+                break;
+            }
+            ++lengths[id];
+            previous = id;
+        }
+        if (!independent || lengths.size() > 1) {
+            if (!independent || !balloc->has_spans() ||
+                    !std::all_of(lengths.begin(), lengths.end(), [&](const auto & kv) {
+                        return kv.second == lengths.begin()->second;
+                    })) {
+                LLAMA_LOG_ERROR("%s: Clef requires complete independent equal-length sequences with spans\n", __func__);
+                return -1;
+            }
+            clef_pack = true;
+        }
+    }
+
+    const llama_ubatch ubatch = clef_pack ?
+        balloc->split_equal(n_tokens, false, 0) : balloc->split_simple(n_tokens);
+    if (clef_pack) {
+        if (ubatch.n_tokens != n_tokens || !ubatch.equal_seqs() || ubatch.n_seqs != ubatch.n_seqs_unq) {
+            LLAMA_LOG_ERROR("%s: Clef packing did not retain complete sequences\n", __func__);
+            return -1;
+        }
+        LLAMA_LOG_INFO("%s: packed %u independent Clef decisions, %u tokens\n",
+                __func__, ubatch.n_seqs_unq, ubatch.n_tokens);
+    }
 
     // micro-batching is not possible for non-causal encoding, so we process the batch in a single shot
     if (n_tokens > cparams.n_ubatch) {
