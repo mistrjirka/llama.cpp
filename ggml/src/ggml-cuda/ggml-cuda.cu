@@ -5129,7 +5129,36 @@ static bool ggml_backend_cuda_handles_host_input(ggml_backend_t backend, const g
         size_t(op->ne[2]) * sizeof(int32_t) <= ggml_cuda_info().devices[ctx->device].smpbo;
 }
 
+// Optional device capability queries, also usable by dynamic-backend clients.
+static int ggml_backend_cuda_device_get_cc(ggml_backend_dev_t dev) {
+#if defined(GGML_USE_HIP) || defined(GGML_USE_MUSA)
+    GGML_UNUSED(dev);
+    return 0;
+#else
+    const auto * ctx = static_cast<const ggml_backend_cuda_device_context *>(dev->context);
+    return ggml_cuda_info().devices[ctx->device].cc;
+#endif
+}
+
+static bool ggml_backend_cuda_device_has_d72_batch(ggml_backend_dev_t dev) {
+    if (ggml_backend_cuda_device_get_cc(dev) != GGML_CUDA_CC_VOLTA) {
+        return false;
+    }
+    const char * env = std::getenv("GGML_CUDA_VOLTA_D72_FA");
+#ifdef GGML_CUDA_FA_FP32_ACC
+    return env && std::atoi(env) == 2;
+#else
+    return !env || std::atoi(env) == 2;
+#endif
+}
+
 static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+    if (strcmp(name, "ggml_backend_cuda_device_get_cc") == 0) {
+        return (void *) ggml_backend_cuda_device_get_cc;
+    }
+    if (strcmp(name, "ggml_backend_cuda_device_has_d72_batch") == 0) {
+        return (void *) ggml_backend_cuda_device_has_d72_batch;
+    }
     if (strcmp(name, "ggml_backend_handles_host_input") == 0) {
         return (void *) ggml_backend_cuda_handles_host_input;
     }

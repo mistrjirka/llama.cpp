@@ -78,7 +78,7 @@ ggml_tensor * mtmd_graph::build_mm(ggml_tensor * w, ggml_tensor * x) const {
     }
     const char * flat_env = std::getenv("LLAMA_VISION_BATCH_FLAT_GEMM");
     if (proj_type == PROJECTOR_TYPE_QWEN3VL && support_batch() &&
-            flat_env && std::atoi(flat_env) == 1 &&
+            (flat_env ? std::atoi(flat_env) == 1 : true) &&
             w->ne[2] == 1 && w->ne[3] == 1 && x->ne[2] > 1 && x->ne[3] == 1 &&
             ggml_is_contiguous(x)) {
         const int64_t n_pos = x->ne[1], n_images = x->ne[2];

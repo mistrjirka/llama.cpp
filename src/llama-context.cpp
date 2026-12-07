@@ -2428,18 +2428,24 @@ int llama_context::decode(const llama_batch_ext & batch_inp, bool mtp_cache_only
     // handle any pending shifts/copies
     memory_update(false);
 
-    // Experimental complete, equal-length noncausal decision sequences.
+    // Complete, equal-length independent noncausal decision sequences.
     // The usual noncausal path splits by sequence. Packing is only valid
     // when the equal-sequence splitter can keep every input complete.
     bool pack_equal_decisions = false;
     const char * pack_env = std::getenv("LLAMA_NONCAUSAL_PACK_EQUAL");
     char protocol[16] = {};
-    if (pack_env && std::strcmp(pack_env, "1") == 0 &&
-            hybrid_kv && model.arch == LLM_ARCH_QWEN35 &&
+    char decision_type[32] = {};
+    const bool packable_model = model.arch == LLM_ARCH_QWEN35 &&
+        llama_model_meta_val_str(&model, "qwen35.decision.type",
+            decision_type, sizeof(decision_type)) > 0 &&
+        (std::strcmp(decision_type, "vllm-d3") == 0 ||
+         (std::strcmp(decision_type, "pplx-decider") == 0 &&
+          llama_model_meta_val_str(&model, "qwen35.decision.protocol_version",
+            protocol, sizeof(protocol)) > 0 && std::strcmp(protocol, "4") == 0));
+    if ((!pack_env || std::strcmp(pack_env, "1") == 0) &&
+            hybrid_kv && packable_model &&
             !cparams.causal_attn && !output_all && !layer_first && !has_samplers &&
-            cparams.n_rs_seq == 0 && n_tokens_all <= cparams.n_ubatch &&
-            llama_model_meta_val_str(&model, "qwen35.decision.protocol_version",
-                protocol, sizeof(protocol)) > 0 && std::strcmp(protocol, "4") == 0) {
+            cparams.n_rs_seq == 0 && n_tokens_all <= cparams.n_ubatch) {
         struct seq_stats {
             uint32_t count = 0;
             uint32_t outputs = 0;

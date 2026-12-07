@@ -33,6 +33,7 @@ struct server_decision_question {
 struct server_decision_context {
     common_decision_type type = COMMON_DECISION_TYPE_NONE;
     bool pplx_protocol_v4 = false; // noncausal joint-chunked-readout checkpoint
+    bool independent_noncausal = false; // full prompt must be reevaluated for each question
 
     // read the "<arch>.decision.*" metadata, type stays NONE if the model has none
     void init(const llama_model * model);

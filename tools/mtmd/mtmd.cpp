@@ -4601,6 +4601,14 @@ int32_t mtmd_batch_add_chunk(mtmd_batch * batch, const mtmd_input_chunk * chunk)
         if (!still(first_chunk) || !still(chunk)) {
             return 3;
         }
+        // Automatic batching helps small images; larger-image batches
+        // showed no gain. Keep the explicit experimental override.
+        const char * batch_env = std::getenv("LLAMA_VISION_BATCH");
+        if (!batch_env && (mtmd_input_chunk_get_n_tokens(chunk) > 256 ||
+                mtmd_input_chunk_get_n_tokens(first_chunk) > 256 ||
+                batch->entries.size() >= 4)) {
+            return 2;
+        }
     }
     if (first_chunk->can_batch_with(*chunk)) {
         batch->entries.push_back(chunk);

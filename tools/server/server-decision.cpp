@@ -60,6 +60,9 @@ void server_decision_context::init(const llama_model * model) {
         strict_payload = true;
     }
 
+    independent_noncausal = pplx_protocol_v4 ||
+        (model_type == COMMON_DECISION_TYPE_VLLM_D3 &&
+         decision_meta_str(model, "qwen35.attention.causal") == "false");
     vocab = llama_model_get_vocab(model);
     if (pplx_protocol_v4) {
         const auto marker = common_tokenize(vocab, "<|fim_suffix|>", false, true);
@@ -1284,9 +1287,9 @@ void server_decision_context::fill_task(
         // lev reads the ratings of a noul question at its first labels, not at the digits
         task.decision.labels.assign(labels.begin(), labels.begin() + n_outputs(question));
     }
-    if (pplx_protocol_v4) {
+    if (independent_noncausal) {
         const char * pack = std::getenv("LLAMA_NONCAUSAL_PACK_EQUAL");
-        task.decision.pack_equal = pack && std::string(pack) == "1";
+        task.decision.pack_equal = !pack || std::string(pack) == "1";
         task.decision.no_batching = !task.decision.pack_equal;
         task.decision.stateless = true;
         task.params.cache_prompt = false;

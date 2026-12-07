@@ -1,0 +1,133 @@
+{
+  "clef_256": {
+    "control_ms": 659.0585917272728,
+    "auto_ms": 590.9869513636364,
+    "choice_agree": 11,
+    "max_probability_difference": 0.010037486520725808
+  },
+  "clef_1024": {
+    "control_ms": 1785.8596756363636,
+    "auto_ms": 1432.947006181818,
+    "choice_agree": 11,
+    "max_probability_difference": 0.0338446990388184
+  },
+  "defaults-d3-v100-0-256-p8-r1": {
+    "status": "passed",
+    "model": "d3",
+    "gpu": "v100",
+    "pack": "0",
+    "parallel": 8,
+    "concurrent_max_prob_diff": 0.0,
+    "joint_max_prob_diff": 0.0,
+    "unequal_max_prob_diff": 0.0,
+    "decisions_per_s": 1.916257858774176
+  },
+  "defaults-d3-v100-auto-256-p8-r1": {
+    "status": "passed",
+    "model": "d3",
+    "gpu": "v100",
+    "pack": "auto",
+    "parallel": 8,
+    "concurrent_max_prob_diff": 0.00017718695836144854,
+    "joint_max_prob_diff": 1.1031556236620887e-05,
+    "unequal_max_prob_diff": 0.0,
+    "decisions_per_s": 2.3727521655423285
+  },
+  "defaults-pplx-v100-auto-256-p8-r1": {
+    "status": "passed",
+    "model": "pplx",
+    "gpu": "v100",
+    "pack": "auto",
+    "parallel": 8,
+    "concurrent_max_prob_diff": 0.0006394238810711883,
+    "joint_max_prob_diff": 7.660286054742005e-05,
+    "unequal_max_prob_diff": 0.0,
+    "decisions_per_s": 2.9116065115754948
+  },
+  "defaults-d3-turing-auto-256-p4-r2": {
+    "status": "passed",
+    "model": "d3",
+    "gpu": "turing",
+    "pack": "auto",
+    "parallel": 4,
+    "concurrent_max_prob_diff": 0.0010863961796430122,
+    "joint_max_prob_diff": 0.0002482555942077136,
+    "unequal_max_prob_diff": 0.0,
+    "decisions_per_s": 2.0946113122809327
+  },
+  "defaults-pplx-v100-auto-256-p4-unified-r2": {
+    "status": "passed",
+    "model": "pplx",
+    "gpu": "v100",
+    "pack": "auto",
+    "parallel": 4,
+    "concurrent_max_prob_diff": 0.0008957582507910233,
+    "joint_max_prob_diff": 0.0009502463468770428,
+    "unequal_max_prob_diff": 0.0,
+    "decisions_per_s": 2.730128308570402
+  },
+  "encoder_v100": [
+    {
+      "batch": 1,
+      "tokens": 256,
+      "embd": 5120,
+      "ms_per_image": 35.9165875,
+      "images_per_s": 27.8422887,
+      "max_relative_l2": 0,
+      "max_abs": 0,
+      "exact_images_min": 8
+    },
+    {
+      "batch": 2,
+      "tokens": 256,
+      "embd": 5120,
+      "ms_per_image": 33.7980056,
+      "images_per_s": 29.5875446,
+      "max_relative_l2": 9.46861859e-06,
+      "max_abs": 0.00253295898,
+      "exact_images_min": 0
+    },
+    {
+      "batch": 4,
+      "tokens": 256,
+      "embd": 5120,
+      "ms_per_image": 32.3294337,
+      "images_per_s": 30.9315656,
+      "max_relative_l2": 9.46861859e-06,
+      "max_abs": 0.00253295898,
+      "exact_images_min": 0
+    }
+  ],
+  "encoder_turing": [
+    {
+      "batch": 1,
+      "tokens": 256,
+      "embd": 5120,
+      "ms_per_image": 98.4400255,
+      "images_per_s": 10.1584695,
+      "max_relative_l2": 0,
+      "max_abs": 0,
+      "exact_images_min": 8
+    },
+    {
+      "batch": 2,
+      "tokens": 256,
+      "embd": 5120,
+      "ms_per_image": 93.0048724,
+      "images_per_s": 10.7521249,
+      "max_relative_l2": 0.000763694228,
+      "max_abs": 0.378265381,
+      "exact_images_min": 0
+    },
+    {
+      "batch": 4,
+      "tokens": 256,
+      "embd": 5120,
+      "ms_per_image": 88.3806021,
+      "images_per_s": 11.3147,
+      "max_relative_l2": 0.000913342685,
+      "max_abs": 0.394096375,
+      "exact_images_min": 0
+    }
+  ]
+}

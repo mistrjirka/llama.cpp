@@ -553,7 +553,7 @@ struct server_slot {
             return false;
         }
 
-        // The opt-in v4 path is restricted to complete independent
+        // Noncausal decision packing is restricted to complete independent
         // equal-length prompts. The core decoder independently verifies
         // sequence boundaries and falls back to one sequence per ubatch
         // when its stricter packing conditions are not met.
@@ -1382,8 +1382,8 @@ private:
 
         try {
             decision.init(model_tgt);
-            if (decision.pplx_protocol_v4 && llama_get_causal_attn(ctx_tgt)) {
-                throw std::runtime_error("pplx-decider v4 cannot run with a causal attention override");
+            if (decision.independent_noncausal && llama_get_causal_attn(ctx_tgt)) {
+                throw std::runtime_error("noncausal decision model cannot run with a causal attention override");
             }
         } catch (const std::exception & e) {
             SRV_ERR("failed to init decision model: %s\n", e.what());

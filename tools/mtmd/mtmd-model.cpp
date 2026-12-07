@@ -1511,15 +1511,66 @@ struct mtmd_model_loader {
             throw std::runtime_error(mtmd_format("%s: failed to init ggml context\n", __func__));
         }
 
-        // Experimental one-time BF16 conversion. Keep the source GGUF
-        // unchanged and use the same FP16 weights as the graph experiment.
+        // Volta lacks native BF16 tensor cores. Convert suitable vision
+        // matrices once at load time, without changing the source GGUF.
         const char * preconvert_env = std::getenv("LLAMA_VISION_BF16_PRECONVERT");
+        const char * cast_env = std::getenv("LLAMA_VISION_BF16_AS_F16");
         const auto dev = ggml_backend_buft_get_device(buft);
         const auto reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
-        const bool preconvert = model.proj_type == PROJECTOR_TYPE_QWEN3VL &&
-            reg && std::strcmp(ggml_backend_reg_name(reg), "CUDA") == 0 &&
-            preconvert_env && std::strcmp(preconvert_env, "1") == 0;
+        const bool cuda = reg && std::strcmp(ggml_backend_reg_name(reg), "CUDA") == 0;
+        using get_cc_t = int (*)(ggml_backend_dev_t);
+        using has_d72_t = bool (*)(ggml_backend_dev_t);
+        const auto get_cc = cuda ? reinterpret_cast<get_cc_t>(
+            ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_device_get_cc")) : nullptr;
+        const auto has_d72_batch = cuda ? reinterpret_cast<has_d72_t>(
+            ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_device_has_d72_batch")) : nullptr;
+        const int cc = get_cc ? get_cc(dev) : 0;
+        const int head_dim = hparams.n_embd_head > 0 ? hparams.n_embd_head :
+            (hparams.n_head > 0 ? hparams.n_embd / hparams.n_head : 0);
+        const bool qwen_d72 = model.proj_type == PROJECTOR_TYPE_QWEN3VL &&
+            head_dim == 72 && hparams.n_head == 16;
+        const bool auto_convert = qwen_d72 && cc == 700 &&
+            (!cast_env || std::strcmp(cast_env, "0") != 0);
+        const bool preconvert = model.proj_type == PROJECTOR_TYPE_QWEN3VL && cuda &&
+            (preconvert_env ? std::strcmp(preconvert_env, "1") == 0 : auto_convert);
+        model.auto_small_image_batch = qwen_d72 &&
+            (cc == 750 || (cc == 700 && has_d72_batch && has_d72_batch(dev)));
         size_t preconverted_count = 0;
+        size_t rejected_count = 0;
+
+        // Validate the actual weight values before selecting a narrower
+        // exponent range. BF16 and FP16 take the same number of bytes.
+        // Leave tensors that exceed the measured rounding budget as BF16.
+        auto can_convert = [&](const ggml_tensor * t) {
+            if (no_alloc) {
+                return true; // sizing only; no model data will be read
+            }
+            fin.seekg(tensor_offset.at(t->name), std::ios::beg);
+            constexpr size_t chunk = 65536;
+            std::vector<ggml_bf16_t> src(chunk);
+            std::vector<ggml_fp16_t> dst(chunk);
+            std::vector<float> original(chunk), roundtrip(chunk);
+            double norm = 0.0, err = 0.0;
+            for (size_t off = 0, count = ggml_nelements(t); off < count; off += chunk) {
+                const size_t n = std::min(count - off, chunk);
+                fin.read(reinterpret_cast<char *>(src.data()), n*sizeof(ggml_bf16_t));
+                if (!fin) {
+                    throw std::runtime_error(mtmd_format("%s: failed to validate %s", __func__, t->name));
+                }
+                ggml_bf16_to_fp32_row(src.data(), original.data(), n);
+                ggml_fp32_to_fp16_row(original.data(), dst.data(), n);
+                ggml_fp16_to_fp32_row(dst.data(), roundtrip.data(), n);
+                for (size_t i = 0; i < n; ++i) {
+                    if (!std::isfinite(original[i]) || !std::isfinite(roundtrip[i])) {
+                        return false;
+                    }
+                    const double x = original[i], diff = x - roundtrip[i];
+                    norm += x*x;
+                    err += diff*diff;
+                }
+            }
+            return err <= norm * 1e-12;
+        };
 
         // helper function
         std::unordered_set<std::string> loaded_tensor_names;
@@ -1534,8 +1585,10 @@ struct mtmd_model_loader {
             }
             if (cur) {
                 tensors_to_load.push_back(cur);
-                const bool convert = preconvert && cur->type == GGML_TYPE_BF16 &&
+                const bool candidate = preconvert && cur->type == GGML_TYPE_BF16 &&
                     ggml_n_dims(cur) == 2;
+                const bool convert = candidate && can_convert(cur);
+                rejected_count += candidate && !convert;
                 ggml_tensor * data_tensor = convert ?
                     ggml_new_tensor_2d(model.ctx_data.get(), GGML_TYPE_F16, cur->ne[0], cur->ne[1]) :
                     ggml_dup_tensor(model.ctx_data.get(), cur);
@@ -4507,6 +4560,9 @@ struct mtmd_model_loader {
                 }
                 if (preconverted_count) {
                     LOG_INF("%s: preconverted %zu Qwen3VL matrices to F16\n", __func__, preconverted_count);
+                }
+                if (rejected_count) {
+                    LOG_INF("%s: kept %zu Qwen3VL matrices in BF16 (conversion check)\n", __func__, rejected_count);
                 }
                 LOG_DBG("%s: loaded %zu tensors from %s\n", __func__, tensors_to_load.size(), fname.c_str());
             } else {

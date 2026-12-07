@@ -3,7 +3,8 @@
 
 bool mtmd_graph_qwen3vl::support_batch() const {
     const char * flag = std::getenv("LLAMA_VISION_BATCH");
-    return proj_type == PROJECTOR_TYPE_QWEN3VL && flag && std::atoi(flag) == 1;
+    return proj_type == PROJECTOR_TYPE_QWEN3VL &&
+        (flag ? std::atoi(flag) == 1 : model.auto_small_image_batch);
 }
 
 ggml_cgraph * mtmd_graph_qwen3vl::build() {
