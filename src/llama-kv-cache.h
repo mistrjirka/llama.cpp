@@ -284,6 +284,9 @@ public:
     // note: used by n-gram input embeddings
     void get_prev_tokens(const llama_ubatch & ubatch, uint32_t n, std::vector<llama_token> & res) const;
 
+    // collect cell indices in [0, n_kv) for seq_id with position in [p0, p1)
+    void get_cells_in_pos_range(llama_seq_id seq_id, llama_pos p0, llama_pos p1, uint32_t n_kv, std::vector<uint32_t> & res) const;
+
 private:
     std::unique_ptr<llama_lf_kv_rotation> layer_rotation;
     ggml_tensor * layer_rotation_tensor(int32_t il,bool value) const;

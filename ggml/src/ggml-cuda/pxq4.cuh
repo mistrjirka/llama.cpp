@@ -1,5 +1,6 @@
 #pragma once
-#include "common.cuh"
+#include "mm.cuh"
+#include "common-context.cuh"
 // Receives the same q8_1 activations as stock MMVQ, but uses real PXQ tensor byte strides.
 void ggml_cuda_pxq4_mmvq_launch(const ggml_tensor * src0, const ggml_tensor * src1,
         const ggml_tensor * ids, ggml_tensor * dst, const block_q8_1 * acts, int64_t ne10_padded,

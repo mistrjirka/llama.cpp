@@ -1,5 +1,5 @@
 
-I highly recommend bit better project for most people the https://github.com/poisonxa16/pxa it has much more advanced features and ported lot of the optimizations that are here. 
+I highly recommend bit better project for most people the https://github.com/poisonxa16/pxa it has much more advanced features and ported lot of the optimizations that are here.
 
 
 
@@ -132,3 +132,11 @@ The base project is maintained by [ggml-org/llama.cpp](https://github.com/ggml-o
 For a fork-specific issue, include the commit, GPU model, VRAM, CUDA version, GGUF filename/quantization, and launch command. Remove credentials and private prompts from logs before sharing them.
 
 See [LICENSE](LICENSE) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Third-party libraries
+
+- [yhirose/cpp-httplib](https://github.com/yhirose/cpp-httplib) - Single-header HTTP server, used by `llama-server` - MIT license
+- [google/wuffs](https://github.com/google/wuffs) - Single-file image format decoder, used by multimodal subsystem - Apache 2.0 or MIT license
+- [nlohmann/json](https://github.com/nlohmann/json) - Single-header JSON library, used by various tools/examples - MIT License
+- [mackron/miniaudio](https://github.com/mackron/miniaudio) - Single-header audio format decoder, used by multimodal subsystem - Public domain
+- [sheredom/subprocess.h](https://github.com/sheredom/subprocess.h) - Single-header process launching solution for C and C++ - Public domain

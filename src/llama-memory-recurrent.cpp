@@ -849,6 +849,12 @@ void llama_memory_recurrent::state_write(llama_io_write_i & io, llama_seq_id seq
         GGML_ASSERT(seq_id >= 0 && n_rs_seq >= forced_rollback);
     }
 
+    if (io.layout_only()) {
+        io.write(&rs_replay, sizeof(rs_replay));
+        state_write_data(io, {});
+        return;
+    }
+
     std::vector<std::pair<uint32_t, uint32_t>> cell_ranges; // ranges, from inclusive, to exclusive
     std::vector<std::pair<uint32_t, uint32_t>> cell_ranges_data; // logical source row ranges
     uint32_t cell_count = 0;

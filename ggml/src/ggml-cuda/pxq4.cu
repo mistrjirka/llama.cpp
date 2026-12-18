@@ -1,6 +1,8 @@
 // Copyright (c) 2026 PXA Network. Portions adapted from the MIT-licensed PXA project.
 // See LICENSE-PXA and benches/pxq4-v100/README.md for provenance and numeric contract.
 #include "pxq4.cuh"
+#include "common-math.cuh"
+#include "common-reduce.cuh"
 #include "pxq-all.cuh"
 #include "unary.cuh"
 #include "pxq-all-mmvq.cuh"
