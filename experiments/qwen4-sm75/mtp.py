@@ -5,6 +5,9 @@ ap=argparse.ArgumentParser()
 ap.add_argument("modes",nargs="+",choices=["off","narrow"])
 ap.add_argument("--split",default="60,40")
 ap.add_argument("--caps",default="0,1,3,3,1,0")
+ap.add_argument("--max",type=int,default=3)
+ap.add_argument("--defer-prompt",action="store_true")
+ap.add_argument("--tag",default="")
 a=ap.parse_args()
 root=pathlib.Path(__file__).resolve().parents[2]
 bin_dir=root/"local-bin"
@@ -45,14 +48,15 @@ for mode in a.modes:
     gate()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
-    out=results/f"mtp-100k-{a.split.replace(',','-')}-{mode}"
+    out=results/f"mtp-100k-{a.split.replace(',','-')}-{mode}{a.tag}"
     env=dict(os.environ,LD_LIBRARY_PATH=str(bin_dir),GGML_CUDA_QWEN4_SM75_SPARSE=mode,
              CUDA_VISIBLE_DEVICES="GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79,GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29")
     cmd=[str(bin_dir/"llama-server"),"-m",str(weights),"--host","127.0.0.1","--port",str(port),
          "-ngl","all","-sm","layer","-ts",a.split,"-fit","off","-fa","on","-c","103424","-lzm","off",
          "-np","1","-t","12","-b","1024","-ub","512","--no-warmup","--no-mmproj","-cram","0",
-         "--spec-type","draft-mtp","--spec-draft-model",str(draft),"--spec-draft-n-max","3",
+         "--spec-type","draft-mtp","--spec-draft-model",str(draft),"--spec-draft-n-max",str(a.max),
          "--spec-draft-device","CUDA1","--spec-draft-ngl","all"]
+    if a.defer_prompt: cmd.append("--spec-mtp-defer-prompt")
     with out.with_suffix(".log").open("wb") as fd:
         proc=subprocess.Popen(cmd,stdout=fd,stderr=fd,env=env)
         try:
