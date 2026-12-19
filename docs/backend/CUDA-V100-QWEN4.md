@@ -1,7 +1,6 @@
 # Optional CUDA tuning for Qwen 4 Q8_0
 
-The defaults are unchanged. The two new switches select opt-in paths for the
-measured tensor geometries, not for a model name. Unsupported settings are ignored.
+The defaults are unchanged. The switches select paths by tensor geometry and GPU architecture. Unsupported settings are ignored.
 
 - `GGML_CUDA_QWEN4_SM75_SPARSE=narrow` allows the existing narrow sparse
   attention kernel on Turing for D256, 16 query heads, 2 KV heads, F16 KV,
@@ -58,3 +57,30 @@ GGML_CUDA_QWEN4_SM75_SPARSE=narrow \
 
 The test checks finite output against an independent double-precision
 calculation. It does not replace full-model quality or timing tests.
+
+## Multi-token expert projections
+
+Set either variable before starting the process. Enable both to test the combined change.
+
+~~~sh
+export LLAMA_QWEN4_Q8_GROUPED_DOWN=1
+export LLAMA_QWEN4_Q8_GROUPED_UP=1
+~~~
+
+On Volta and Turing, these switches apply to Q8_0 weights with 256 experts,
+eight selected experts, FP32 output and 2 to 8 tokens in the matrix-vector
+kernel. DOWN groups tokens within a 64-row tile for the 512 to 2048 projection.
+UP visits expert slots for the same row pair together in the fused 2048 to 512
+gate and up projection. Both layouts aim to reuse weights in cache when tokens
+share experts. Single-token decoding keeps the original path.
+
+Compare runs with both variables unset and enabled using the same model and
+other settings. For example, use the V100 first in CUDA device order.
+
+~~~sh
+"$bin/llama-batched-bench" -m "$model" -ngl all -fit off -fa on -lzm off \
+  -c 12288 -b 1024 -ub 512 -npp 128 -ntg 128 -npl 2,3,4,8 -t 12 -ts 60/40
+~~~
+
+Check speculative decoding separately. Verification batches can exceed eight
+tokens, and the eight-stream MTP test showed no reliable speedup.

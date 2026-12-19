@@ -1170,7 +1170,7 @@ static __global__ void mul_mat_vec_q(
 // Block: (warp_size, ncols_dst) - each warp handles one token independently.
 // No shared memory reduction needed since each warp works alone.
 // This kernel has few compiled configurations, so the type of dst is a template parameter.
-template <ggml_type type, int c_rows_per_block, bool has_fusion, ggml_type type_dst>
+template <ggml_type type, int c_rows_per_block, bool has_fusion, ggml_type type_dst, bool grouped_down = false, bool grouped_up = false>
 __launch_bounds__(get_mmvq_mmid_max_batch_for_device<type>()*ggml_cuda_get_physical_warp_size(), 1)
 static __global__ void mul_mat_vec_q_moe(
         const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion,
@@ -1223,12 +1223,20 @@ static __global__ void mul_mat_vec_q_moe(
         }
     }
 
-    const uint32_t token_idx   = threadIdx.y;
-    const int      row0        = c_rows_per_block*blockIdx.x;
-    const int      blocks_per_row_x = ncols_x / qk;
+    // Grouped gate/up uses z for rows so neighboring blocks visit different
+    // expert slots at the same row. The shared expert stays last in y.
+    // For grouped down projections, y traverses tokens before z advances
+    // through the eight expert slots and then the next group of rows.
+    static_assert(!(grouped_down && grouped_up));
+    const int row_block = grouped_down
+        ? (blockIdx.x + gridDim.x * (blockIdx.z / 8)) * blockDim.y + threadIdx.y
+        : (grouped_up ? blockIdx.z : blockIdx.x);
+    const uint32_t token_idx   = grouped_down ? blockIdx.y : threadIdx.y;
+    const int      row0        = c_rows_per_block * row_block;
+    const int      blocks_per_row_x = (grouped_down ? 512 : (grouped_up ? 2048 : ncols_x)) / qk;
     constexpr int  blocks_per_iter  = vdr * warp_size / qi;
 
-    const uint32_t channel_dst = shared_expert ? 0 : blockIdx.y;
+    const uint32_t channel_dst = shared_expert ? 0 : (grouped_down ? blockIdx.z % 8 : blockIdx.y);
 
     if (token_idx >= ncols_dst) {
         return;
@@ -1602,6 +1610,56 @@ static void mul_mat_vec_q_switch_ncols_dst(
     };
 
     if (has_ids && ncols_dst > 1) {
+        if constexpr (type == GGML_TYPE_Q8_0) {
+            if ((cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) &&
+                    ncols_x == 2048 && nrows_x == 512 && nchannels_x == 256 && nchannels_dst == 8 &&
+                    type_dst == GGML_TYPE_F32 && fusion.gate) {
+                static const bool enabled = [] {
+                    const char * opt = std::getenv("LLAMA_QWEN4_Q8_GROUPED_UP");
+                    return opt && opt[0] == '1' && opt[1] == 0;
+                }();
+                if (enabled) {
+                    constexpr int rows = 2;
+                    const dim3 grid(1, nchannels_dst + (fusion.shared_up != nullptr), nrows_x / rows);
+                    const dim3 block(warp_size, ncols_dst);
+                    const auto params = ggml_cuda_kernel_launch_params(grid, block, 0, stream);
+                    ggml_cuda_kernel_launch(mul_mat_vec_q_moe<type, rows, true, GGML_TYPE_F32, false, true>, params,
+                        vx, vy, ids, fusion, (float *) dst, ncols_x, nchannels_y_fd, nrows_x,
+                        stride_row_x, stride_col_y, stride_col_dst,
+                        stride_channel_x, stride_channel_y, stride_channel_dst, ncols_dst, ids_stride);
+                    return;
+                }
+            }
+        }
+
+        // Visit adjacent tokens within a small tile so repeated expert weights can stay in cache.
+        if constexpr (type == GGML_TYPE_Q8_0) {
+            if ((cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) &&
+                    ncols_x == 512 && nrows_x == 2048 && nchannels_x == 256 && nchannels_dst == 8 &&
+                    type_dst == GGML_TYPE_F32 && !fusion.gate && !fusion.x_bias && !fusion.gate_bias &&
+                    !fusion.x_scale && !fusion.gate_scale && !fusion.shared_up) {
+                static const bool enabled = [] {
+                    const char * opt = std::getenv("LLAMA_QWEN4_Q8_GROUPED_DOWN");
+                    return opt && opt[0] == '1' && opt[1] == 0;
+                }();
+                if (enabled) {
+                    constexpr int rows = 4;
+                    constexpr int warps = 4;
+                    constexpr int blocks_per_tile = 4;
+                    constexpr int tile_rows = blocks_per_tile * warps * rows;
+                    static_assert(2048 % tile_rows == 0);
+                    const dim3 grid(blocks_per_tile, ncols_dst, nchannels_dst * (nrows_x / tile_rows));
+                    const dim3 block(warp_size, warps);
+                    const auto params = ggml_cuda_kernel_launch_params(grid, block, 0, stream);
+                    ggml_cuda_kernel_launch(mul_mat_vec_q_moe<type, rows, false, GGML_TYPE_F32, true>, params,
+                        vx, vy, ids, fusion, (float *) dst, ncols_x, nchannels_y_fd, nrows_x,
+                        stride_row_x, stride_col_y, stride_col_dst,
+                        stride_channel_x, stride_channel_y, stride_channel_dst, ncols_dst, ids_stride);
+                    return;
+                }
+            }
+        }
+
         // Multi-token MUL_MAT_ID path - dedicated MoE kernel
         mul_mat_vec_q_moe_launch<type>(
             vx, vy, ids, fusion, dst, type_dst, ncols_x, nchannels_y_fd, nrows_x,
