@@ -10,7 +10,7 @@ parser.add_argument("--tag",default="")
 parser.add_argument("--kv",default="f16",choices=["f16","q8_0"])
 args=parser.parse_args()
 root=pathlib.Path(__file__).resolve().parents[2]
-bin_dir=root/"local-bin"
+bin_dir=pathlib.Path(os.environ.get("QWEN_TEST_BIN_DIR",str(root/"local-bin")))
 results=root.parent/"qwen4-v100-100k-20261219"
 model=pathlib.Path.home()/"models/Qwen4-35B-A3B/Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"
 pname=f"retrieval-{args.depth}-{args.split.replace(',','-')}"
