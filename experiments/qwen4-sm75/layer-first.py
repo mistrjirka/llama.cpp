@@ -5,6 +5,8 @@ ap=argparse.ArgumentParser()
 ap.add_argument("modes",nargs="+",choices=["ordinary","layer-first","layer-first-host"])
 ap.add_argument("--sizes",default="256,1024,4096,8192")
 ap.add_argument("--suffix-repeats",type=int,default=2)
+ap.add_argument("--batch",type=int,default=1024)
+ap.add_argument("--tag",default="")
 a=ap.parse_args()
 root=pathlib.Path(__file__).resolve().parents[2]
 bin_dir=root/"local-bin"
@@ -31,12 +33,12 @@ for mode in a.modes:
     gate()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0)); port=sock.getsockname()[1]
-    out=results/f"moe-layer-first-{mode}"
+    out=results/f"moe-layer-first-{mode}{a.tag}"
     env=dict(os.environ,LD_LIBRARY_PATH=str(bin_dir),GGML_CUDA_QWEN4_SM75_SPARSE="narrow",
              CUDA_VISIBLE_DEVICES="GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79,GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29")
     cmd=[str(bin_dir/"llama-server"),"-m",str(weights),"--host","127.0.0.1","--port",str(port),
          "-ngl","all","-sm","layer","-ts","60,40","-fit","off","-fa","on","-c","12288","-lzm","off",
-         "-np","1","-t","12","-b","1024","-ub","512","--no-warmup","--no-mmproj","-cram","0"]
+         "-np","1","-t","12","-b",str(a.batch),"-ub","512","--no-warmup","--no-mmproj","-cram","0"]
     if mode!="ordinary":
         cmd.append("--moe-layer-first")
     if mode=="layer-first":

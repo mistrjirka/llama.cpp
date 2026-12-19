@@ -4,8 +4,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 RESULTS="$ROOT/../qwen4-v100-100k-20261219"
 cd "$RESULTS"
 export CUDA_VISIBLE_DEVICES=GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79,GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29
-export LD_LIBRARY_PATH="$ROOT/local-bin"
-BIN="$ROOT/local-bin/llama-bench"
+export LD_LIBRARY_PATH="${QWEN_TEST_BIN_DIR:-$ROOT/local-bin}"
+BIN="$LD_LIBRARY_PATH/llama-bench"
 WEIGHTS="$HOME/models/Qwen4-35B-A3B/Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf"
 gate() {
   local ok=0
