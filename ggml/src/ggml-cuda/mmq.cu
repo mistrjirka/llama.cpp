@@ -645,6 +645,24 @@ void ggml_cuda_mul_mat_q(
         }
 
         J_best = ggml_cuda_mmq_get_J_best(src0->type, ncols_opt, fallback, cc, smpbo, prec_src1, &nthreads_best);
+        // Opt in to the measured Q8_0 MoE tile for this geometry only.
+        if (ids && src0->type == GGML_TYPE_Q8_0 && ne02 == 256 && ids->ne[0] == 8 &&
+                ne12 >= 32 && ne12 <= 1024 &&
+                ((ne00 == 2048 && ne01 == 512) || (ne00 == 512 && ne01 == 2048)) &&
+                (cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING)) {
+            static const bool qwen4_tile32 = [] {
+                const char * tile = std::getenv("LLAMA_QWEN4_Q8_MMQ_J");
+                return tile && std::strcmp(tile, "32") == 0;
+            }();
+            if (qwen4_tile32) {
+                constexpr int tile = 32;
+                const auto config = ggml_cuda_mmq_get_config(src0->type, tile, fallback, cc, prec_src1);
+                if (config.type != GGML_TYPE_COUNT && mmq_get_nbytes_shared(config, cc) <= smpbo) {
+                    J_best = tile;
+                    nthreads_best = config.nthreads;
+                }
+            }
+        }
         // Experimental exact-geometry sweep. Only override an available tile;
         // the dispatch and workspace calculations below use the same J.
         if (ids && src0->type == GGML_TYPE_NVFP4 && ne02 == 128 && ids->ne[0] == 8 &&

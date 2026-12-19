@@ -491,6 +491,22 @@ static void ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1(ggml_backend_cuda_con
     if constexpr (ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(DKQ, DV, 1, ncols2)) {
         // a sparse variant at the full tile width gathers the union of its queries once, prefer it for large batches
         constexpr bool has_wide_sparse = ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(DKQ, DV, 64/ncols2, ncols2);
+        // Opt in for the measured D256 sparse-prefill shape on Turing.
+        // Keep the normal sparsity checks and leave the default dispatch unchanged.
+        if constexpr (DKQ == 256 && DV == 256 && ncols2 == 8 &&
+                type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
+            if (cc == GGML_CUDA_CC_TURING && Q->ne[2] == 16 &&
+                    dst->src[1]->ne[2] == 2 && Q->ne[1] > 4) {
+                static const bool qwen4_narrow = [] {
+                    const char * mode = std::getenv("GGML_CUDA_QWEN4_SM75_SPARSE");
+                    return mode && std::strcmp(mode, "narrow") == 0;
+                }();
+                if (qwen4_narrow && ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 1, ncols2)) {
+                    ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 1, ncols2, type_K, type_V>(ctx, dst);
+                    return;
+                }
+            }
+        }
         if (!(has_wide_sparse && Q->ne[1] > 32/ncols2) && ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 1, ncols2)) {
             ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 1, ncols2, type_K, type_V>(ctx, dst);
             return;
