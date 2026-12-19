@@ -6,6 +6,8 @@ parser=argparse.ArgumentParser()
 parser.add_argument("modes",nargs="+",choices=("off","narrow","wide"))
 parser.add_argument("--split",default="60,40")
 parser.add_argument("--depth",type=int,default=100000)
+parser.add_argument("--tag",default="")
+parser.add_argument("--kv",default="f16",choices=["f16","q8_0"])
 args=parser.parse_args()
 root=pathlib.Path(__file__).resolve().parents[2]
 bin_dir=root/"local-bin"
@@ -49,10 +51,10 @@ for mode in args.modes:
         port=sock.getsockname()[1]
     env=dict(os.environ,LD_LIBRARY_PATH=str(bin_dir),GGML_CUDA_QWEN4_SM75_SPARSE=mode,
              CUDA_VISIBLE_DEVICES="GPU-1d64d3a4-4aea-87ec-9048-33a5217efd79,GPU-30acbf2b-a41a-8b88-e298-fe66c4138b29")
-    path=results/f"{pname}-{mode}"
+    path=results/f"{pname}-{mode}{args.tag}"
     cmd=[str(bin_dir/"llama-server"),"-m",str(model),"--host","127.0.0.1","--port",str(port),
          "-ngl","all","-sm","layer","-ts",args.split,"-fit","off","-fa","on","-c",str(args.depth+2048),"-lzm","off",
-         "-np","1","-t","12","-b","1024","-ub","512","--no-warmup","--no-mmproj","-cram","0"]
+         "-np","1","-t","12","-b","1024","-ub","512","--no-warmup","--no-mmproj","-cram","0","-ctk",args.kv,"-ctv",args.kv]
     with path.with_suffix(".log").open("wb") as out:
         p=subprocess.Popen(cmd,stdout=out,stderr=out,env=env)
         try:
