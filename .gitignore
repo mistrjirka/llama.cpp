@@ -152,3 +152,6 @@ a.out.*
 
 AGENTS.local.md
 .pi/SYSTEM.md
+
+# Local Qwen4 model benchmark binaries
+/local-bin/

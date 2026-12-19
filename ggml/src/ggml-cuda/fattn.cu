@@ -491,6 +491,30 @@ static void ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1(ggml_backend_cuda_con
     if constexpr (ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(DKQ, DV, 1, ncols2)) {
         // a sparse variant at the full tile width gathers the union of its queries once, prefer it for large batches
         constexpr bool has_wide_sparse = ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(DKQ, DV, 64/ncols2, ncols2);
+        // The normal SM75 dispatch caps the tile at 32 columns. Test the narrow
+        // sparse kernel only for the measured Qwen4 F16 shape when requested.
+        const bool qwen4_sm75_shape = cc == GGML_CUDA_CC_TURING &&
+            DKQ == 256 && DV == 256 && ncols2 == 8 &&
+            type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16 &&
+            Q->ne[2] == 16 && dst->src[1]->ne[2] == 2 && Q->ne[1] > 4;
+        if (qwen4_sm75_shape) {
+            static const int experiment = [] {
+                const char * mode = std::getenv("GGML_CUDA_QWEN4_SM75_SPARSE");
+                if (mode && std::strcmp(mode, "narrow") == 0) { return 1; }
+                if (mode && std::strcmp(mode, "wide") == 0) { return 2; }
+                return 0;
+            }();
+            if constexpr (has_wide_sparse) {
+                if (experiment == 2 && ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 64/ncols2, ncols2)) {
+                    ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 64/ncols2, ncols2, type_K, type_V>(ctx, dst);
+                    return;
+                }
+            }
+            if (experiment == 1 && ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 1, ncols2)) {
+                ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 1, ncols2, type_K, type_V>(ctx, dst);
+                return;
+            }
+        }
         if (!(has_wide_sparse && Q->ne[1] > 32/ncols2) && ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 1, ncols2)) {
             ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 1, ncols2, type_K, type_V>(ctx, dst);
             return;
