@@ -155,3 +155,4 @@ AGENTS.local.md
 
 # Local Qwen4 model benchmark binaries
 /local-bin/
+/local-bin-tile/
