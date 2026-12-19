@@ -1,6 +1,6 @@
-# Optional CUDA tuning for Qwen 4 Q8_0
+# CUDA tuning for Qwen 4 Q8_0
 
-The defaults are unchanged. The switches select paths by tensor geometry and GPU architecture. Unsupported settings are ignored.
+The switches select paths by tensor geometry and GPU architecture. Unsupported settings are ignored.
 
 - `GGML_CUDA_QWEN4_SM75_SPARSE=narrow` allows the existing narrow sparse
   attention kernel on Turing for D256, 16 query heads, 2 KV heads, F16 KV,
@@ -60,11 +60,13 @@ calculation. It does not replace full-model quality or timing tests.
 
 ## Multi-token expert projections
 
-Set either variable before starting the process. Enable both to test the combined change.
+Both grouped projections are enabled by default on the supported shapes below.
+Set either variable to 0 before startup to disable that projection. Leave it
+unset or set it to 1 to use the default.
 
 ~~~sh
-export LLAMA_QWEN4_Q8_GROUPED_DOWN=1
-export LLAMA_QWEN4_Q8_GROUPED_UP=1
+export LLAMA_QWEN4_Q8_GROUPED_DOWN=0
+export LLAMA_QWEN4_Q8_GROUPED_UP=0
 ~~~
 
 On Volta and Turing, these switches apply to Q8_0 weights with 256 experts,
@@ -74,8 +76,8 @@ UP visits expert slots for the same row pair together in the fused 2048 to 512
 gate and up projection. Both layouts aim to reuse weights in cache when tokens
 share experts. Single-token decoding keeps the original path.
 
-Compare runs with both variables unset and enabled using the same model and
-other settings. For example, use the V100 first in CUDA device order.
+Compare the default run (both variables unset) with both variables set to 0.
+Keep all other settings the same. For example, use the V100 first in CUDA device order.
 
 ~~~sh
 "$bin/llama-batched-bench" -m "$model" -ngl all -fit off -fa on -lzm off \

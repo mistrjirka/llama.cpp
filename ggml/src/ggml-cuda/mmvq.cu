@@ -1616,7 +1616,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
                     type_dst == GGML_TYPE_F32 && fusion.gate) {
                 static const bool enabled = [] {
                     const char * opt = std::getenv("LLAMA_QWEN4_Q8_GROUPED_UP");
-                    return opt && opt[0] == '1' && opt[1] == 0;
+                    return !opt || opt[0] != '0' || opt[1] != 0;
                 }();
                 if (enabled) {
                     constexpr int rows = 2;
@@ -1640,7 +1640,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
                     !fusion.x_scale && !fusion.gate_scale && !fusion.shared_up) {
                 static const bool enabled = [] {
                     const char * opt = std::getenv("LLAMA_QWEN4_Q8_GROUPED_DOWN");
-                    return opt && opt[0] == '1' && opt[1] == 0;
+                    return !opt || opt[0] != '0' || opt[1] != 0;
                 }();
                 if (enabled) {
                     constexpr int rows = 4;
