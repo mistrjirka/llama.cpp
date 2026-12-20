@@ -2,10 +2,11 @@
 
 The switches select paths by tensor geometry and GPU architecture. Unsupported settings are ignored.
 
-- `GGML_CUDA_QWEN4_SM75_SPARSE=narrow` allows the existing narrow sparse
+- `GGML_CUDA_QWEN4_SM75_SPARSE=narrow` is the default for narrow sparse
   attention kernel on Turing for D256, 16 query heads, 2 KV heads, F16 KV,
   and more than four queries. The usual sparsity eligibility still applies.
-  There is no experimental wide mode in this branch.
+  Set `GGML_CUDA_QWEN4_SM75_SPARSE=off` to restore the previous dispatch.
+  This preserves the model-selected mask. Floating-point reduction order can change.
 - `LLAMA_QWEN4_Q8_MMQ_J=32` selects a 32-column routed matmul tile for
   the Q8_0 256-expert/top-8 geometry tested on Volta and Turing, only during
   multi-token work and only when a compatible kernel and enough shared memory
@@ -25,8 +26,8 @@ model=/path/to/Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf
 args=(-m "$model" -ngl 99 -sm layer -ts 60/40 -fa on -lzm off \
   -b 1024 -ub 512 -d 100000 -p 1024 -n 0 -r 4)
 
-env -u GGML_CUDA_QWEN4_SM75_SPARSE -u LLAMA_QWEN4_Q8_MMQ_J \
-    -u GGML_CUDA_TURING_CUBLAS_MIN_BATCH "$bin/llama-bench" "${args[@]}"
+env -u LLAMA_QWEN4_Q8_MMQ_J \
+    -u GGML_CUDA_TURING_CUBLAS_MIN_BATCH GGML_CUDA_QWEN4_SM75_SPARSE=off "$bin/llama-bench" "${args[@]}"
 
 GGML_CUDA_QWEN4_SM75_SPARSE=narrow LLAMA_QWEN4_Q8_MMQ_J=32 \
   GGML_CUDA_TURING_CUBLAS_MIN_BATCH=2048 "$bin/llama-bench" "${args[@]}"
@@ -49,9 +50,9 @@ of the Turing device explicitly as `CUDA_DEVICE_INDEX`.
 c++ -O2 -std=c++17 -Iggml/include tests/test-cuda-sparse-prefill-reference.cpp \
     -L "$bin" -Wl,-rpath,"$(realpath "$bin")" -lggml -lggml-cuda -lggml-base \
     -o ./build/test-cuda-sparse-prefill-reference
-env -u GGML_CUDA_QWEN4_SM75_SPARSE \
+GGML_CUDA_QWEN4_SM75_SPARSE=off \
    ./build/test-cuda-sparse-prefill-reference "$CUDA_DEVICE_INDEX"
-GGML_CUDA_QWEN4_SM75_SPARSE=narrow \
+env -u GGML_CUDA_QWEN4_SM75_SPARSE \
    ./build/test-cuda-sparse-prefill-reference "$CUDA_DEVICE_INDEX"
 ~~~
 
