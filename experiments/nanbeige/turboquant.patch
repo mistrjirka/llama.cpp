@@ -1,0 +1,145 @@
+diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
+index 9085508..8cf7ce6 100644
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -3620,6 +3620,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+     return f16_extra.end - (uintptr_t) dst->data;
+ }
+
++#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && TURBO4_USE_4BIT
++#include "nanbeige-prefill.cuh"
++#endif
+ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+     ggml_cuda_set_device(ctx.device);
+
+@@ -3680,7 +3683,11 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
+         }
+     }
+
+-    switch (ggml_cuda_get_best_fattn_kernel(ggml_cuda_get_device(), dst)) {
++    const auto kernel = ggml_cuda_get_best_fattn_kernel(ggml_cuda_get_device(), dst);
++#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && TURBO4_USE_4BIT
++    if (kernel == BEST_FATTN_KERNEL_MMA_F16 && nanbeige_prefill(ctx, dst)) return;
++#endif
++    switch (kernel) {
+         case BEST_FATTN_KERNEL_NONE:
+             GGML_ABORT("fatal error");
+         case BEST_FATTN_KERNEL_TILE:
+diff --git a/ggml/src/ggml-cuda/nanbeige-prefill.cuh b/ggml/src/ggml-cuda/nanbeige-prefill.cuh
+new file mode 100644
+index 0000000..0b762a3
+--- /dev/null
++++ b/ggml/src/ggml-cuda/nanbeige-prefill.cuh
+@@ -0,0 +1,100 @@
++// Experimental, approximate single-sequence prefill. Keep the beginning and the latest
++// context intact. Pick one page per group from the middle, in chronological order.
++// Score only with the first query so a future query cannot influence an earlier row.
++static __global__ void nanbeige_pages(const char * q, size_t qh, const char * k, size_t kt, size_t kh,
++                                     const half * mask, int * pages, int groups, int ratio) {
++    constexpr int prefix = 4;
++    const int page = blockIdx.x;
++    const int h = threadIdx.x / 32, lane = threadIdx.x % 32;
++    if (page < prefix || page >= prefix + groups) {
++        if (threadIdx.x == 0) pages[page] = page + (page >= prefix ? groups*(ratio-1) : 0);
++        return;
++    }
++    const int first = prefix + (page-prefix)*ratio;
++    const float * query = (const float *) (q + (6*h + 2)*qh);
++    __shared__ float scores[8];
++    float best = -INFINITY;
++    int winner = first;
++    for (int p = first; p < first + ratio; ++p) {
++        float peak = -INFINITY;
++        for (int token = p*256 + 16; token < (p+1)*256; token += 32) {
++            const block_turbo4_0 * key = (const block_turbo4_0 *) (k + token*kt + h*kh);
++            float dot = 0;
++            if (__half2float(mask[token]) == 0.0f) {
++                #pragma unroll
++                for (int i = lane; i < 64; i += 32) {
++                    const int codes = key->qs[i];
++                    dot += query[2*i]*TURBO_CENTROIDS_4BIT[codes & 15] + query[2*i+1]*TURBO_CENTROIDS_4BIT[codes >> 4];
++                }
++                for (int d = 16; d; d >>= 1) dot += __shfl_xor_sync(0xffffffff, dot, d);
++                peak = fmaxf(peak, dot*__half2float(key->norm));
++            }
++        }
++        if (!lane) scores[h] = peak;
++        __syncthreads();
++        if (threadIdx.x == 0) {
++            float sum = 0;
++            for (int i = 0; i < 8; ++i) sum += scores[i];
++            if (sum > best) { best = sum; winner = p; }
++        }
++        __syncthreads();
++    }
++    if (!threadIdx.x) pages[page] = winner;
++}
++
++static __global__ void nanbeige_pack(const int * pages, const int * src, int * dst, int width) {
++    const int source = pages[blockIdx.x];
++    const int row = blockIdx.y;
++    for (int i = threadIdx.x; i < 256*width; i += blockDim.x) {
++        dst[(row*gridDim.x + blockIdx.x)*256*width + i] = src[source*256*width + i];
++    }
++}
++static __global__ void nanbeige_mask(const int * pages, const half * src, half * dst, int stride) {
++    const int i = threadIdx.x, p = blockIdx.x, row = blockIdx.y;
++    dst[(row*gridDim.x+p)*256+i] = src[row*stride + pages[p]*256+i];
++}
++
++static bool nanbeige_prefill(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
++    static const int ratio = [] {
++        const char * s = getenv("GGML_CUDA_NANBEIGE_PAGE_RATIO");
++        return s && s[0] >= '2' && s[0] <= '8' && !s[1] ? s[0]-'0' : 0;
++    }();
++    if (!ratio) return false;
++    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2], * m = dst->src[3];
++    if (!m || dst->src[4] || dst->src[5] || dst->src[6] || dst->src[7] ||
++        q->type != GGML_TYPE_F32 || k->type != GGML_TYPE_TURBO4_0 || v->type != GGML_TYPE_TURBO3_0 ||
++        m->type != GGML_TYPE_F16 || q->ne[0]!=128 || q->ne[2]!=48 || q->nb[0]!=4 ||
++        q->ne[1]<128 || q->ne[1]>512 || k->ne[0]!=128 || k->ne[2]!=8 || !ggml_are_same_shape(k,v) ||
++        k->ne[1]<16384 || k->ne[1]>524288 || k->ne[1]%256 || q->ne[3]!=1 || k->ne[3]!=1 ||
++        m->ne[0]!=k->ne[1] || m->ne[1]!=q->ne[1] || m->ne[2]!=1 || m->ne[3]!=1 || !ggml_is_contiguous(m) ||
++        k->nb[2]!=66 || v->nb[2]!=50 || k->nb[1]!=528 || v->nb[1]!=400 ||
++        ggml_get_op_params_i32(dst,4)>0) return false;
++    const int groups = (int(k->ne[1])/256 - 4 - 16)/ratio;
++    const int np = int(k->ne[1])/256 - groups*(ratio-1);
++    ggml_tensor out = *dst, keys = *k, values = *v, mask = *m;
++    out.src[1]=&keys; out.src[2]=&values; out.src[3]=&mask;
++    keys.ne[1]=values.ne[1]=mask.ne[0]=np*256;
++    keys.nb[3]=keys.nb[1]*keys.ne[1];
++    values.nb[3]=values.nb[1]*values.ne[1];
++    mask.nb[1]=2*mask.ne[0]; mask.nb[2]=mask.nb[3]=mask.nb[1]*mask.ne[1];
++    // Reuse the unused suffix of the dense FP16 conversion workspace.
++    const auto full = ggml_cuda_flash_attn_ext_get_f16_extra_data(dst,true,true);
++    const auto small = ggml_cuda_flash_attn_ext_get_f16_extra_data(&out,true,true);
++    uintptr_t base = GGML_PAD(small.end, 128);
++    keys.data=(void *)base; base+=ggml_nbytes(&keys);
++    values.data=(void *)base; base+=ggml_nbytes(&values);
++    mask.data=(void *)base; base+=ggml_nbytes(&mask);
++    int * pages=(int *)base;
++    if (base+np*sizeof(int)>full.end) return false;
++    static const bool logged = (fprintf(stderr,"Nanbeige approximate prefill 1/%d enabled\n",ratio),true);
++    (void)logged;
++    auto stream=ctx.stream();
++    nanbeige_pages<<<np,256,0,stream>>>((const char *)q->data,q->nb[2],(const char *)k->data,k->nb[1],k->nb[2],
++                                       (const half *)m->data,pages,groups,ratio);
++    nanbeige_pack<<<np,256,0,stream>>>(pages,(const int *)k->data,(int *)keys.data,132);
++    nanbeige_pack<<<np,256,0,stream>>>(pages,(const int *)v->data,(int *)values.data,100);
++    nanbeige_mask<<<dim3(np,m->ne[1]),256,0,stream>>>(pages,(const half *)m->data,(half *)mask.data,m->ne[0]);
++    CUDA_CHECK(cudaGetLastError());
++    ggml_cuda_flash_attn_ext_mma_f16(ctx,&out);
++    return true;
++}
+diff --git a/src/models/nanbeige.cpp b/src/models/nanbeige.cpp
+index 3a54660..7d5a6bb 100644
+--- a/src/models/nanbeige.cpp
++++ b/src/models/nanbeige.cpp
+@@ -103,6 +103,7 @@ llama_model_nanbeige::graph::graph(const llama_model & model, const llm_graph_pa
+     ggml_tensor * inp_out_ids = build_inp_out_ids();
+
+     for (int il = 0; il < n_layer; ++il) {
++        res->t_layer_inp[il] = inpL;
+         ggml_tensor * inpSA = inpL;
+
+         cur = build_norm(inpL, model.layers[il].attn_norm, NULL, LLM_NORM_RMS, il);

@@ -1,0 +1,104 @@
+# Nanbeige4.3-3B on an RTX 3060
+
+This directory contains a patch for [TheTom/llama-cpp-turboquant at 61bb11f](https://github.com/TheTom/llama-cpp-turboquant/tree/61bb11f5cbfa28e4f8a5d31ef014e16adfb7ef59). It is isolated from the main V100 build. It exposes the inputs of each logical layer for DFlash2 and adds an optional approximate prompt path. The default keeps full attention.
+
+## Reproduce the build
+
+Run from this directory. The test used Linux and CUDA 12.9.
+
+```sh
+git clone https://github.com/TheTom/llama-cpp-turboquant.git tq
+git -C tq checkout 61bb11f5cbfa28e4f8a5d31ef014e16adfb7ef59
+git -C tq apply ../turboquant.patch
+cmake -S tq -B tq/build -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 \
+    -DGGML_NATIVE=OFF -DGGML_CUDA_NCCL=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+cmake --build tq/build --target llama-server llama-perplexity
+```
+
+Set MODEL and DRAFT to the official Q6_K and DFlash2 Q4_K_M GGUF files. Run one server at a time. Use a fresh server for each probe and each ratio. Use 0 for full attention.
+
+```sh
+GGML_CUDA_NANBEIGE_PAGE_RATIO=6 TURBO_AUTO_ASYMMETRIC=0 tq/build/bin/llama-server \
+    -m "$MODEL" -md "$DRAFT" --spec-type draft-dflash --spec-draft-n-max 7 \
+    -ctkd q4_0 -ctvd q4_0 -ctk turbo4 -ctv turbo3 -c 100096 -np 1 -ngl 99 \
+    -b 2048 -ub 256 -fa on --fit off --cache-ram 0 --jinja --host 127.0.0.1 --port 19245
+```
+
+In another shell run one probe.
+
+- `python weather.py 8192 32768 99000` extends a repetitive prompt. The code is in the protected prefix. Compare new prompt tokens per second separately from generation.
+- `python recall.py` inserts four numbers among shipping records at 32k. Use context 35072 for this probe.
+- `python deep.py` tests four numbers near 100k. Use ratio 8 and microbatch 512 to repeat the second configuration.
+
+## What the prototype changes
+
+With a ratio from 2 through 8, eligible 128 to 512 query batches with at least 16384 cache positions retain the first 1024 positions and at least the last 4096. From each group of middle pages the kernel picks a single page of 256 positions. It samples eight keys per page and one query head per KV head. It uses only the first query of the batch to avoid looking ahead. The selected pages are shared across the batch and the original mask is gathered with the compressed keys and values. The full cache remains resident. Draft verification and generation still read the full history, but the cached states already reflect the approximation.
+
+The gate checks the CUDA tensor layout, not the model name. Only enable it for a single request stream on this model. Changing batch boundaries can change the selected pages and outputs. No guarantee of exact retrieval or unchanged model quality. Do not mix saved prompt caches between configurations.
+
+## Compare cache formats
+
+Use one fixed build and an FP16 reference. The following sample uses only repository documentation and code.
+
+```sh
+cat tq/docs/function-calling.md tq/src/models/nanbeige.cpp tq/docs/build.md tq/README.md >quality.txt
+ppl() {
+    tq/build/bin/llama-perplexity -m "$MODEL" -ngl 99 -fa on -c 2048 -b 2048 -ub 256 \
+        --chunks 4 -f quality.txt --kl-divergence-base base.kld "$@"
+}
+export TURBO_AUTO_ASYMMETRIC=0
+ppl -ctk f16 -ctv f16
+ppl -ctk f16 -ctv f16 --kl-divergence
+ppl -ctk turbo4 -ctv turbo4 --kl-divergence
+ppl -ctk turbo4 -ctv turbo3 --kl-divergence
+LLAMA_ATTN_ROT_K_OVERRIDE=1 LLAMA_ATTN_ROT_V_OVERRIDE=1 ppl -ctk q4_0 -ctv q4_0 --kl-divergence
+```
+
+For the rank probe, create an empty svd directory and launch the same server with FP16 keys and values, no draft, context 4608, and `--slot-save-path "$PWD/svd"`. Run `python save.py` followed by `python rank.py` with NumPy installed. The reader assumes the specific untransposed FP16 slot layout from this build. Fit the basis on the first half, evaluate on the second. Reconstruction error does not measure output accuracy.
+
+## Results on 2026-12-20
+
+These are single runs on a 12 GiB RTX 3060, Nanbeige4.3-3B Q6_K with DFlash2 Q4_K_M for generation. The weather prompt used 256-token microbatches. Dense and sparse runs used the same Turbo4/3 formats. The dense 99k run reserved 150016 positions and the sparse run reserved 100096.
+
+| Prompt segment | Full attention, tokens/s | Ratio 6, tokens/s |
+| --- | ---: | ---: |
+| 8k to 32k | 522 | 722 |
+| 32k to 99k | 226 | 552 |
+| Last full 2048 tokens near 98k | 162 | 459 |
+| 32101 shipping tokens, cold | 594 | 775 |
+
+Both shipping runs returned the four numbers. The weather code sat in the protected prefix and both modes repeated part of the prompt. No broad accuracy claim follows from these examples.
+
+With the draft disabled, the next-token comparison scored the last 1023 predictions of four 2048-token chunks. The FP16 self-check reproduced all top choices. Agreement is the fraction of top choices matching FP16, not task accuracy.
+
+| Key / value | Agreement | Mean KL divergence |
+| --- | ---: | ---: |
+| Rotated Q8 | 95.06% | 0.078 |
+| Rotated Q4 | 83.50% | 0.777 |
+| Turbo4 / Turbo4 | 82.65% | 0.824 |
+| Turbo4 / Turbo3 | 81.31% | 0.945 |
+| Unrotated Q4 | 79.99% | 1.131 |
+| Turbo3 / Turbo3 | 78.81% | 1.181 |
+
+### Low-rank and offset experiments
+
+After saving the FP16 slot, run `python basis.py`, `python hybrid.py` and `python offset.py` from the directory containing svd. These simulate compression offline using NumPy. They use 352 heads across 44 logical layers and aggregate by the median. Error is squared reconstruction error divided by squared signal norm. The rank probes use the eigenvectors of the centered feature covariance, equivalent to the right singular vectors. The Q4 simulation uses 32-value blocks with floating-point scales. A runtime implementation would also need to store scales, means and projection matrices.
+
+| Method | Median key error |
+| --- | ---: |
+| Rotated Q4 after rotary position encoding | 0.695% |
+| Subtract the first 512 tokens' mean before position encoding, then rotated Q4 | 0.247% |
+| Same with 2048 tokens | 0.188% |
+| Rank 96 after position encoding, floating point | 5.454% |
+| Rank 96 before position encoding, floating point | 0.487% |
+| Rank 96 before position encoding, Q4 coordinates | 0.674% |
+
+For values, rotated Q4 measured 0.834% and rank 96 with Q4 coordinates measured 6.645%. These measurements only test reconstruction on a single short sample. Position-dependent mean correction must be restored in the attention scores. Performing a full reconstruction on every read could lose the speed benefit.
+
+Run `basis.py` for per-head principal components, `hybrid.py` for Q4 coordinates and `offset.py` for subtraction before position encoding, followed by encoding and Q4. The last three probes assume exactly 4096 positions. They reverse adjacent-pair RoPE with base 120000000. The simulations ignore FP16 scale rounding.
+
+### Larger microbatch
+
+A separate cold shipping run used ratio 8 and microbatch 512. The 99601 prompt tokens took 147.64 seconds (674.63 tokens/s). The interval from 96256 to 98304 took 3.89 seconds (about 526 tokens/s). Generation of 128 tokens reached 27.55 tokens/s. All four requested numbers appeared in order, followed by repeated text. There is no matched dense 99601-token shipping measurement. The changed prompt, batch size and ratio prevent attributing the difference to any single change.
+
+Related research includes [PRO-KV](https://arxiv.org/abs/2612.19709), [LoopDelta](https://arxiv.org/abs/2612.21564), [Looped Latent Attention](https://arxiv.org/abs/2607.15456) and [xKV](https://proceedings.mlr.press/v306/chang26d.html). The sparse page selector is an independent prototype.
