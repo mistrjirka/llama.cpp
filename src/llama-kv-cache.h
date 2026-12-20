@@ -14,6 +14,8 @@ struct llama_model;
 struct llama_context;
 struct llama_lf_kv_rotation;
 
+int llama_nanbeige_page_ratio();
+
 //
 // llama_kv_cache
 //

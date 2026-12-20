@@ -315,6 +315,31 @@ llama_kv_cache::llama_kv_cache(
 
     const bool is_mla = hparams.is_mla();
 
+    // Nanbeige reuses weights across loops, but each logical layer has its own KV.
+    // Keep K and V paired so the default CUDA FlashAttention kernels support both types.
+    std::array<bool, 44> nanbeige_q8 = {};
+    const char * q8_layers = std::getenv("LLAMA_NANBEIGE_Q8_LAYERS");
+    const bool mixed = q8_layers && *q8_layers && model.arch == LLM_ARCH_NANBEIGE &&
+                       n_layer == nanbeige_q8.size() && type_k == GGML_TYPE_Q4_0 && type_v == GGML_TYPE_Q4_0 &&
+                       !v_trans && !is_mla && !is_indexer && !other && !share && !reuse && !layer_rotation;
+    if (mixed) {
+        const char * p = q8_layers;
+        for (;;) {
+            char * end = nullptr;
+            const auto idx = std::strtol(p, &end, 10);
+            if (*p < '0' || *p > '9' || idx < 0 || idx >= (long) nanbeige_q8.size() ||
+                    (*end && *end != ',')) {
+                throw std::invalid_argument("LLAMA_NANBEIGE_Q8_LAYERS expects comma-separated layer IDs 0..43");
+            }
+            nanbeige_q8[idx] = true;
+            if (!*end) {
+                break;
+            }
+            p = end + 1;
+        }
+        LLAMA_LOG_INFO("%s: Nanbeige Q8_0 logical layers = %s, remaining layers Q4_0\n", __func__, q8_layers);
+    }
+
     for (uint32_t il = 0; il < n_layer; il++) {
         if (!hparams.has_kv(il)) {
             LLAMA_LOG_DEBUG("%s: layer %3d: does not have KV cache\n", __func__, il);
@@ -384,8 +409,9 @@ llama_kv_cache::llama_kv_cache(
         const bool has_k = true;
         const bool has_v = !is_mla;
 
-        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, type_k, n_embd_k_gqa, kv_size, n_stream) : nullptr;
-        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
+        const bool promote = mixed && nanbeige_q8[il];
+        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, promote ? GGML_TYPE_Q8_0 : type_k, n_embd_k_gqa, kv_size, n_stream) : nullptr;
+        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, promote ? GGML_TYPE_Q8_0 : type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
 
         has_k && ggml_format_name(k, "cache_%sk_l%d", name_tag, il);
         has_v && ggml_format_name(v, "cache_%sv_l%d", name_tag, il);
@@ -440,8 +466,8 @@ llama_kv_cache::llama_kv_cache(
 
         LLAMA_LOG_INFO("%s: size = %7.2f MiB (%6u cells, %3d layers, %2u/%u seqs), K (%s): %7.2f MiB, V (%s): %7.2f MiB\n", __func__,
                 (float)(memory_size_k + memory_size_v) / (1024.0f * 1024.0f), kv_size, (int) layers.size(), n_seq_max, n_stream,
-                ggml_type_name(type_k), (float)memory_size_k / (1024.0f * 1024.0f),
-                ggml_type_name(type_v), (float)memory_size_v / (1024.0f * 1024.0f));
+                mixed ? "q4_0/q8_0" : ggml_type_name(type_k), (float)memory_size_k / (1024.0f * 1024.0f),
+                mixed ? "q4_0/q8_0" : ggml_type_name(type_v), (float)memory_size_v / (1024.0f * 1024.0f));
     }
 
     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
@@ -938,6 +964,14 @@ std::map<ggml_backend_buffer_type_t, size_t> llama_kv_cache::memory_breakdown() 
     return ret;
 }
 
+int llama_nanbeige_page_ratio() {
+    static const int page_ratio = [] {
+        const char * s = std::getenv("GGML_CUDA_NANBEIGE_PAGE_RATIO");
+        return s && s[0] >= '2' && s[0] <= '8' && !s[1] ? s[0] - '0' : 0;
+    }();
+    return page_ratio;
+}
+
 llama_memory_context_ptr llama_kv_cache::init_batch(
             llama_batch_allocr & balloc,
             uint32_t n_ubatch,
@@ -946,8 +980,29 @@ llama_memory_context_ptr llama_kv_cache::init_batch(
         balloc.split_reset();
 
         std::vector<llama_ubatch> ubatches;
+        // A question at the end of a long prompt can be unrelated to the first
+        // query used by the page selector. Give just the last 32 queries the full
+        // cache. Restrict the split to a single sequence requesting its final logit.
+        constexpr uint32_t tail = 32;
+        const auto & batch = balloc.get_batch();
+        const bool dense_tail = model.arch == LLM_ARCH_NANBEIGE && n_stream == 1 && n_seq_max == 1 &&
+                                !embd_all && !v_trans && n_ubatch >= 128 && n_ubatch <= 512 &&
+                                batch.n_tokens >= 128 && balloc.get_n_outputs() == 1 &&
+                                batch.logits[batch.n_tokens - 1] && batch.pos[batch.n_tokens - 1] >= 16383 &&
+                                llama_nanbeige_page_ratio() && [] {
+                                    const char * s = std::getenv("LLAMA_NANBEIGE_DENSE_TAIL");
+                                    return s && std::strcmp(s, "1") == 0;
+                                }();
         while (true) {
-            auto ubatch = n_stream == 1 ? balloc.split_simple(n_ubatch) : embd_all ? balloc.split_seq(n_ubatch) : balloc.split_equal(n_ubatch, true, 0);
+            uint32_t size = n_ubatch;
+            if (dense_tail) {
+                const uint32_t left = balloc.get_n_tokens() - balloc.get_n_used();
+                if (left <= size && left >= 128) {
+                    size = left - tail;
+                    LLAMA_LOG_DEBUG("%s: Nanbeige full attention on last %u queries\n", __func__, tail);
+                }
+            }
+            auto ubatch = n_stream == 1 ? balloc.split_simple(size) : embd_all ? balloc.split_seq(n_ubatch) : balloc.split_equal(n_ubatch, true, 0);
 
             if (ubatch.n_tokens == 0) {
                 break;
