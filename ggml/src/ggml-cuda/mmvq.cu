@@ -1004,7 +1004,7 @@ static __global__ void mul_mat_vec_q(
                 for (int i = 0; i < rows_per_cuda_block; ++i) {
                     const size_t off = (size_t)(kbx_offset + i*stride_row_x + kbx_pf) * ggml_cuda_type_traits<type>::bs;
                     ggml_cuda_prefetch_l2((const char *) vx + off);
-                    if constexpr (has_fusion) {
+                    if constexpr (has_fusion && !small_k) {
                         if (use_gate) {
                             ggml_cuda_prefetch_l2((const char *) vgate + off);
                         }
@@ -1032,7 +1032,8 @@ static __global__ void mul_mat_vec_q(
                 for (int i = 0; i < rows_per_cuda_block; ++i) {
                     tmp[j][i] += vec_dot_q_cuda(
                         vx, &y[j*stride_col_y + kby], kbx_offset + i*stride_row_x + kbx, kqs);
-                    if constexpr (has_fusion) {
+                    // The small-K path accumulates the gate in its own loop below.
+                    if constexpr (has_fusion && !small_k) {
                         if (use_gate) {
                             tmp_gate[j][i] += vec_dot_q_cuda(
                                 vgate, &y[j*stride_col_y + kby], kbx_offset + i*stride_row_x + kbx, kqs);

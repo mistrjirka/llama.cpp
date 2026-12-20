@@ -4744,6 +4744,13 @@ void add_eval_cases_fusion(std::vector<std::unique_ptr<test_case>> & test_cases)
         }
     }
 
+    // MiniCPM5 expert gate/up. Compare both single-token small-K MMVQ and
+    // multi-token verification against the CPU implementation of SwiGLU.
+    for (int64_t tokens : {1, 2, 8}) {
+        test_cases.emplace_back(new test_mul_mat_fusion(GGML_TYPE_Q4_K, GGML_GLU_OP_SWIGLU,
+            tokens, 512, 2048, { 16, 16 }));
+    }
+
     for (int64_t k : {96, 896, 1024, 2880}) {
         for (ggml_glu_op glu_op : {GGML_GLU_OP_SWIGLU, GGML_GLU_OP_GEGLU}) {
             test_cases.emplace_back(new test_mul_mat_fusion(GGML_TYPE_Q8_0, glu_op, 1, 32, k,
