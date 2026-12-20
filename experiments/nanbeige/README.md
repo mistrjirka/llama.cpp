@@ -1,5 +1,6 @@
 # Nanbeige4.3-3B on an RTX 3060
 
+See the [RTX 3060 Q8 limits and retrieval tests](q8-context.md) for Q8 keys and values with and without DFlash.
 See the [110k to 128k comparison](long-context.md) for mixed precision, launch profiles and retrieval checks.
 See the [cache accuracy experiment](accuracy.md) for fitted Q4 scales and key offsets.
 
