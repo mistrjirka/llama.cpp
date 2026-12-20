@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -558,6 +559,38 @@ void llama_kv_cache::init_rotation(const char * name_tag) {
         return;
     }
 
+    // A fixed translation of every key in a head adds the same constant to
+    // every attention score. Store the translation in the rotated basis.
+    std::vector<float> center;
+    if (model.arch == LLM_ARCH_NANBEIGE && layers.size() == 44 && n_rot_k == 128 &&
+            hparams.n_embd_k_gqa(0) == 1024 && !v_trans && !other && !is_indexer) {
+        if (const char * fit = std::getenv("LLAMA_NANBEIGE_Q4_FIT")) {
+            fit_k = !std::strcmp(fit, "1") || !std::strcmp(fit, "k");
+            fit_v = !std::strcmp(fit, "1") || !std::strcmp(fit, "v");
+        }
+        const char * path = std::getenv("LLAMA_NANBEIGE_K_CENTER");
+        if (path && *path) {
+            center.resize(layers.size() * 1024);
+            std::ifstream file(path, std::ios::binary);
+            if (!file.read(reinterpret_cast<char *>(center.data()), center.size() * sizeof(float)) ||
+                    file.peek() != std::char_traits<char>::eof()) {
+                throw std::invalid_argument("LLAMA_NANBEIGE_K_CENTER requires a 44 x 1024 float32 table");
+            }
+            // Mark serialized states so a different table cannot silently reuse the keys.
+            uint32_t tag = 2166136261u;
+            for (float val : center) {
+                if (!std::isfinite(val)) {
+                    throw std::invalid_argument("non-finite key center");
+                }
+                uint32_t u;
+                std::memcpy(&u, &val, sizeof(u));
+                tag = (tag ^ u) * 16777619u;
+            }
+            center_tag = tag | 0x80000000u;
+            LLAMA_LOG_INFO("%s: Nanbeige centered keys, table %08x, context shifting disabled\n", __func__, center_tag);
+        }
+    }
+
     std::map<ggml_backend_buffer_type_t, ggml_context_ptr> ctx_map;
     for (auto & layer : layers) {
         for (bool is_k : { true, false }) {
@@ -570,7 +603,7 @@ void llama_kv_cache::init_rotation(const char * name_tag) {
             const auto buft = ggml_backend_buffer_get_type(cache->buffer);
             auto & ctx = ctx_map[buft];
             if (!ctx) {
-                ggml_init_params params = { 2*layers.size()*ggml_tensor_overhead(), nullptr, true };
+                ggml_init_params params = { (center.empty() ? 2 : 3)*layers.size()*ggml_tensor_overhead(), nullptr, true };
                 ctx.reset(ggml_init(params));
                 if (!ctx) {
                     throw std::runtime_error("failed to create ggml context for rotation matrices");
@@ -580,6 +613,10 @@ void llama_kv_cache::init_rotation(const char * name_tag) {
             auto * rot = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, n_rot, n_rot);
             ggml_format_name(rot, "cache_%s%s_rot_l%d", name_tag, is_k ? "k" : "v", layer.il);
             (is_k ? layer.k_rot : layer.v_rot) = rot;
+            if (is_k && !center.empty()) {
+                layer.k_center = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 1024);
+                ggml_format_name(layer.k_center, "cache_k_center_l%d", layer.il);
+            }
         }
     }
 
@@ -592,6 +629,10 @@ void llama_kv_cache::init_rotation(const char * name_tag) {
 
     if (!attn_rot_bufs.no_alloc) {
         for (const auto & layer : layers) {
+            if (layer.k_center) {
+                GGML_ASSERT(layer.il < 44);
+                ggml_backend_tensor_set(layer.k_center, center.data() + 1024 * layer.il, 0, ggml_nbytes(layer.k_center));
+            }
             for (auto * t : { layer.k_rot, layer.v_rot }) {
                 if (t) {
                     ggml_backend_tensor_set(t, attn_rot_hadamard.at(t->ne[0]).data(), 0, ggml_nbytes(t));
@@ -1500,6 +1541,10 @@ void llama_kv_cache::apply_ubatch(const slot_info & sinfo, const llama_ubatch & 
 }
 
 bool llama_kv_cache::get_can_shift() const {
+    // RoPE shifts would rotate the fixed post-RoPE translation too.
+    if (center_tag) {
+        return false;
+    }
     // Step35 uses per-layer RoPE dims; K-shift assumes a single global n_rot.
     if (model.arch == LLM_ARCH_STEP35) {
         return false;
@@ -1805,7 +1850,14 @@ ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggm
     }
 
     // store the current K values into the cache
-    return ggml_set_rows(ctx, k, k_cur, k_idxs);
+    if (center_tag) {
+        k_cur = ggml_sub(ctx, k_cur, layers[map_layer_ids.at(il)].k_center);
+    }
+    ggml_tensor * write = ggml_set_rows(ctx, k, k_cur, k_idxs);
+    if (fit_k && k->type == GGML_TYPE_Q4_0) {
+        write->op_params[14] = 1;
+    }
+    return write;
 }
 
 ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggml_tensor * v_idxs, int32_t il, const slot_info & sinfo) const {
@@ -1838,7 +1890,11 @@ ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggm
             v = ggml_reshape_2d(ctx, v, n_embd_gqa, kv_size*n_stream);
         }
 
-        return ggml_set_rows(ctx, v, v_cur, v_idxs);
+        ggml_tensor * write = ggml_set_rows(ctx, v, v_cur, v_idxs);
+        if (fit_v && v->type == GGML_TYPE_Q4_0) {
+            write->op_params[14] = 1;
+        }
+        return write;
     }
 
     if (ggml_row_size(v_cur->type, n_embd_gqa) == v_cur->nb[2]) {
@@ -2953,7 +3009,8 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
 
     io.write(&v_trans, sizeof(v_trans));
     io.write(&n_layer, sizeof(n_layer));
-    io.write(&n_rot_k, sizeof(n_rot_k));
+    const uint32_t key_tag = center_tag ? center_tag : n_rot_k;
+    io.write(&key_tag, sizeof(key_tag));
     io.write(&n_rot_v, sizeof(n_rot_v));
 
     // Iterate and write all the keys first, each row is a cell
@@ -3375,8 +3432,9 @@ bool llama_kv_cache::state_read_data(llama_io_read_i & io, uint32_t strm, uint32
         return false;
     }
 
-    if (n_rot_k_ref != n_rot_k) {
-        LLAMA_LOG_ERROR("%s: incompatible key rotation (%u instead of %u)\n", __func__, n_rot_k_ref, n_rot_k);
+    const uint32_t key_tag = center_tag ? center_tag : n_rot_k;
+    if (n_rot_k_ref != key_tag) {
+        LLAMA_LOG_ERROR("%s: incompatible key rotation or center tag (%08x instead of %08x)\n", __func__, n_rot_k_ref, key_tag);
         return false;
     }
 

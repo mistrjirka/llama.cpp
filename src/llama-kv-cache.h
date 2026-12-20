@@ -312,8 +312,12 @@ private:
 
         ggml_tensor * k_rot = nullptr;
         ggml_tensor * v_rot = nullptr;
+        ggml_tensor * k_center = nullptr;
     };
 
+    uint32_t center_tag = 0;
+    bool fit_k = false;
+    bool fit_v = false;
     bool v_trans = true;  // the value tensor is transposed
 
     const uint32_t n_seq_max = 1;

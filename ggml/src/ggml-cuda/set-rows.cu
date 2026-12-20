@@ -6,6 +6,74 @@
 
 typedef void (*set_rows_kernel_t)(const char * src, char * dst);
 
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// One warp owns a block. Score the actual stored half scale, including the
+// conventional max-absolute candidate. The reader and Q4_0 layout are unchanged.
+static __device__ __forceinline__ float q4_sum(float a) {
+    for (int d = 16; d; d >>= 1) {
+        a += __shfl_xor_sync(0xffffffff, a, d);
+    }
+    return a;
+}
+
+static __device__ __forceinline__ int q4_code(float x, float scale) {
+    return max(-8, min(7, __float2int_rn(x / scale)));
+}
+
+template <typename index_t>
+static __global__ void set_rows_q4_fit(const float * src, const index_t * ids, char * dst,
+                                      int64_t src_stride, int64_t dst_stride) {
+    const int row = blockIdx.x;
+    const int block = blockIdx.y * 8 + threadIdx.x / 32;
+    const int lane = threadIdx.x % 32;
+    ggml_cuda_pdl_sync();
+    const float x = src[row * src_stride + block * 32 + lane];
+    float peak = x;
+    for (int d = 16; d; d >>= 1) {
+        const float y = __shfl_xor_sync(0xffffffff, peak, d);
+        if (fabsf(y) > fabsf(peak)) {
+            peak = y;
+        }
+    }
+    peak = __shfl_sync(0xffffffff, peak, 0);
+    float best = 0.0f;
+    float error = INFINITY;
+    if (peak != 0.0f) {
+        for (int i = 0; i < 6; ++i) {
+            // Search both signs because the integer range is asymmetric.
+            const float scale = peak * (i < 3 ? -1.0f : 1.0f) / (8.0f + (i % 3 - 1) * 0.65f);
+            const float q = q4_code(x, scale);
+            const float fitted = q4_sum(x * q) / q4_sum(q * q);
+            const float s = __half2float(__float2half(fitted));
+            if (s != 0.0f) {
+                const float e = x - s * q4_code(x, s);
+                const float err = q4_sum(e * e);
+                if (err < error) {
+                    error = err;
+                    best = s;
+                }
+            }
+        }
+        const float s = __half2float(__float2half(-peak / 8.0f));
+        if (s != 0.0f) {
+            const float e = x - s * q4_code(x, s);
+            if (q4_sum(e * e) < error) {
+                best = s;
+            }
+        }
+    }
+    block_q4_0 * out = (block_q4_0 *) (dst + ids[row] * dst_stride) + block;
+    const int v = best == 0 ? 8 : q4_code(x, best) + 8;
+    const int hi = __shfl_xor_sync(0xffffffff, v, 16);
+    if (lane == 0) {
+        out->d = __float2half(best);
+    }
+    if (lane < 16) {
+        out->qs[lane] = v | (hi << 4);
+    }
+}
+#endif
+
 // Generic quantized set_rows kernel template
 template <typename src_t, typename idx_t, typename block_type, int qk, void (*quantize_func)(const float *, block_type *)>
 static __global__ void k_set_rows_quant(const src_t * __restrict__ src0,
@@ -281,6 +349,19 @@ static void set_rows_cuda(ggml_backend_cuda_context & ctx, const ggml_tensor * s
             stream
         );
     } else if (dst->type == GGML_TYPE_Q4_0) {
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+        if constexpr (std::is_same_v<src_t, float>) {
+            if (dst->op_params[14] == 1 && ne00 == 1024 && ne01 > 0 && ne01 <= 65536 && ne02 == 1 &&
+                    ne03 == 1 && ne10 == ne01 && ne11 == 1 && ne12 == 1 && ne13 == 1 &&
+                    nb00 == sizeof(float) && nb10 == sizeof(idx_t) && nb01 % sizeof(float) == 0) {
+                static const bool logged = (GGML_LOG_INFO("CUDA: fitted Q4_0 cache writes enabled\n"), true);
+                (void) logged;
+                set_rows_q4_fit<<<dim3(ne01, 4), 256, 0, stream>>>(src0_d, src1_d, (char *)dst->data,
+                                                                  nb01 / sizeof(float), nb1);
+                return;
+            }
+        }
+#endif
         set_rows_cuda_quant<src_t, idx_t, block_q4_0, QK4_0, quantize_f32_q4_0_block>(
             src0_d, src1_d, (block_q4_0*)dst->data,
             ne00, ne01, ne02, ne03,
