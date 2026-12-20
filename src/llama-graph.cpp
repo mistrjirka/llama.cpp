@@ -1952,6 +1952,10 @@ ggml_tensor * llm_graph_context::build_lora_mm(
     // a Hadamard-folded weight reads the transformed input; a LoRA delta lives in the primal basis and reads `cur`
     ggml_tensor * cur_mm = build_hadamard_input(w, cur);
     ggml_tensor * res = ggml_mul_mat_ext(ctx0, w, cur_mm, get_weight_scale(w), get_input_scale(w));
+    if (model.arch == LLM_ARCH_QWEN4EXP && model.type == LLM_TYPE_35B_A3B && w->type == GGML_TYPE_Q8_0) {
+        // MUL_MAT hint for the SM75 dense MMQ to cuBLAS crossover. Zero keeps the backend default.
+        res->op_params[14] = 2048;
+    }
 
     if (w->type == GGML_TYPE_NVFP4) {
         ggml_prec_set_acc(res, GGML_PREC_BF16);

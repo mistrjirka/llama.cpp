@@ -645,14 +645,14 @@ void ggml_cuda_mul_mat_q(
         }
 
         J_best = ggml_cuda_mmq_get_J_best(src0->type, ncols_opt, fallback, cc, smpbo, prec_src1, &nthreads_best);
-        // Opt in to the measured Q8_0 MoE tile for this geometry only.
+        // Default to the measured Q8_0 MoE tile for this geometry only.
         if (ids && src0->type == GGML_TYPE_Q8_0 && ne02 == 256 && ids->ne[0] == 8 &&
                 ne12 >= 32 && ne12 <= 1024 &&
                 ((ne00 == 2048 && ne01 == 512) || (ne00 == 512 && ne01 == 2048)) &&
                 (cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING)) {
             static const bool qwen4_tile32 = [] {
                 const char * tile = std::getenv("LLAMA_QWEN4_Q8_MMQ_J");
-                return tile && std::strcmp(tile, "32") == 0;
+                return !tile || !*tile || std::strcmp(tile, "32") == 0;
             }();
             if (qwen4_tile32) {
                 constexpr int tile = 32;
@@ -819,7 +819,8 @@ void ggml_cuda_mul_mat_q(
     }
 }
 
-bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t n_experts) {
+bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t n_experts,
+                              const ggml_tensor * op) {
 #ifdef GGML_CUDA_FORCE_CUBLAS
     return false;
 #endif // GGML_CUDA_FORCE_CUBLAS
@@ -887,7 +888,10 @@ bool ggml_cuda_should_use_mmq(enum ggml_type type, int cc, int64_t ne11, int64_t
         // default around N=256; lower thresholds convert too many medium-size ops.
         // Keep routed-MoE and small-N/decode on MMQ. Do not change Ampere+ policy.
         if (cc == GGML_CUDA_CC_TURING && n_experts == 0) {
-            int64_t threshold = 256;
+            // Qwen4 35B-A3B marks dense Q8_0 projections in build_lora_mm.
+            const bool use_hint = type == GGML_TYPE_Q8_0 && op && op->op == GGML_OP_MUL_MAT &&
+                                  op->op_params[14] == 2048;
+            int64_t threshold = use_hint ? 2048 : 256;
             if (const char * env = getenv("GGML_CUDA_TURING_CUBLAS_MIN_BATCH")) {
                 threshold = std::max<int64_t>(1, atoll(env));
             }

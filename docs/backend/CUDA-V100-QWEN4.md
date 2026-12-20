@@ -7,14 +7,18 @@ The switches select paths by tensor geometry and GPU architecture. Unsupported s
   and more than four queries. The usual sparsity eligibility still applies.
   Set `GGML_CUDA_QWEN4_SM75_SPARSE=off` to restore the previous dispatch.
   This preserves the model-selected mask. Floating-point reduction order can change.
-- `LLAMA_QWEN4_Q8_MMQ_J=32` selects a 32-column routed matmul tile for
-  the Q8_0 256-expert/top-8 geometry tested on Volta and Turing, only during
-  multi-token work and only when a compatible kernel and enough shared memory
-  are available. Dense matmuls do not use this switch.
-- `GGML_CUDA_TURING_CUBLAS_MIN_BATCH=2048` is an existing crossover control.
-  It favors direct quantized matmul for eligible dense operations in this
-  test. Treat it as a per-process benchmark option, not a global recommendation;
-  it can affect other eligible operations and their numerical results.
+- The 32-column routed matmul tile is the default on Volta and Turing for
+  Q8_0, 256 experts, top 8, 2048 to 512 or 512 to 2048, and 32 to 1024 tokens.
+  The kernel and shared memory checks still apply. Set `LLAMA_QWEN4_Q8_MMQ_J=0`
+  to restore automatic selection or `32` to explicitly request the new default.
+- On Turing the dense Q8_0 projections marked by Qwen4 35B-A3B now use direct
+  quantized matmul below 2048 columns. Other unmarked Turing operations keep
+  the 256-column cutoff. An explicit `GGML_CUDA_TURING_CUBLAS_MIN_BATCH`
+  overrides the cutoff process-wide. Set it to 256 to restore the previous policy.
+
+The December 19 matched release benchmark measured 1790.92 vs 2346.56 tokens/s
+with the three switches set explicitly. The current defaults scope the higher
+cutoff to the model above. Remeasure when changing model, batch or GPU split.
 
 Example comparison on V100 + RTX 2080 Ti, with the V100 listed first in CUDA
 device order. The command measures appending 1,024 tokens to an existing
@@ -26,11 +30,11 @@ model=/path/to/Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf
 args=(-m "$model" -ngl 99 -sm layer -ts 60/40 -fa on -lzm off \
   -b 1024 -ub 512 -d 100000 -p 1024 -n 0 -r 4)
 
-env -u LLAMA_QWEN4_Q8_MMQ_J \
-    -u GGML_CUDA_TURING_CUBLAS_MIN_BATCH GGML_CUDA_QWEN4_SM75_SPARSE=off "$bin/llama-bench" "${args[@]}"
+GGML_CUDA_QWEN4_SM75_SPARSE=off LLAMA_QWEN4_Q8_MMQ_J=0 \
+  GGML_CUDA_TURING_CUBLAS_MIN_BATCH=256 "$bin/llama-bench" "${args[@]}"
 
-GGML_CUDA_QWEN4_SM75_SPARSE=narrow LLAMA_QWEN4_Q8_MMQ_J=32 \
-  GGML_CUDA_TURING_CUBLAS_MIN_BATCH=2048 "$bin/llama-bench" "${args[@]}"
+env -u LLAMA_QWEN4_Q8_MMQ_J -u GGML_CUDA_QWEN4_SM75_SPARSE \
+    -u GGML_CUDA_TURING_CUBLAS_MIN_BATCH "$bin/llama-bench" "${args[@]}"
 ~~~
 
 Use a matching unmodified baseline, keep KV storage in FP16 for this check, and
