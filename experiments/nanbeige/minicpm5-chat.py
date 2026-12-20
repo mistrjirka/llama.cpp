@@ -66,7 +66,7 @@ def ask(indices, seed, think=False):
             "repeat_penalty": 1.0,
         }
     )
-    if seed == 42 and not think and len(indices) == 8:
+    if not args.load_prefix and seed == 42 and not think and len(indices) == 8:
         warm = post(
             "completion",
             prompt=prompt[:-2048],
@@ -76,11 +76,15 @@ def ask(indices, seed, think=False):
             **settings,
         )
         print(json.dumps({"test": "fill", "timings": warm["timings"]}), flush=True)
+        if args.save_prefix:
+            post("slots/0?action=save", filename=args.save_prefix)
+            return
     out = post(
         "completion",
         prompt=prompt,
         seed=seed,
         n_predict=512,
+        return_tokens=True,
         cache_prompt=True,
         **settings,
     )
@@ -123,6 +127,7 @@ def ask(indices, seed, think=False):
         complete=complete,
         stop=out.get("stop_type"),
         answer=answer,
+        ids=out["tokens"],
         **score(answer, want),
     )
     print(json.dumps(row), flush=True)
@@ -141,6 +146,14 @@ modes.add_argument(
     action="store_true",
     help="Repeat direct questions with 8192 tokens of records",
 )
+modes.add_argument(
+    "--save-prefix", metavar="NAME", help="Save only the 108080-token warmup, then exit"
+)
+modes.add_argument(
+    "--load-prefix",
+    metavar="NAME",
+    help="Restore the identical warmup before testing both modes",
+)
 args = parser.parse_args()
 params = (8192, 128, 344) if args.short else (110080, 1800, 4480)
 names, codes, prefix, _ = shipment_prefix(*params)
@@ -148,7 +161,12 @@ records = post("detokenize", tokens=prefix)["content"].strip()
 for name, code in zip(names, codes):
     assert f"Priority shipment {name} has tracking number {code}." in records
 seeds = [42, 137, 901]
-if args.restore:
+if args.load_prefix:
+    restored = post("slots/0?action=restore", filename=args.load_prefix)
+    assert restored["n_restored"] == 108080
+if args.save_prefix:
+    ask(range(8), seeds[0])
+elif args.restore:
     post("slots/0?action=restore", filename=args.restore)
     ask(range(8), 137)
     ask((5, 11), 42)

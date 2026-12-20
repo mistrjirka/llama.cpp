@@ -1,5 +1,8 @@
 # MiniCPM5 on the RTX 3060 with Q8 keys and values
 
+> **Historical measurements.** This build double-counted the gate in a CUDA kernel.
+> Use the [corrected retrieval and replay results](minicpm5-gate.md) for quality comparisons.
+
 We tested the 15B-A2.5B Q4_K_XL GGUF on a 12 GB RTX 3060. The optional
 DSpark Q4_K_M draft used Q4_0 keys and values and proposed up to seven
 tokens per step, with the minimum confidence set to zero. The main model

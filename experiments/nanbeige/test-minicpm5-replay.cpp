@@ -26,12 +26,15 @@ static float distance(const scores & a, const scores & b) {
 }
 
 int main(int argc, char ** argv) {
-    if (argc != 7) {
-        std::fprintf(stderr, "usage: replay model slot pos anchor candidate1 candidate2\n");
+    const bool walk = argc == 4;
+    if (!walk && argc != 7) {
+        std::fprintf(stderr, "usage: replay model slot pos [anchor candidate1 candidate2]\n");
         return 2;
     }
-    const int pos = std::atoi(argv[3]), anchor = std::atoi(argv[4]);
-    const int a = std::atoi(argv[5]), b = std::atoi(argv[6]);
+    int pos = std::atoi(argv[3]);
+    int anchor = walk ? 0 : std::atoi(argv[4]);
+    const int a = walk ? 0 : std::atoi(argv[5]);
+    const int b = walk ? 0 : std::atoi(argv[6]);
     llama_backend_init();
     ggml_backend_load_all();
     auto mp = llama_model_default_params();
@@ -74,13 +77,34 @@ int main(int argc, char ** argv) {
         check(logits != nullptr);
         return scores(logits, logits + nv);
     };
-    const scores one = eval(1, 100);
-    for (int width : { 1, 2, 4, 8, 1 }) {
-        auto x = eval(width, 100);
-        auto y = eval(width, 30000);
-        const int top = int(std::max_element(x.begin(), x.end()) - x.begin());
-        std::printf("pos=%d width=%d top=%d a=%d b=%d gap_a_b=%.8g max_delta_single=%.8g max_delta_future=%.8g\n",
-                    pos, width, top, a, b, x[a]-x[b], distance(x, one), distance(x, y));
+    if (walk) {
+        int correct = 0, total = 0;
+        float largest = 0;
+        // Keep the batched KV for the next step so both builds see the same history.
+        while (std::scanf("%d", &anchor) == 1) {
+            check(anchor >= 0 && anchor < nv && pos + 8 <= int(cp.n_ctx));
+            auto single = eval(1, 100);
+            auto batch_scores = eval(8, 100);
+            const int s = int(std::max_element(single.begin(), single.end()) - single.begin());
+            const int t = int(std::max_element(batch_scores.begin(), batch_scores.end()) - batch_scores.begin());
+            float diff = distance(single, batch_scores);
+            std::printf("%d %d %d %d %.8g %.8g %.8g\n", pos, anchor, s, t, diff, single[s], batch_scores[t]);
+            ++pos;
+            ++total;
+            correct += (s == t);
+            largest = std::max(largest, diff);
+        }
+        check(std::feof(stdin) && total > 0);
+        std::fprintf(stderr, "match %d of %d, largest %g\n", correct, total, largest);
+    } else {
+        const scores one = eval(1, 100);
+        for (int width : { 1, 2, 4, 8, 1 }) {
+            auto x = eval(width, 100);
+            auto y = eval(width, 30000);
+            const int top = int(std::max_element(x.begin(), x.end()) - x.begin());
+            std::printf("pos=%d width=%d top=%d a=%d b=%d gap_a_b=%.8g max_delta_single=%.8g max_delta_future=%.8g\n",
+                        pos, width, top, a, b, x[a]-x[b], distance(x, one), distance(x, y));
+        }
     }
     llama_batch_ext_free(batch);
     llama_free(ctx);
