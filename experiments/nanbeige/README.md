@@ -1,8 +1,18 @@
 # Nanbeige4.3-3B on an RTX 3060
 
 See the [RTX 3060 Q8 limits and retrieval tests](q8-context.md) for Q8 keys and values with and without DFlash.
+See [MiniCPM5 with Q8 cache](minicpm5.md) for retrieval tests and a comparison of single-token and speculative decoding.
 See the [110k to 128k comparison](long-context.md) for mixed precision, launch profiles and retrieval checks.
 See the [cache accuracy experiment](accuracy.md) for fitted Q4 scales and key offsets.
+
+## How to interpret retrieval scores
+
+The Nanbeige retrieval probes here use raw completions at temperature zero.
+Some force the answer format with a grammar. Use them to check cache
+behavior under fixed conditions. For chat, the [Nanbeige GGUF guide](https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF)
+recommends the chat template, temperature 0.6, top-p 0.95 and top-k 20.
+For tools the recommended temperature is 1.0. The MiniCPM5 report
+separates sampled chat tests from greedy diagnostics.
 
 ## Native CUDA prefill on v100-optimized
 

@@ -1,0 +1,25 @@
+--- a/ggml/src/ggml-cuda/fattn.cu
++++ b/ggml/src/ggml-cuda/fattn.cu
+@@ -1148,6 +1148,22 @@
+     // the vec kernel cases with an indexed bias are selected above
+     const bool can_use_vector_kernel = !bias_indexed && Q->ne[0] <= 256 && Q->ne[0] % 64 == 0 && Q->ne[0] != 192 && K->ne[1] % FATTN_KQ_STRIDE == 0;
+
++    // Diagnostic only. Compare one-row and batched attention on the same saved prefix.
++    if (cc == 860 && can_use_vector_kernel && !dst->src[5] && !dst->src[4] &&
++            Q->ne[0] == 128 && Q->ne[2] == 32 && Q->ne[1] <= 8 && Q->ne[3] == 1 &&
++            K->ne[2] == 2 && K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0) {
++        const char * mode = std::getenv("GGML_MINICPM_TEST_ATTN");
++        if (mode && mode[0] == 'M') {
++            static const bool logged = (GGML_LOG_INFO("MiniCPM replay: forced MMA\n"), true);
++            (void) logged;
++            return BEST_FATTN_KERNEL_MMA_F16;
++        }
++        if (mode && mode[0] == 'V') {
++            static const bool logged = (GGML_LOG_INFO("MiniCPM replay: forced VEC\n"), true);
++            (void) logged;
++            return BEST_FATTN_KERNEL_VEC;
++        }
++    }
+     // If Turing tensor cores are available, use them:
+     if (turing_mma_available(cc)) {
+         if (can_use_vector_kernel) {
