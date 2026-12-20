@@ -1,6 +1,7 @@
 # Nanbeige4.3-3B on an RTX 3060
 
 See the [110k to 128k comparison](long-context.md) for mixed precision, launch profiles and retrieval checks.
+See the [cache accuracy experiment](accuracy.md) for fitted Q4 scales and key offsets.
 
 ## Native CUDA prefill on v100-optimized
 
