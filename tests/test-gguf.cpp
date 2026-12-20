@@ -122,6 +122,15 @@ static bool expect_context_not_null(const enum handcrafted_file_type hft) {
 
 typedef std::pair<enum ggml_type, std::array<int64_t, GGML_MAX_DIMS>> tensor_config_t;
 
+// PXQ metadata is stored once per row. Flattening the tensor counts it only once.
+static size_t handcrafted_tensor_bytes(ggml_type type, const std::array<int64_t, GGML_MAX_DIMS> & shape) {
+    size_t bytes = ggml_row_size(type, shape[0]);
+    for (size_t j = 1; j < GGML_MAX_DIMS; ++j) {
+        bytes *= shape[j];
+    }
+    return bytes;
+}
+
 static std::vector<tensor_config_t> get_tensor_configs(std::mt19937 & rng) {
     std::vector<tensor_config_t> tensor_configs;
     tensor_configs.reserve(100);
@@ -476,15 +485,8 @@ static FILE * get_handcrafted_file(const unsigned int seed, const enum handcraft
             helper_write(file, offset);
         }
 
-        int64_t ne = shape[0];
-        for (uint32_t i = 1; i < n_dims; ++i) {
-            ne *= shape[i];
-        }
-        if (hft == HANDCRAFTED_TENSORS_ZERO_DIM) {
-            ne = 0;
-        }
-
-        offset += GGML_PAD(ggml_row_size(type, ne), (uint64_t) alignment);
+        const size_t bytes = hft == HANDCRAFTED_TENSORS_ZERO_DIM ? 0 : handcrafted_tensor_bytes(type, shape);
+        offset += GGML_PAD(bytes, (uint64_t) alignment);
     }
 
     while (ftell(file) % alignment != 0) {
@@ -717,11 +719,7 @@ static bool handcrafted_check_tensors(const gguf_context * gguf_ctx, const unsig
             ok = false;
         }
 
-        int64_t ne = shape[0];
-        for (size_t j = 1; j < GGML_MAX_DIMS; ++j) {
-            ne *= shape[j];
-        }
-        expected_offset += GGML_PAD(ggml_row_size(type, ne), alignment);
+        expected_offset += GGML_PAD(handcrafted_tensor_bytes(type, shape), alignment);
     }
 
     return ok;
@@ -742,11 +740,7 @@ static bool handcrafted_check_tensor_data(const gguf_context * gguf_ctx, const u
         const ggml_type                          type  = tensor_configs[i].first;
         const std::array<int64_t, GGML_MAX_DIMS> shape = tensor_configs[i].second;
 
-        int64_t ne = shape[0];
-        for (size_t j = 1; j < GGML_MAX_DIMS; ++j) {
-            ne *= shape[j];
-        }
-        const size_t size = ggml_row_size(type, ne);
+        const size_t size = handcrafted_tensor_bytes(type, shape);
 
         const std::string name = "my_tensor_" + std::to_string(i);
         const size_t offset = gguf_get_tensor_offset(gguf_ctx, gguf_find_tensor(gguf_ctx, name.c_str()));
