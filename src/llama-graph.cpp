@@ -3391,6 +3391,15 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         ggml_flash_attn_ext_set_sinks(cur, sinks);
         GGML_ASSERT(n_kv_max >= 0 && n_kv_max <= INT32_MAX);
         ggml_flash_attn_ext_set_n_kv_max(cur, static_cast<int32_t>(n_kv_max));
+        // The CUDA page selector is approximate. Never select pages across sequences.
+        if (model.arch == LLM_ARCH_NANBEIGE && cparams.n_seq_max == 1 && ubatch.n_seqs_unq == 1 &&
+                cparams.causal_attn && !kv_rows && !bias && !sinks && n_kv_max == 0) {
+            static const int page_ratio = [] {
+                const char * s = std::getenv("GGML_CUDA_NANBEIGE_PAGE_RATIO");
+                return s && s[0] >= '2' && s[0] <= '8' && !s[1] ? s[0] - '0' : 0;
+            }();
+            cur->op_params[5] = page_ratio;
+        }
         ggml_prec_set_acc(cur, GGML_PREC_F32);
 
         if (v_mla) {
