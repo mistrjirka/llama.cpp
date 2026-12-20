@@ -1,8 +1,58 @@
 # Nanbeige4.3-3B on an RTX 3060
 
+## Native CUDA prefill on v100-optimized
+
+Build the regular CUDA server from this branch. No patch is needed for Q4_0 or Q8_0.
+The native selector checks the Nanbeige model, single-sequence causal graph, tensor layout,
+and available scratch space. It falls back to full attention if any check fails. For example,
+Q8_0 with ratio 2 at 16k can exceed the conversion workspace. The selector keeps all
+KV entries in memory and reduces how many it reads during prompt processing.
+Leave the ratio unset for full attention. Use a fresh server for each setting.
+
+From the repository root with MODEL and DRAFT pointing to Nanbeige4.3-3B Q6_K
+and its DFlash2 Q4_K_M draft, run the following command.
+
+```sh
+GGML_CUDA_NANBEIGE_PAGE_RATIO=8 build/bin/llama-server \
+    -m "$MODEL" -md "$DRAFT" --spec-type draft-dflash --spec-draft-n-max 7 \
+    -ctkd q4_0 -ctvd q4_0 -ctk q4_0 -ctv q4_0 -c 100096 -np 1 -ngl 99 \
+    -b 2048 -ub 512 -fa on --fit off --cache-ram 0 --jinja --host 127.0.0.1 --port 19245
+```
+
+Run `python experiments/nanbeige/cached.py --deep` in another shell. For the shorter
+test omit `--deep` and use `-c 35072`. The probe primes the slot, then checks the
+server reused the prefix and processed exactly 2048 new tokens.
+
+Single RTX 3060 runs on December 20 with build 98ab79f1d. Speeds are tokens/s.
+The last column measures generation of 128 tokens with DFlash2.
+
+| KV | Middle pages | Cached tokens | Initial fill | Append | Generation |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Q4_0 | All | 30053 | 762 | 456 | 63.1 |
+| Q4_0 | 1 in 8 | 30053 | 1057 | 947 | 57.6 |
+| Q8_0 | 1 in 8 | 30053 | 1041 | 939 | 62.9 |
+| Q4_0 | 1 in 8 | 97553 | 813 | 598 | 31.3 |
+
+The long run used 9753 MiB of GPU memory after the initial fill. No matched dense
+long run was taken. The first four codes were correct in all four runs. All three sparse
+answers later introduced a wrong code when repeating the list. This is a speed and
+retrieval probe on synthetic shipping records. The selector remains opt-in.
+
+Check page selection and mask handling with synthetic keys that force a known winner.
+Run on a supported CUDA device, changing the device number as needed.
+
+```sh
+c++ -O2 -std=c++17 -Iggml/include tests/test-cuda-nanbeige-prefill.cpp \
+    -Lbuild/bin -Wl,-rpath,"$(realpath build/bin)" -lggml -lggml-cuda -lggml-base \
+    -o build/check-nan
+build/check-nan 0
+```
+
+## TurboQuant fork
+
 This directory contains a patch for [TheTom/llama-cpp-turboquant at 61bb11f](https://github.com/TheTom/llama-cpp-turboquant/tree/61bb11f5cbfa28e4f8a5d31ef014e16adfb7ef59). It is isolated from the main V100 build. It exposes the inputs of each logical layer for DFlash2 and adds an optional approximate prompt path. The default keeps full attention.
 
-## Reproduce the build
+### Reproduce the TurboQuant build
 
 Run from this directory. The test used Linux and CUDA 12.9.
 
@@ -34,7 +84,7 @@ In another shell run one probe.
 
 With a ratio from 2 through 8, eligible 128 to 512 query batches with at least 16384 cache positions retain the first 1024 positions and at least the last 4096. From each group of middle pages the kernel picks a single page of 256 positions. It samples eight keys per page and one query head per KV head. It uses only the first query of the batch to avoid looking ahead. The selected pages are shared across the batch and the original mask is gathered with the compressed keys and values. The full cache remains resident. Draft verification and generation still read the full history, but the cached states already reflect the approximation.
 
-The gate checks the CUDA tensor layout, not the model name. Only enable it for a single request stream on this model. Changing batch boundaries can change the selected pages and outputs. No guarantee of exact retrieval or unchanged model quality. Do not mix saved prompt caches between configurations.
+The TurboQuant patch checks the CUDA tensor layout, not the model name. Only enable it for a single request stream on this model. Changing batch boundaries can change the selected pages and outputs. No guarantee of exact retrieval or unchanged model quality. Do not mix saved prompt caches between configurations.
 
 ## Compare cache formats
 
@@ -102,3 +152,34 @@ Run `basis.py` for per-head principal components, `hybrid.py` for Q4 coordinates
 A separate cold shipping run used ratio 8 and microbatch 512. The 99601 prompt tokens took 147.64 seconds (674.63 tokens/s). The interval from 96256 to 98304 took 3.89 seconds (about 526 tokens/s). Generation of 128 tokens reached 27.55 tokens/s. All four requested numbers appeared in order, followed by repeated text. There is no matched dense 99601-token shipping measurement. The changed prompt, batch size and ratio prevent attributing the difference to any single change.
 
 Related research includes [PRO-KV](https://arxiv.org/abs/2612.19709), [LoopDelta](https://arxiv.org/abs/2612.21564), [Looped Latent Attention](https://arxiv.org/abs/2607.15456) and [xKV](https://proceedings.mlr.press/v306/chang26d.html). The sparse page selector is an independent prototype.
+
+### Cross-loop key prediction
+
+Run `python delta.py` from the directory with the saved FP16 slot described above.
+For each of 176 layer/head pairs, the first loop is stored as simulated rotated Q4.
+The second loop can store the difference from this reconstructed key. On positions
+2048 through 4095 the median relative squared error fell from 0.6954% to 0.2573%
+for keys. For values it rose from 0.8057% to 0.9463%.
+
+A more accurate predictor fits a scalar slope and a 128-element offset per head
+before rotary position encoding, using only the first 2048 positions. It applies the
+position rotation to the offset and adds it to the scaled, reconstructed first-loop key.
+Both stored keys stay in the normal position-encoded basis.
+
+| Second-loop key encoding | Median error | 90th percentile error | Estimated main KV saving |
+| --- | ---: | ---: | ---: |
+| Independent Q4 | 0.6954% | 0.7433% | 0% |
+| Predicted, Q4 residual | 0.1503% | 0.2234% | 0% |
+| Predicted, Q3 residual | 0.6187% | 0.9186% | 5.56% |
+| Predicted, mixed Q3 and Q4 | 0.2884% | 0.5866% | 2.78% |
+
+For the mixed version, fit on the first 1024 rows and use the next 1024 to select
+Q3 where it beats direct Q4 by at least 10%. Refit on all 2048 calibration rows.
+This selected 88 of 176 heads. All 176 had lower error on the held-out rows of this
+one prompt. Other prompts can change the result. The savings assume packed uniform
+three-bit codes, FP16 scales per 32 values, and unchanged Q4 values. They exclude
+predictor metadata and padding. Only second-loop keys change, one quarter of KV.
+
+This is an offline NumPy simulation. It measures neither language quality nor
+latency. A runtime implementation would need a way to read the first-loop key
+and restore the offset efficiently during attention. Q3 here is separate from Turbo3.
