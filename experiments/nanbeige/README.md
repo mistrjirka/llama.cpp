@@ -1,5 +1,7 @@
 # Nanbeige4.3-3B on an RTX 3060
 
+See the [110k to 128k comparison](long-context.md) for mixed precision, launch profiles and retrieval checks.
+
 ## Native CUDA prefill on v100-optimized
 
 Build the regular CUDA server from this branch. No patch is needed for Q4_0 or Q8_0.
