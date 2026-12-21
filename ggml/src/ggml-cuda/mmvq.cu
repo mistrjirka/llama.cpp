@@ -1734,12 +1734,20 @@ static void mul_mat_vec_q_switch_ncols_dst(
         case 4: {
             constexpr int c_ncols_dst = 4;
 
-            if constexpr (type == GGML_TYPE_Q6_K) {
+            if constexpr (type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q6_K) {
                 const bool has_fusion = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr ||
                                         fusion.x_scale != nullptr || fusion.gate_scale != nullptr;
-                const char * env = std::getenv("GGML_CUDA_VOLTA_Q6_W4R4");
-                const bool enabled = env == nullptr || std::atoi(env) != 0;
-                if (enabled && cc == GGML_CUDA_CC_VOLTA && !has_ids && !has_fusion) {
+                // Four rows reuse the quantized input across more outputs, keeping the same four-warp sum.
+                // Turing benefits on large dense projections. Keep the existing Volta Q6_K override.
+                bool four_rows = cc == GGML_CUDA_CC_TURING && !fusion.shared_up &&
+                                 ncols_x >= 1280 && nrows_x >= 2048 && nrows_x % 4 == 0;
+                if constexpr (type == GGML_TYPE_Q6_K) {
+                    if (cc == GGML_CUDA_CC_VOLTA) {
+                        const char * env = std::getenv("GGML_CUDA_VOLTA_Q6_W4R4");
+                        four_rows = env == nullptr || std::atoi(env) != 0;
+                    }
+                }
+                if (four_rows && !has_ids && !has_fusion) {
                     constexpr int rows_per_block = 4;
                     const dim3 block_nums((nrows_x + rows_per_block - 1) / rows_per_block, nchannels_dst, nsamples_dst);
                     const dim3 block_dims(warp_size, calc_nwarps(type, c_ncols_dst, MMVQ_PARAMETERS_GENERIC), 1);
