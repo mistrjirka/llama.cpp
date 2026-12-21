@@ -1309,6 +1309,11 @@ struct test_flash_attn_ext_bias_compact : public test_flash_attn_ext_bias_indexe
 };
 
 void add_eval_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cases) {
+    // MiniCPM5 one-token decode. Cover the dispatch boundary and a partial last wave of tiles.
+    for (int kv : {7936, 8192, 8448, 33024, 110080}) {
+        test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {16, 1}, kv, 1, true, false, 0, 0,
+                                                        GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
+    }
     // Qwen3.8-27B one-token decode geometry: 24 Q heads / 4 KV heads (GQA6).
     test_cases.emplace_back(new test_flash_attn_ext(256, 256, 4, {6, 1}, 1024, 1, true, false, 0, 0,
                                                     GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0));

@@ -5,6 +5,9 @@
 #include "common-fastdiv.cuh"
 #include "fattn-common.cuh"
 #include "fattn-mma-f16.cuh"
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+#include "fattn-q8-gqa16.cuh"
+#endif
 #include "fattn-q8-volta.cuh"
 #include "fattn-tile.cuh"
 #include "fattn-vec.cuh"
@@ -954,6 +957,7 @@ enum best_fattn_kernel {
     BEST_FATTN_KERNEL_TILE    = 200,
     BEST_FATTN_KERNEL_VEC     = 100,
     BEST_FATTN_KERNEL_MMA_F16 = 400,
+    BEST_FATTN_KERNEL_Q8_GQA16 = 490,
     BEST_FATTN_KERNEL_VOLTA_Q8_W4 = 500,
 };
 
@@ -1158,6 +1162,30 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
                 (!quantized || (ggml_get_to_fp16_rows_cuda(K->type) && ggml_get_to_fp16_rows_cuda(V->type))) &&
                 ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(K->ne[0], V->ne[0], 1, 8) &&
                 ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 1, 8);
+            // MiniCPM5-15B decode on RTX 3060. Process a 16-head group together
+            // and dequantize in registers. Preserve general paths for other layouts.
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            if (cc == GGML_CUDA_CC_AMPERE_GA10X && ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_AMPERE &&
+                gqa_opt_applies && !sparse_decode && !dst->src[4] && !dst->op_params[2] &&
+                Q->ne[0] == 128 && Q->ne[1] == 1 && Q->ne[2] == 32 && Q->ne[3] == 1 &&
+                K->ne[2] == 2 && V->ne[2] == 2 && K->ne[3] == 1 && V->ne[3] == 1 &&
+                n_kv >= 8192 && n_kv <= 524288 && V->ne[1] == n_kv &&
+                Q->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && ggml_is_contiguous(dst) &&
+                K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0 &&
+                mask->type == GGML_TYPE_F16 && mask->nb[0] == sizeof(half) && mask->ne[0] >= n_kv &&
+                Q->nb[0] == sizeof(float) && Q->nb[2] <= 65536 &&
+                K->nb[0] == sizeof(block_q8_0) && V->nb[0] == sizeof(block_q8_0) &&
+                K->nb[1] == 8*sizeof(block_q8_0) && V->nb[1] == 8*sizeof(block_q8_0) &&
+                K->nb[2] == 4*sizeof(block_q8_0) && V->nb[2] == 4*sizeof(block_q8_0)) {
+                static const char * mode = std::getenv("GGML_CUDA_Q8_GQA16");
+                if (mode && mode[0] == 'm') {
+                    return BEST_FATTN_KERNEL_MMA_F16;
+                }
+                if (!mode || mode[0] != '0') {
+                    return BEST_FATTN_KERNEL_Q8_GQA16;
+                }
+            }
+#endif
             if (!quantized) {
                 if (!sparse_decode && cc >= GGML_CUDA_CC_ADA_LOVELACE && Q->ne[1] == 1 && Q->ne[3] == 1 &&
                         !(gqa_ratio > 4 && (Q->ne[0] >= 256 || K->ne[1] >= 8192))) {
@@ -1340,6 +1368,12 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
             need_f16_K = K->type == GGML_TYPE_F32 || f16_fallback;
             need_f16_V = V->type == GGML_TYPE_F32 || f16_fallback;
         } break;
+        case BEST_FATTN_KERNEL_Q8_GQA16:
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            return ggml_q8_gqa16::alloc_size(dst);
+#else
+            GGML_ABORT("unreachable");
+#endif
         case BEST_FATTN_KERNEL_VOLTA_Q8_W4:
             GGML_ABORT("unreachable");
         case BEST_FATTN_KERNEL_NONE:
@@ -1375,6 +1409,13 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
 #endif
             ggml_cuda_flash_attn_ext_mma_f16(ctx, dst);
             break;
+        case BEST_FATTN_KERNEL_Q8_GQA16:
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            ggml_q8_gqa16::launch(ctx, dst);
+            break;
+#else
+            GGML_ABORT("unreachable");
+#endif
         case BEST_FATTN_KERNEL_VOLTA_Q8_W4:
             ggml_q8v::launch(ctx, dst);
             break;
