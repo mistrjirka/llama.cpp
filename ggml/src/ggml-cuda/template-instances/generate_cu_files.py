@@ -120,11 +120,12 @@ for type_k in TYPES_KV_MMA:
                             ncols1=ncols1, ncols2=ncols2, head_size_kq=head_size_kq, head_size_v=head_size_v,
                             type_k=type_k, type_v=type_v))
 
-        # Isolate D128 prefill so SM75 accumulates in float without changing other head sizes or Volta.
+        # On SM70, process 64 KV rows at a time and load the full head width
+        # to avoid register spills. Keep SM75 accumulation in float.
         with open(f"fattn-mma-f16-instance-{get_short_name(type_k)}-{get_short_name(type_v)}-d128-gqa8.cu", "w") as f:
             prefix = (
                 "#define GGML_CUDA_FATTN_MMA_D128_NCOLS64_CONFIG \\\n"
-                "    GGML_CUDA_FATTN_MMA_CONFIG_CASE(128, 128, 64, 128, 1, 128, 32, 32, 64, 2, false)\n\n"
+                "    GGML_CUDA_FATTN_MMA_CONFIG_CASE(128, 128, 64, 128, 2, 64, 64, 64, 64, 1, false)\n\n"
             )
             prefix += (
                 "#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 750 && !defined(GGML_CUDA_FA_FP32_ACC)\n"

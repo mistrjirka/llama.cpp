@@ -549,6 +549,18 @@ static void ggml_cuda_flash_attn_ext_mma_f16_switch_ncols1(ggml_backend_cuda_con
         }
     }
 
+    // For 9-12 queries, three 4x8 tiles avoid processing a mostly empty
+    // second 8x8 tile on Volta. Keep full tiles for wider GQA16 batches.
+    if constexpr (DKQ == 128 && DV == 128 && ncols2 == 8 && type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
+        const ggml_tensor * K = dst->src[1];
+        const ggml_tensor * V = dst->src[2];
+        if (cc == GGML_CUDA_CC_VOLTA && Q->ne[1] > 8 && Q->ne[1] <= 12 && Q->ne[3] == 1 &&
+                Q->ne[2] == 16*K->ne[2] && K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16 && !dst->src[5]) {
+            ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 4, ncols2, type_K, type_V>(ctx, dst);
+            return;
+        }
+    }
+
     if (Q->ne[1] <= 32/ncols2 || (GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) == GGML_CUDA_CC_TURING) ||
             (GGML_CUDA_CC_IS_AMD(cc) && DKQ > 256)) {
         ggml_cuda_flash_attn_ext_mma_f16_case<DKQ, DV, 32/ncols2, ncols2, type_K, type_V>(ctx, dst);
