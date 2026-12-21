@@ -31,7 +31,7 @@ def tok(x):
     return post("tokenize", content=x, add_special=False)["tokens"]
 
 
-def shipment_prefix(length, start, step):
+def shipment_plan():
     """Shuffle the target records independently of the order of the questions."""
     rng = random.Random(3107)
     names = [
@@ -61,14 +61,18 @@ def shipment_prefix(length, start, step):
         "zinc",
     ]
     codes = rng.sample(range(100000, 1000000), len(names))
-    filler = tok(
-        "".join(
-            f"Shipment {rng.randrange(100000, 1000000)} went from warehouse {rng.randrange(900)} to shelf {rng.randrange(99999)} on day {rng.randrange(365)}.\n"
-            for _ in range(6000)
-        )
+    text = "".join(
+        f"Shipment {rng.randrange(100000, 1000000)} went from warehouse {rng.randrange(900)} to shelf {rng.randrange(99999)} on day {rng.randrange(365)}.\n"
+        for _ in range(6000)
     )
     order = list(range(len(names)))
     rng.shuffle(order)
+    return names, codes, text, order
+
+
+def shipment_prefix(length, start, step):
+    names, codes, text, order = shipment_plan()
+    filler = tok(text)
     assert len(filler) >= length + 2048
     for j, i in enumerate(order):
         at = start + step * j

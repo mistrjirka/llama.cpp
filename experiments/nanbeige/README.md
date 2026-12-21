@@ -1,5 +1,6 @@
 # Nanbeige4.3-3B on an RTX 3060
 
+See [MiniCPM5, SenseNova and Nanbeige on the same RTX 3060](compare-chat.md) for maximum shared FP16 and Q8 KV tests.
 See the [RTX 3060 Q8 limits and retrieval tests](q8-context.md) for Q8 keys and values with and without DFlash.
 See [MiniCPM5 with Q8 cache](minicpm5-gate.md) for corrected solo and DSpark results after the CUDA gate fix.
 See the [110k to 128k comparison](long-context.md) for mixed precision, launch profiles and retrieval checks.

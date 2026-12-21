@@ -1,4 +1,4 @@
-"""Evaluate the OpenBMB general-task presets using the server's rendered chat template."""
+"""Compare direct and thinking retrieval under each model's chat template."""
 
 import argparse
 import json
@@ -19,11 +19,20 @@ def render(body, think):
     expected = (
         "<|im_start|>user\n" + body + "<|im_end|>\n<|im_start|>assistant\n" + suffix
     )
-    assert template == expected, (template[:50], template[-60:])
+    if args.model == "mini":
+        assert template == expected, (template[:50], template[-60:])
+    elif template != expected:
+        # Some templates add a default system message or a leading newline.
+        assert body in template and template.rstrip().endswith(suffix.rstrip()), (
+            template[:60],
+            template[-72:],
+        )
     ids = post("tokenize", content=template, add_special=True, parse_special=True)[
         "tokens"
     ]
-    assert ids[:2] == [0, 130072], ids[:5]
+    if args.model == "mini":
+        assert ids[:2] == [0, 130072], ids[:5]
+    assert len(ids) < params[0] + 240, len(ids)
     return ids
 
 
@@ -66,6 +75,14 @@ def ask(indices, seed, think=False):
             "repeat_penalty": 1.0,
         }
     )
+    if args.model != "mini":
+        nan = args.model == "nan"
+        settings.update(
+            temperature=0.6 if nan else 1.0,
+            top_p=0.95,
+            top_k=20 if nan else 50,
+            presence_penalty=0.0,
+        )
     if not args.load_prefix and seed == 42 and not think and len(indices) == 8:
         warm = post(
             "completion",
@@ -92,7 +109,10 @@ def ask(indices, seed, think=False):
     for k, v in settings.items():
         assert math.isclose(active[k], v, abs_tol=0.00001), (k, active[k], v)
     t = out["timings"]
-    assert not out.get("truncated") and t["cache_n"] + t["prompt_n"] == len(prompt)
+    assert not out.get("truncated") and t["cache_n"] + t["prompt_n"] == len(prompt), (
+        t,
+        len(prompt),
+    )
     text = out["content"]
     complete = not think or "</think>" in text
     answer = text.split("</think>")[-1].strip() if complete else ""
@@ -100,6 +120,8 @@ def ask(indices, seed, think=False):
     want = [str(codes[i]) for i in indices]
     row = dict(
         test=label,
+        model=args.model,
+        length=params[0],
         think=think,
         seed=seed,
         settings={
@@ -134,6 +156,11 @@ def ask(indices, seed, think=False):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--model", choices=["mini", "nan", "sense"], default="mini")
+parser.add_argument(
+    "--pairs", action="store_true", help="Add 12 direct pairs covering all 24 names"
+)
+parser.add_argument("--thinking-seeds", type=int, choices=[0, 1, 2, 3], default=3)
 modes = parser.add_mutually_exclusive_group()
 modes.add_argument(
     "--save", metavar="NAME", help="Save the slot after the first direct list"
@@ -154,8 +181,22 @@ modes.add_argument(
     metavar="NAME",
     help="Restore the identical warmup before testing both modes",
 )
+modes.add_argument("--common", action="store_true", help="Use 32768 tokens of records")
+modes.add_argument(
+    "--records", type=int, help="Record tokens with proportional target spacing"
+)
 args = parser.parse_args()
 params = (8192, 128, 344) if args.short else (110080, 1800, 4480)
+if args.common:
+    params = (32768, 540, 1330)
+if args.records is not None:
+    if not 8192 <= args.records <= 125000:
+        parser.error("--records expects 8192 to 125000 tokens")
+    params = (
+        args.records,
+        round(args.records * 1800 / 110080),
+        round(args.records * 4480 / 110080),
+    )
 names, codes, prefix, _ = shipment_prefix(*params)
 records = post("detokenize", tokens=prefix)["content"].strip()
 for name, code in zip(names, codes):
@@ -181,6 +222,9 @@ else:
             post("slots/0?action=save", filename=args.save)
     for seed in seeds:
         ask((5, 11), seed)
-    for seed in seeds:
+    for seed in seeds[: args.thinking_seeds]:
         ask(range(8), seed, True)
         ask((5, 11), seed, True)
+    if args.pairs:
+        for i in range(12):
+            ask((i, i + 12), seeds[i % 3])
