@@ -99,15 +99,11 @@ for type_k in TYPES_KV_MMA:
                     continue
                 ncols1 = ncols // ncols2
                 with open(f"fattn-mma-f16-instance-{get_short_name(type_k)}-{get_short_name(type_v)}-ncols1_{ncols1}-ncols2_{ncols2}.cu", "w") as f:
-                    prefix = ""
-                    if ncols1 == 8 and ncols2 == 8:
-                        prefix = (
-                            "#define GGML_CUDA_FATTN_MMA_D128_NCOLS64_CONFIG \\\n"
-                            "    GGML_CUDA_FATTN_MMA_CONFIG_CASE(128, 128, 64, 128, 1, 128, 32, 32, 64, 2, false)\n\n"
-                        )
-                    f.write(SOURCE_FATTN_MMA_START.format(prefix=prefix))
+                    f.write(SOURCE_FATTN_MMA_START.format(prefix=""))
 
                     for head_size_kq in HEAD_SIZES_KQ:
+                        if head_size_kq == 128 and ncols2 == 8 and ncols1 in (4, 8):
+                            continue  # separate SM75 accumulation policy below
                         # Skip compilation of unused ncols2 values for niche head sizes:
                         if head_size_kq == 192 and ncols2 not in (8, 16): # MiMo-V2.5
                             continue
@@ -123,6 +119,22 @@ for type_k in TYPES_KV_MMA:
                         f.write(SOURCE_FATTN_MMA_CASE.format(
                             ncols1=ncols1, ncols2=ncols2, head_size_kq=head_size_kq, head_size_v=head_size_v,
                             type_k=type_k, type_v=type_v))
+
+        # Isolate D128 prefill so SM75 accumulates in float without changing other head sizes or Volta.
+        with open(f"fattn-mma-f16-instance-{get_short_name(type_k)}-{get_short_name(type_v)}-d128-gqa8.cu", "w") as f:
+            prefix = (
+                "#define GGML_CUDA_FATTN_MMA_D128_NCOLS64_CONFIG \\\n"
+                "    GGML_CUDA_FATTN_MMA_CONFIG_CASE(128, 128, 64, 128, 1, 128, 32, 32, 64, 2, false)\n\n"
+            )
+            prefix += (
+                "#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 750 && !defined(GGML_CUDA_FA_FP32_ACC)\n"
+                "#define GGML_CUDA_FA_FP32_ACC\n"
+                "#endif\n\n"
+            )
+            f.write(SOURCE_FATTN_MMA_START.format(prefix=prefix))
+            for ncols1 in (4, 8):
+                f.write(SOURCE_FATTN_MMA_CASE.format(
+                    ncols1=ncols1, ncols2=8, head_size_kq=128, head_size_v=128, type_k=type_k, type_v=type_v))
 
 for type in TYPES_MMQ:
     with open(f"mmq-instance-{get_short_name(type)}.cu", "w") as f:
