@@ -330,6 +330,9 @@ ggml_tensor * llama_model_dflash::get_tok_embd(const llm_graph_context & g, cons
 
 // lm_head from the target model (shared via ctx_other) when the draft has none
 ggml_tensor * llama_model_dflash::get_lm_head(const llm_graph_context & g, const llama_model & model) {
+    if (g.cparams.dflash_output) {
+        return g.cparams.dflash_output;
+    }
     if (model.output) {
         return model.output;
     }

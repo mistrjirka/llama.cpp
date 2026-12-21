@@ -528,6 +528,9 @@ private:
     float * embd_nextn_capture_data = nullptr;
     size_t  embd_nextn_capture_size = 0;
 
+    ggml_context_ptr        ctx_dflash_output;
+    ggml_backend_buffer_ptr buf_dflash_output;
+
     // device buffer with enabled layer inputs, [n_layer_inp*n_embd, n_batch], row = batch index
     ggml_context_ptr        ctx_layer_inp_dev;
     ggml_backend_buffer_ptr buf_layer_inp_dev;

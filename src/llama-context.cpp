@@ -525,6 +525,34 @@ llama_context::llama_context(
             backends.emplace_back(backend);
         }
 
+        // DFlash2 selects across the full vocabulary. A target head split by rows
+        // produces partial logits, which cannot be ranked independently per device.
+        if (model.arch == LLM_ARCH_DFLASH && model.dflash_selector_hidden && !model.output && cparams.ctx_other) {
+            const auto & target = cparams.ctx_other->get_model();
+            auto * head = target.output;
+            if (head && target.split_mode() == LLAMA_SPLIT_MODE_TENSOR && model.split_mode() != LLAMA_SPLIT_MODE_TENSOR) {
+                if (target.w_scales.get(head) || target.w_scales.get_input(head)) {
+                    throw std::runtime_error("DFlash2 cannot copy a split output head with separate scales");
+                }
+                auto * dev = model.dev_output();
+                auto * buft = dev ? ggml_backend_dev_buffer_type(dev) : ggml_backend_cpu_buffer_type();
+                ctx_dflash_output.reset(ggml_init({ ggml_tensor_overhead(), nullptr, true }));
+                auto * local = ggml_dup_tensor(ctx_dflash_output.get(), head);
+                ggml_set_name(local, ggml_get_name(head));
+                buf_dflash_output.reset(ggml_backend_alloc_ctx_tensors_from_buft(ctx_dflash_output.get(), buft));
+                if (!buf_dflash_output) {
+                    throw std::runtime_error("failed to allocate the DFlash2 output head");
+                }
+                ggml_backend_buffer_set_usage(buf_dflash_output.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+                if (!model.no_alloc() && !target.no_alloc()) {
+                    ggml_backend_tensor_copy(head, local);
+                }
+                cparams.dflash_output = local;
+                LLAMA_LOG_INFO("%s: DFlash2 local output head on %s, %.2f MiB\n", __func__,
+                        ggml_backend_buft_name(buft), ggml_nbytes(local) / 1048576.0);
+            }
+        }
+
         // tensors of ctx_other (e.g. a shared KV cache) can be on devices that this model does not use
         if (cparams.ctx_other) {
             for (const auto & dev_other : llama_get_model(cparams.ctx_other)->devices) {
