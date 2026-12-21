@@ -5,6 +5,7 @@
 #include <CL/cl.h>
 
 #include <unordered_map>
+#include <vector>
 
 struct ggml_backend_opencl_context;
 
@@ -431,11 +432,19 @@ struct ggml_opencl_ssm_conv_kernels {
 
 struct ggml_opencl_gated_delta_net_kernels {
     cl_kernel kernel_gated_delta_net_f32[4][2][2][2];
+    // GDN_FUSED_IO=1 variants, built on first use from the same options
+    cl_kernel kernel_gated_delta_net_f32_fused[4][2][2][2];
+    // Chunkwise (WY) gated_delta_net prefill, S_V=128 scalar gate only; see
+    // kernels/gated_delta_net_chunk.cl. Default on for X2-class Adreno; GGML_OPENCL_GDN_CHUNK=0/1
+    // forces it off/on.
+    cl_kernel kernel_gdn_chunk_prep;
+    cl_kernel kernel_gdn_chunk_scan;
 };
 
 struct ggml_opencl_ssm_scan_kernels {
     cl_kernel kernel_ssm_scan_f32;
     cl_kernel kernel_ssm_scan_f32_mamba2_d128;
+    cl_kernel kernel_ssm_scan_f32_mamba2_d128_r4;  // 4 dim rows per WG
     cl_kernel kernel_ssm_scan_f32_mamba2_d256;
 };
 
@@ -959,6 +968,24 @@ struct ggml_opencl_mul_mat_id_kernels {
     cl_kernel kernel_mul_mv_id_q4_0_f32_8x_flat;
     cl_kernel kernel_mul_mv_id_q8_0_f32;
     cl_kernel kernel_mul_mv_id_q8_0_f32_flat;
+    // IQ experts, read as AoS blocks (ggml_cl_iq_moe_aos)
+    cl_kernel kernel_mul_mv_id_iq4_xs_f32 = nullptr;
+    // built from the dense mul_mv_<type>_f32 programs (same file, same options)
+    cl_kernel kernel_mul_mv_id_iq2_xxs_f32 = nullptr;
+    cl_kernel kernel_mul_mv_id_iq2_xs_f32  = nullptr;
+    cl_kernel kernel_mul_mv_id_iq2_s_f32   = nullptr;
+    cl_kernel kernel_mul_mv_id_iq1_m_f32   = nullptr;
+    cl_kernel kernel_mul_mv_id_iq3_xxs_f32 = nullptr;
+    cl_kernel kernel_mul_mv_id_iq3_s_f32   = nullptr;
+    // tiled MoE prefill GEMMs over AoS IQ experts (same program as the GEMV of the type)
+    cl_kernel kernel_gemm_moe_iq4_xs_f32_aos  = nullptr;
+    cl_kernel kernel_gemm_moe_iq4_xs_q8_1_dp4a = nullptr;
+    cl_kernel kernel_gemm_moe_iq2_xxs_f32_aos = nullptr;
+    cl_kernel kernel_gemm_moe_iq2_xs_f32_aos  = nullptr;
+    cl_kernel kernel_gemm_moe_iq2_s_f32_aos   = nullptr;
+    cl_kernel kernel_gemm_moe_iq1_m_f32_aos   = nullptr;
+    cl_kernel kernel_gemm_moe_iq3_xxs_f32_aos = nullptr;
+    cl_kernel kernel_gemm_moe_iq3_s_f32_aos   = nullptr;
     cl_kernel kernel_mul_mv_id_f16_f32 = nullptr;
     cl_kernel kernel_mul_mv_id_mxfp4_f32;
     cl_kernel kernel_mul_mv_id_mxfp4_f32_flat;
@@ -972,6 +999,7 @@ bool use_fa_bin_kernels_prefill(
         const ggml_backend_opencl_context * backend_ctx,
         const ggml_tensor * q, const ggml_tensor * k, const ggml_tensor * v);
 bool ggml_cl_fa_coopmat_can_use(const ggml_backend_opencl_context * backend_ctx, const ggml_tensor * op);
+bool ggml_cl_fa_coopmat_i8_enabled();
 
 void ggml_cl_get_rows(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 void ggml_cl_set_rows(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
@@ -1099,6 +1127,24 @@ void ggml_cl_moe_bias_glu_fused(ggml_backend_t backend, ggml_tensor * gate_mm, c
 void ggml_cl_moe_bias_combine_fused(ggml_backend_t backend, const ggml_tensor * add,
                                     const ggml_tensor * mul, const ggml_tensor * dst);
 void ggml_cl_mul_mat_q4_K_glu_fused(ggml_backend_t backend, ggml_tensor * gate_tensor, ggml_tensor * up_tensor, ggml_tensor * glu_tensor);
+
+// gated_delta_net fused with its neighbouring graph nodes; matchers and dispatch are defined with the op.
+struct ggml_opencl_gdn_fused {
+    const ggml_tensor * snap_view   = nullptr; // [D, n_seqs, n_written] cache view the snapshots go to
+    cl_ulong            slot_stride = 0;       // floats between rollback groups
+    // input side: the kernel reads cache row ids[0] itself and the get_rows that gathered it is skipped
+    const ggml_tensor * state_rows       = nullptr; // [D, mem_size] view of the cache
+    const ggml_tensor * state_ids        = nullptr; // I32 ids, element 0 is the row
+    cl_ulong            state_row_stride = 0;       // floats between cache rows
+};
+int  ggml_opencl_try_gdn_cache_fusion(ggml_backend_opencl_context * backend_ctx, const ggml_cgraph * cgraph, int node_idx,
+                                      ggml_opencl_gdn_fused & fused);
+int  ggml_opencl_try_gdn_state_fusion(ggml_backend_opencl_context * backend_ctx, const ggml_cgraph * cgraph, int node_idx,
+                                      ggml_opencl_gdn_fused & fused);
+void ggml_opencl_mark_gdn_state_fusions(ggml_backend_opencl_context * backend_ctx, const ggml_cgraph * cgraph,
+                                        std::vector<char> & skip_node);
+void ggml_cl_gated_delta_net_recurrent(ggml_backend_t backend, ggml_tensor * dst, const ggml_opencl_gdn_fused * fused,
+                                       cl_uint t0, cl_mem tail_state, cl_ulong off_tail_state);
 
 // kernel loaders
 void ggml_cl_load_kernels_unary_ext(ggml_backend_opencl_context * backend_ctx);

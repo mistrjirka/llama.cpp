@@ -981,6 +981,12 @@ static ggml_backend_opencl_context * ggml_cl_init(ggml_backend_dev_t dev) {
     if (const char * env = getenv("GGML_OPENCL_FUSE_RMS_ADD")) {
         backend_ctx->fuse_rms_add = atoi(env) != 0;
     }
+    if (const char * env = getenv("GGML_OPENCL_FUSE_GDN_CACHE")) {
+        backend_ctx->fuse_gdn_cache = atoi(env) != 0;
+    }
+    if (const char * env = getenv("GGML_OPENCL_FUSE_GDN_STATE")) {
+        backend_ctx->fuse_gdn_state = atoi(env) != 0;
+    }
     if (const char * env = getenv("GGML_OPENCL_F16_MROW")) {
         backend_ctx->f16_mrow = atoi(env) != 0;
     }
@@ -1524,8 +1530,17 @@ static int ggml_opencl_try_pl_gelu_mul(ggml_backend_t backend, const struct ggml
 
 static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggml_cgraph * cgraph) {
     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
+    // a routing tensor of an earlier graph may share an address with one of this graph
+    backend_ctx->moe_reorder_ids = nullptr;
 
     ggml_cl_pin_self pin;
+
+    // nodes folded into a later node's dispatch: the get_rows that gathers a
+    // gated_delta_net input state runs before the gdn, so it is marked up front
+    std::vector<char> skip_node(cgraph->n_nodes, 0);
+    if (!backend_ctx->disable_fusion && backend_ctx->fuse_gdn_state) {
+        ggml_opencl_mark_gdn_state_fusions(backend_ctx, cgraph, skip_node);
+    }
 
     for (int i = 0; i < cgraph->n_nodes; i++) {
         ggml_tensor * node = cgraph->nodes[i];
@@ -1540,6 +1555,10 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
         }
 
         if ((node->flags & GGML_TENSOR_FLAG_COMPUTE) == 0) {
+            continue;
+        }
+
+        if (skip_node[i]) {
             continue;
         }
 
@@ -1639,6 +1658,29 @@ static ggml_status ggml_backend_opencl_graph_compute(ggml_backend_t backend, ggm
             continue;
         }
 #endif
+        // gated_delta_net + the cpy that scatters its state snapshots into the recurrent cache:
+        // the kernel writes them there itself and the cpy is skipped. Input side: the kernel
+        // reads the state from the cache and the get_rows marked above is skipped.
+        if (!backend_ctx->disable_fusion && node->op == GGML_OP_GATED_DELTA_NET &&
+            (backend_ctx->fuse_gdn_cache || backend_ctx->fuse_gdn_state)) {
+            ggml_opencl_gdn_fused fused;
+            const int skip = backend_ctx->fuse_gdn_cache ? ggml_opencl_try_gdn_cache_fusion(backend_ctx, cgraph, i, fused) : 0;
+            bool state_fused = false;
+            if (backend_ctx->fuse_gdn_state) {
+                const int gr_idx = ggml_opencl_try_gdn_state_fusion(backend_ctx, cgraph, i, fused);
+                state_fused = gr_idx >= 0 && skip_node[gr_idx];
+            }
+            if (!state_fused) {
+                fused.state_rows       = nullptr;
+                fused.state_ids        = nullptr;
+                fused.state_row_stride = 0;
+            }
+            if (skip > 0 || state_fused) {
+                ggml_cl_gated_delta_net_recurrent(backend, node, &fused, 0, nullptr, 0);
+                i += skip;
+                continue;
+            }
+        }
 
         bool ok = ggml_cl_compute_forward(backend, node);
         if (!ok) {
@@ -1914,6 +1956,10 @@ static bool ggml_opencl_supports_op(ggml_backend_dev_t dev, const struct ggml_te
             if (ggml_prec_get_src(op, 1) == GGML_PREC_BF16 || ggml_prec_get_src(op, 1) == GGML_PREC_F32) {
                 return false;
             }
+            // an IQ expert stack stays AoS for MUL_MAT_ID; MUL_MAT runs the dense AoS GEMV on it
+            if (ggml_cl_iq_moe_aos(op->src[0])) {
+                return op->src[1]->type == GGML_TYPE_F32 && ggml_is_contiguous_rows(op->src[1]);
+            }
             if (ggml_cl_mul_mat_can_use_fwht(backend_ctx, op)) {
                 return true;
             }
@@ -2049,6 +2095,22 @@ static bool ggml_opencl_supports_op(ggml_backend_dev_t dev, const struct ggml_te
                 if (op->src[1]->type == GGML_TYPE_F32) {
                     return ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]);
                 }
+            }
+            // IQ experts: per-slot GEMV (and a tiled prefill GEMM on Adreno) over AoS expert blocks
+            if (op->src[0]->type == GGML_TYPE_IQ4_XS  || op->src[0]->type == GGML_TYPE_IQ2_XXS ||
+                op->src[0]->type == GGML_TYPE_IQ2_XS  || op->src[0]->type == GGML_TYPE_IQ2_S   ||
+                op->src[0]->type == GGML_TYPE_IQ1_M   || op->src[0]->type == GGML_TYPE_IQ3_XXS ||
+                op->src[0]->type == GGML_TYPE_IQ3_S) {
+#ifndef GGML_OPENCL_USE_ADRENO_KERNELS
+                // the 2-3 bit GEMVs read the codebook through the grid images the Adreno IQ
+                // GEMV loaders build
+                if (op->src[0]->type != GGML_TYPE_IQ4_XS && op->src[0]->type != GGML_TYPE_IQ1_M) {
+                    return false;
+                }
+#endif
+                return ggml_cl_iq_moe_aos(op->src[0]) &&
+                       op->src[1]->type == GGML_TYPE_F32 && op->src[0]->ne[0] % 256 == 0 &&
+                       ggml_is_contiguous(op->src[0]) && ggml_is_contiguous(op->src[1]);
             }
             // q4_0, q8_0 and mxfp4 have general MUL_MAT_ID support,
             // the quantizations here currently do not - they are only supported by Adreno with certain shapes
