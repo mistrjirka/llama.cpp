@@ -836,6 +836,39 @@ static bool test_async_copy(ggml_backend_dev_t dev) {
     return true;
 }
 
+// Two logical devices allow this check to run on CPU-only builders.
+static bool test_meta_mirror() {
+    auto * cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+    if (!cpu) {
+        return true;
+    }
+    ggml_backend_dev_t devs[] = { cpu, cpu };
+    auto * meta = ggml_backend_meta_device(devs, 2, [](const ggml_tensor * t, void *) {
+        if (t->ne[1] == 2) {
+            return ggml_backend_meta_split_state{ GGML_BACKEND_SPLIT_AXIS_1, { 1, 1 }, { 1 }, 1 };
+        }
+        return ggml_backend_meta_split_state{ GGML_BACKEND_SPLIT_AXIS_MIRRORED, { 0 }, { 1 }, 1 };
+    }, nullptr);
+
+    ggml_context_ptr ctx(ggml_init({ 2*ggml_tensor_overhead(), nullptr, true }));
+    auto * hidden = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_F32, 4);
+    auto * head   = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, 4, 2);
+    ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), ggml_backend_dev_buffer_type(meta)));
+    if (!buf || ggml_backend_meta_tensor_get_mirror(head, cpu) || ggml_backend_meta_tensor_get_mirror(hidden, meta)) {
+        return false;
+    }
+
+    auto * mirror = ggml_backend_meta_tensor_get_mirror(hidden, cpu);
+    if (!mirror || ggml_backend_meta_tensor_get_mirror(mirror, cpu)) {
+        return false;
+    }
+    const float ref[] = { 1, 2, 3, 4 };
+    float out[4] = {};
+    ggml_backend_tensor_set(hidden, ref, 0, sizeof(ref));
+    ggml_backend_tensor_get(mirror, out, 0, sizeof(out));
+    return memcmp(ref, out, sizeof(ref)) == 0;
+}
+
 int main() {
     ggml_backend_load_all();
 
@@ -862,5 +895,7 @@ int main() {
     const bool mock_ok = test_buft(mock_buft()) && test_mock();
     printf("MOCK %s\n", mock_ok ? "PASSED" : "FAILED");
 
-    return n_ok == n_devs && mock_ok ? 0 : 1;
+    const bool mirror_ok = test_meta_mirror();
+    printf("META mirror %s\n", mirror_ok ? "PASSED" : "FAILED");
+    return n_ok == n_devs && mock_ok && mirror_ok ? 0 : 1;
 }

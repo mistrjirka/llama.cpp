@@ -1880,26 +1880,31 @@ void llama_context::set_embeddings_layer_inp_dev(bool value) {
     layer_inp_dev_alloc();
 }
 
-bool llama_context::supports_embd_row() const {
-    // the DFlash/DSpark decoder graphs read the device buffer
-    if (model.arch != LLM_ARCH_DFLASH) {
-        return false;
+static ggml_tensor * layer_inp_source(const llama_model & model, const llama_context * target, ggml_backend_t cpu) {
+    if (model.arch != LLM_ARCH_DFLASH || !target) {
+        return nullptr;
+    }
+    auto * src = target->get_layer_inp_dev();
+    if (!src) {
+        return nullptr;
     }
 
-    const ggml_tensor * src = cparams.ctx_other ? cparams.ctx_other->get_layer_inp_dev() : nullptr;
-    if (src == nullptr) {
-        return false;
-    }
-
-    // backends also includes devices added only for ctx_other. Using one of those can copy the entire target buffer before GET_ROWS.
-    ggml_backend_buffer_type_t buft = ggml_backend_buffer_get_type(src->buffer);
+    // Only use a backend already running the draft. Copying the whole buffer for GET_ROWS is expensive.
+    auto * buft = ggml_backend_buffer_get_type(src->buffer);
     for (const auto & dev : model.devices) {
         if (ggml_backend_dev_supports_buft(dev.dev, buft)) {
-            return true;
+            return src;
+        }
+        // The meta backend has no events. decode() synchronizes the writer and reader around injection.
+        if (auto * local = ggml_backend_meta_tensor_get_mirror(src, dev.dev)) {
+            return local;
         }
     }
+    return cpu && ggml_backend_supports_buft(cpu, buft) ? src : nullptr;
+}
 
-    return backend_cpu && ggml_backend_supports_buft(backend_cpu, buft);
+bool llama_context::supports_embd_row() const {
+    return layer_inp_source(model, cparams.ctx_other, backend_cpu) != nullptr;
 }
 
 ggml_backend_t llama_context::backend_from_dev(ggml_backend_dev_t dev) const {
@@ -3712,7 +3717,7 @@ llm_graph_params llama_context::graph_params(
         /*.cross       =*/ &cross,
         /*.moe_cache   =*/ moe_cache.get(),
         /*.layer_inp_dev =*/ layer_inp_dev,
-        /*.layer_inp_src =*/ supports_embd_row() ? cparams.ctx_other->get_layer_inp_dev() : nullptr,
+        /*.layer_inp_src =*/ layer_inp_source(model, cparams.ctx_other, backend_cpu),
         /*.h_nextn_dev   =*/ cparams.embeddings_nextn_dev ? h_nextn_dev : nullptr,
         /*.h_nextn_src   =*/ supports_state_row() ? cparams.ctx_state_src->get_h_nextn_dev() : nullptr,
         /*.w_scales    =*/ &model.w_scales,

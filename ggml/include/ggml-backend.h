@@ -460,6 +460,10 @@ extern "C" {
     // function to assign split states for statically allocated tensors, compute tensor split states will be assigned to be compatible:
     typedef struct ggml_backend_meta_split_state(*ggml_backend_meta_get_split_state_t)(const struct ggml_tensor * tensor, void * userdata);
 
+    // Borrow an existing complete replica for reading. Caller must synchronize both backends.
+    // Returns NULL for sharded tensors or when dev does not hold a replica.
+    GGML_API struct ggml_tensor * ggml_backend_meta_tensor_get_mirror(const struct ggml_tensor * tensor, ggml_backend_dev_t dev);
+
     // create a new meta device from "simple" devices, meta buffer type/buffer/backend is then derived from this:
     // TODO: this looks a bit strange - a backend API creates a device. I think we should try
     //       express this as a backend registry functionality instead

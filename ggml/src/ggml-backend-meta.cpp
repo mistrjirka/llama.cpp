@@ -1353,6 +1353,20 @@ bool ggml_backend_meta_tensor_is_mirrored(const ggml_tensor * tensor) {
     return state.axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED && state.n_segments == 1 && state.nr[0] == 1;
 }
 
+ggml_tensor * ggml_backend_meta_tensor_get_mirror(const ggml_tensor * tensor, ggml_backend_dev_t dev) {
+    if (!ggml_backend_meta_tensor_is_mirrored(tensor)) {
+        return nullptr;
+    }
+    auto * meta = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(tensor->buffer));
+    const size_t n = ggml_backend_meta_dev_n_devs(meta);
+    for (size_t i = 0; i < n; ++i) {
+        if (ggml_backend_meta_dev_simple_dev(meta, i) == dev) {
+            return ggml_backend_meta_buffer_simple_tensor(tensor, i);
+        }
+    }
+    return nullptr;
+}
+
 static void * ggml_backend_meta_buffer_get_base(ggml_backend_buffer_t buffer) {
     GGML_UNUSED(buffer);
     return (void *) 0x1000000000000000; // FIXME
