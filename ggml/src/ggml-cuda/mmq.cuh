@@ -1140,6 +1140,14 @@ static void launch_mul_mat_q_impl(ggml_backend_cuda_context & ctx, const mmq_arg
         // Use a 512-thread budget per CU when the tiles do not fill the device.
         nblocks_stream_k = std::min(nwork, nsm * std::max(1, 512 / config.nthreads));
     }
+    // One block per SM underfills the 64-row Q4_K kernel on Volta and Turing.
+    // Keep full-K requests, expert routing and wide matrices on their usual paths.
+    if constexpr (type == GGML_TYPE_Q4_K && J <= 16) {
+        if (!args.force_full_k && !args.ids_dst && ntzw == 1 && args.ntj == 1 && config.I == 64 &&
+                (cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) && ntiles_dst < 3*nsm) {
+            nblocks_stream_k = std::min(nwork, nsm * (cc == GGML_CUDA_CC_VOLTA ? 3 : 2));
+        }
+    }
     const dim3 block_nums_stream_k(nblocks_stream_k, 1, 1);
 
     // If a block works on several tiles, the column tiles go outermost.

@@ -136,6 +136,18 @@ struct ggml_cuda_mmq_config {
 
 #undef CASE
 
+// Smaller Q4_K tiles allow more resident blocks when verifying a short draft.
+static constexpr __host__ __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config_volta_turing(
+        ggml_type type, int J, bool fallback, int arch) {
+    if (type == GGML_TYPE_Q4_K && (J == 16 || (J == 8 && arch == GGML_CUDA_CC_VOLTA))) {
+        return { type, 128, 1, 64, J, GGML_CUDA_MMQ_SRAM_LAYOUT_Q8_1, MMQ_ITER_K, true, fallback };
+    }
+    if (arch == GGML_CUDA_CC_VOLTA && type == GGML_TYPE_Q6_K && J >= 48) {
+        return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
+    }
+    return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
+}
+
 static constexpr __host__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(const ggml_type type, const int J, const bool fallback, const int cc, const ggml_prec prec_src1) {
 #ifdef GGML_USE_HIP
     if (GGML_CUDA_CC_IS_AMD(cc)) {
@@ -167,10 +179,9 @@ static constexpr __host__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(const gg
         }
         return ggml_cuda_mmq_get_config_blackwell(type, J, fallback);
     }
-    // Volta uses DP4A here. Smaller row tiles keep large Q6_K batches below
-    // 128 registers/thread; retain the existing small-batch configurations.
-    if (type == GGML_TYPE_Q6_K && J >= 48 && ggml_cuda_highest_compiled_arch(cc) == GGML_CUDA_CC_VOLTA) {
-        return ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback);
+    const int arch = ggml_cuda_highest_compiled_arch(cc);
+    if (arch == GGML_CUDA_CC_VOLTA || arch == GGML_CUDA_CC_TURING) {
+        return ggml_cuda_mmq_get_config_volta_turing(type, J, fallback, arch);
     }
     if (ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_VOLTA) {
         return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
@@ -205,9 +216,8 @@ static constexpr __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_config(ggml_t
         return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
     }
     return ggml_cuda_mmq_get_config_blackwell(type, J, fallback);
-#elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ == GGML_CUDA_CC_VOLTA
-    return type == GGML_TYPE_Q6_K && J >= 48 ? ggml_cuda_mmq_get_config_pascal_dp4a(type, J, fallback) :
-                                             ggml_cuda_mmq_get_config_ampere(type, J, fallback);
+#elif !defined(GGML_USE_MUSA) && (__CUDA_ARCH__ == GGML_CUDA_CC_VOLTA || __CUDA_ARCH__ == GGML_CUDA_CC_TURING)
+    return ggml_cuda_mmq_get_config_volta_turing(type, J, fallback, __CUDA_ARCH__);
 #elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ > GGML_CUDA_CC_VOLTA
     return ggml_cuda_mmq_get_config_ampere(type, J, fallback);
 #elif !defined(GGML_USE_MUSA) && __CUDA_ARCH__ >= GGML_CUDA_CC_DP4A
