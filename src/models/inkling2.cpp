@@ -520,7 +520,8 @@ void llama_model_inkling2::graph::build_output(ggml_tensor * cur, const std::vec
     res->t_embd = cur;
 
     // lm_head
-    cur = build_lora_mm(model.output, cur);
+    cur = n2_bf16(build_lora_mm(model.output, cur), 64);
+    n2_trace(cur, "n2_head_pre_softcap", -1);
 
     if (hparams.f_final_logit_softcapping != 0.0f) {
         const float cap = hparams.f_final_logit_softcapping;
