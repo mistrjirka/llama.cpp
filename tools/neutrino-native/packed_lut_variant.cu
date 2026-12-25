@@ -78,3 +78,58 @@ extern "C" int original_trellis_dot_lut(const void* packed,const void* offsets,c
 #undef N2_LUT
     return int(cudaGetLastError());
 }
+
+// A second exact dictionary: precompute the BF16 weight for every original
+// FP16 row scale and F32 codebook value. No extra rounding is introduced.
+namespace {
+template<int W,bool BF16_TABLE>
+__global__ void dot_alpha_lut(const uint8_t* __restrict__ packed,const int64_t* __restrict__ offsets,
+    const int8_t* __restrict__ rates,const uint16_t* __restrict__ alpha,
+    const uint32_t* __restrict__ cb,const void* __restrict__ lut,const float* __restrict__ x,
+    const int* __restrict__ ids,float* __restrict__ y,int rows,int cols,int routes,int amin){
+    int lane=threadIdx.x&31,row=blockIdx.x*W+threadIdx.x/32,route=blockIdx.y;
+    if(row>=rows||route>=routes)return;
+    int e=ids[route],rate=rates[e],tiles=cols/576,bpt=144*rate/8;
+    int a=int(alpha[int64_t(e)*rows+row])-amin;
+    const uint8_t* rp=packed+offsets[e]+int64_t(row)*tiles*bpt;
+    const float* xp=x+int64_t(route)*cols;float acc=0;
+    for(int t=lane;t<tiles*144;t+=32){
+        int tile=t/144,local=t%144,idx=4*t;
+        uint32_t v=cb[state16(rp+tile*bpt,local,rate,bpt)];
+        float4 w;
+        if constexpr(BF16_TABLE){
+            const auto* table=(const uint16_t*)lut+256*a;
+            w=make_float4(__uint_as_float(uint32_t(table[v&255u])<<16),__uint_as_float(uint32_t(table[(v>>8)&255u])<<16),
+                __uint_as_float(uint32_t(table[(v>>16)&255u])<<16),__uint_as_float(uint32_t(table[v>>24])<<16));
+        }else{
+            const auto* table=(const float*)lut+256*a;
+            w=make_float4(table[v&255u],table[(v>>8)&255u],table[(v>>16)&255u],table[v>>24]);
+        }
+        acc=fmaf(w.x,xp[idx],acc);
+        acc=fmaf(w.y,xp[idx+1],acc);
+        acc=fmaf(w.z,xp[idx+2],acc);
+        acc=fmaf(w.w,xp[idx+3],acc);
+    }
+    for(int off=16;off;off>>=1)acc+=__shfl_down_sync(0xffffffffu,acc,off);
+    if(lane==0)y[int64_t(route)*rows+row]=acc;
+}
+}
+extern "C" int original_trellis_dot_alpha_lut(const void* packed,const void* offsets,const void* rates,
+    const void* alpha,const void* cb,const void* table,const void* x,const void* ids,void* y,
+    int rows,int cols,int routes,void* stream,int variant,int amin){
+    if(!packed||!offsets||!rates||!alpha||!cb||!table||!x||!ids||!y||rows<=0||rows%4||cols%576||routes<=0||routes>65535)return -1;
+#define N2_AL(W,S) dot_alpha_lut<W,S><<<dim3((rows+W-1)/W,routes),32*W,0,(cudaStream_t)stream>>>( \
+        (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates,(const uint16_t*)alpha, \
+        (const uint32_t*)cb,table,(const float*)x,(const int*)ids,(float*)y,rows,cols,routes,amin)
+    switch(variant){
+        case 0:N2_AL(4,true);break;
+        case 1:N2_AL(8,true);break;
+        case 2:N2_AL(2,true);break;
+        case 3:N2_AL(4,false);break;
+        case 4:N2_AL(8,false);break;
+        case 5:N2_AL(2,false);break;
+        default:return -1;
+    }
+#undef N2_AL
+    return int(cudaGetLastError());
+}
