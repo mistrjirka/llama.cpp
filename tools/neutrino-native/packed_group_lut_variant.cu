@@ -29,6 +29,32 @@ __global__ void group_routes(const int32_t *ids, int routes, int *lists,
     }
 }
 
+
+// One warp per expert, deterministic ascending route order within each
+// expert list. A ballot compacts 32 routes at a time instead of a single
+// thread scanning the entire batch.
+__global__ void group_routes_warp(const int32_t* ids,int routes,int* lists,
+    RouteGroup* groups,int* group_count,int group_n){
+  int lane=threadIdx.x&31,e=(blockIdx.x*blockDim.x+threadIdx.x)/32;
+  if(e>=128)return;
+  int count=0;
+  for(int base=0;base<routes;base+=32){
+    int r=base+lane;
+    unsigned match=__ballot_sync(0xffffffffu,r<routes&&ids[r]==e);
+    if(match&(1u<<lane)){
+      int pos=count+__popc(match&((1u<<lane)-1u));
+      lists[e*routes+pos]=r;
+    }
+    count+=__popc(match);
+  }
+  if(lane==0){
+    for(int start=0;start<count;start+=group_n){
+      int g=atomicAdd(group_count,1);
+      groups[g]={e,start,min(group_n,count-start)};
+    }
+  }
+}
+
 __device__ __forceinline__ unsigned state16_half(const uint8_t* tile,int t,int rate,int bytes){
     if((reinterpret_cast<uintptr_t>(tile)&1u)||(bytes&1))return state16(tile,t,rate,bytes);
     int pos=(t+1)*rate-16;if(pos<0)pos+=bytes*8;
@@ -132,11 +158,13 @@ extern "C" int original_trellis_dot_grouped_lut(const void *packed,const void *o
     int *count=lists+size_t(128)*routes;
     auto *groups=(RouteGroup*)(count+1);
     auto rc=cudaMemsetAsync(count,0,sizeof(int),s);if(rc!=cudaSuccess)return int(rc);
-    int opt=variant>=18?1+(variant-18)/3:0;
-    int tile=variant>=18?(variant-18)%3:0;
+    bool warp_sort=variant>=27;
+    int opt=warp_sort?(variant==29?2:3):variant>=18?1+(variant-18)/3:0;
+    int tile=warp_sort?variant-27:variant>=18?(variant-18)%3:0;
     bool shared=variant>=9;variant%=9;
     int group_n=opt?(16<<tile):(variant==7?64:variant>=5?32:16);
-    group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,group_n);
+    if(warp_sort)group_routes_warp<<<32,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,group_n);
+    else group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,group_n);
     rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
 #define N2_LAUNCH_ONE(M,K,N,S,...) grouped_dot_kernel<M,K,N,S,##__VA_ARGS__><<<dim3((rows+M-1)/M,128+(routes+N-1)/N),M*N/8,0,s>>>( \
         (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
