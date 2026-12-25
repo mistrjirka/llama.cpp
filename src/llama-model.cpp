@@ -2703,7 +2703,7 @@ llama_ftype llama_model::ftype() const {
 }
 
 size_t llama_model::size() const {
-    return pimpl->n_bytes;
+    return neutrino_native_size ? neutrino_native_size : pimpl->n_bytes;
 }
 
 size_t llama_model::n_tensors() const {
@@ -2771,7 +2771,7 @@ size_t llama_model::lazy_size() const {
 }
 
 uint64_t llama_model::n_elements() const {
-    return pimpl->n_elements;
+    return neutrino_native_elements ? neutrino_native_elements : pimpl->n_elements;
 }
 
 void llama_model::print_info() const {

@@ -1,6 +1,7 @@
 if (NOT TARGET llama-neutrino-data)
     return()
 endif()
+find_package(OpenMP REQUIRED COMPONENTS CXX)
 # Numeric data export reference helper, not required for native inference.
 add_library(neutrino-wire SHARED ../../src/neutrino-native/wire_decode.cpp)
 set_target_properties(neutrino-wire PROPERTIES OUTPUT_NAME wire_decode)

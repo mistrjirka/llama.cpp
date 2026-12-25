@@ -79,6 +79,14 @@ llama_model* load_original(const char* path,llama_model_params params){
   params.compact_moe=expert_callback;params.compact_moe_context=owner.get();params.use_extra_bufts=false;
   auto* model=llama_model_init_from_user(owner->meta.get(),set_tensor,owner.get(),params);
   if(!model||owner->failed||owner->loaded.size()!=owner->data->tensors.size()){if(model)llama_model_free(model);throw std::runtime_error("original model tensor load failed");}
+  uint64_t elements=0;
+  for(const auto& item:owner->data->tensors)elements+=item.second.count();
+  for(const auto& layer:owner->data->layers){
+   elements+=uint64_t(layer.gu.E)*layer.gu.R*layer.gu.C+uint64_t(layer.dn.E)*layer.dn.R*layer.dn.C;
+   elements+=layer.router.size()+layer.bias.size();
+  }
+  model->neutrino_native_size=std::filesystem::file_size(path);
+  model->neutrino_native_elements=elements;
   owner->data->release_backbone();
   model->neutrino_native_owner=owner;
   LLAMA_LOG_INFO("neutrino: exact original packed weights and decoded reference hashes verified (%s expert backend)\n",owner->use_gpu?"CUDA":"CPU");

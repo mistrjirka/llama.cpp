@@ -825,6 +825,8 @@ struct llama_rope_params {
 struct llama_model {
     // Own the independent original-format backend through model destruction.
     std::shared_ptr<void> neutrino_native_owner;
+    uint64_t neutrino_native_size = 0;
+    uint64_t neutrino_native_elements = 0;
 
     llm_type type = LLM_TYPE_UNKNOWN;
     llm_arch arch = LLM_ARCH_UNKNOWN;
