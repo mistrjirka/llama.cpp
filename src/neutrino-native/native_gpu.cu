@@ -14,6 +14,9 @@
 extern "C" int original_trellis_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
 extern "C" int original_trellis_rotate(const void*,const void*,const void*,void*,int,int,void*);
 
+extern "C" size_t original_trellis_group_workspace(int);
+extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
+
 namespace n2 {
 static void ck(cudaError_t v,const char* s){if(v!=cudaSuccess)throw std::runtime_error(std::string(s)+": "+cudaGetErrorString(v));}
 static void cb(cublasStatus_t v,const char* s){if(v!=CUBLAS_STATUS_SUCCESS)throw std::runtime_error(std::string(s)+": cuBLAS "+std::to_string(int(v)));}
@@ -70,7 +73,7 @@ __global__ void sum_route(const float* y,const float* weight,float* out,int toke
 struct GpuExperts::Impl {
  cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;float route_scale;
  std::vector<GpuLayer> layers;Buffer codebook;
- Buffer x,xr,score,ids,weights,route,gu,act,ar,dn;
+ Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work;
  explicit Impl(const ModelData& m):route_scale(m.route_scale){
   int current=0;ck(cudaGetDevice(&current),"current device");
   cudaDeviceProp prop{};ck(cudaGetDeviceProperties(&prop,current),"GPU properties");
@@ -86,7 +89,11 @@ struct GpuExperts::Impl {
   int rc=original_trellis_rotate(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)stream);ck((cudaError_t)rc,"packed rotation");
  }
  void dot(GpuBank& b,Buffer& in,Buffer& out,int n){
-  int rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);ck((cudaError_t)rc,"packed dot");
+  int rc;
+  if(n>=128) {
+   group_work.reserve(original_trellis_group_workspace(n));
+   rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,group_work.p,(void*)stream);
+  } else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);ck((cudaError_t)rc,"packed dot");
  }
  void forward(int li,int n,const float* input,float* output){
   if(li<0||li>=int(layers.size())||n<=0||n>128||!input||!output)throw std::runtime_error("invalid MoE invocation");
