@@ -9,5 +9,6 @@ public:
  GpuExperts(const GpuExperts&)=delete;
  GpuExperts& operator=(const GpuExperts&)=delete;
  int forward(int layer,int tokens,const float* input,float* output);
+ int forward_on_stream(int layer,int tokens,const float* input,float* output,void* stream);
 };
 }

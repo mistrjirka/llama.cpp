@@ -6247,7 +6247,8 @@ static struct ggml_tensor * ggml_map_custom1_impl(
         int                        n_tasks,
         void                     * userdata,
         bool                       inplace,
-        bool                       cuda_safe) {
+        bool                       cuda_safe,
+        ggml_custom1_stream_op_t stream_fun) {
     GGML_ASSERT(n_tasks == GGML_N_TASKS_MAX || n_tasks > 0);
 
     struct ggml_tensor * result = inplace ? ggml_view_tensor(ctx, a) : ggml_dup_tensor(ctx, a);
@@ -6256,7 +6257,8 @@ static struct ggml_tensor * ggml_map_custom1_impl(
         /*.fun      =*/ fun,
         /*.n_tasks  =*/ n_tasks,
         /*.userdata =*/ userdata,
-        /*.cuda_safe=*/ cuda_safe
+        /*.cuda_safe=*/ cuda_safe,
+        /*.stream_fun=*/ stream_fun
     };
     ggml_set_op_params(result, &params, sizeof(params));
 
@@ -6272,7 +6274,7 @@ struct ggml_tensor * ggml_map_custom1(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, false, false);
+    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, false, false, NULL);
 }
 
 struct ggml_tensor * ggml_map_custom1_inplace(
@@ -6281,7 +6283,7 @@ struct ggml_tensor * ggml_map_custom1_inplace(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, true, false);
+    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, true, false, NULL);
 }
 
 struct ggml_tensor * ggml_map_custom1_device(
@@ -6289,7 +6291,17 @@ struct ggml_tensor * ggml_map_custom1_device(
         struct ggml_tensor * a,
         const ggml_custom1_op_t fun,
         void * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, 1, userdata, false, true);
+    return ggml_map_custom1_impl(ctx, a, fun, 1, userdata, false, true, NULL);
+}
+
+struct ggml_tensor * ggml_map_custom1_device_stream(
+        struct ggml_context * ctx,
+        struct ggml_tensor * a,
+        const ggml_custom1_op_t cpu_fun,
+        const ggml_custom1_stream_op_t stream_fun,
+        void * userdata) {
+    GGML_ASSERT(stream_fun != NULL);
+    return ggml_map_custom1_impl(ctx, a, cpu_fun, 1, userdata, false, true, stream_fun);
 }
 
 // ggml_map_custom2

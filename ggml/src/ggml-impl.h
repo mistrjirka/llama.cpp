@@ -220,6 +220,7 @@ struct ggml_map_custom1_op_params {
     int                n_tasks;
     void             * userdata;
     bool               cuda_safe;
+    ggml_custom1_stream_op_t stream_fun;
 };
 
 struct ggml_map_custom2_op_params {

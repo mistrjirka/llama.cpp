@@ -1978,11 +1978,14 @@ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct gg
             memcpy(&p, dst->op_params, sizeof(p));
             if (!p.cuda_safe) { return false; }
             GGML_ASSERT(p.n_tasks == 1 && dst->src[0]->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
-            // External callback may use a different stream; deliberately synchronize
-            // until a shared stream/event API is available.
-            CUDA_CHECK(cudaDeviceSynchronize());
-            p.fun(dst, dst->src[0], 0, 1, p.userdata);
-            CUDA_CHECK(cudaDeviceSynchronize());
+            if (p.stream_fun) {
+                p.stream_fun(dst, dst->src[0], (void *)ctx.stream(), p.userdata);
+            } else {
+                // Older external callbacks may use a foreign stream.
+                CUDA_CHECK(cudaDeviceSynchronize());
+                p.fun(dst, dst->src[0], 0, 1, p.userdata);
+                CUDA_CHECK(cudaDeviceSynchronize());
+            }
             break;
         }
         case GGML_OP_ARGMAX:

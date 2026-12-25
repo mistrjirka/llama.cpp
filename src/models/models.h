@@ -2742,6 +2742,7 @@ struct llama_model_falcon_h1 : public llama_model_base {
 struct llama_model_inkling2 : public llama_model_base {
     struct compact_moe_layer {
         llama_compact_moe_callback callback = nullptr;
+        llama_compact_moe_stream_callback stream_callback = nullptr;
         void * context = nullptr;
         int32_t physical_layer = -1;
     };

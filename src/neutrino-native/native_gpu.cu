@@ -73,7 +73,9 @@ __global__ void sum_route(const float* y,const float* weight,float* out,int toke
  int t=i/C,j=i%C;float s=0;for(int k=0;k<8;++k)s+=weight[t*8+k]*bf16(y[(t*8+k)*C+j]);out[i]=bf16(s);
 }
 struct GpuExperts::Impl {
- cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;float route_scale;
+ cudaStream_t stream=nullptr, owned_stream=nullptr, last_stream=nullptr;
+ cudaEvent_t completion=nullptr;bool has_completion=false;
+ cublasHandle_t handle=nullptr;float route_scale;
  std::vector<GpuLayer> layers;Buffer codebook;
  std::mutex forward_mutex;
  Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work;
@@ -81,13 +83,20 @@ struct GpuExperts::Impl {
   int current=0;ck(cudaGetDevice(&current),"current device");
   cudaDeviceProp prop{};ck(cudaGetDeviceProperties(&prop,current),"GPU properties");
   if(prop.major<8)throw std::runtime_error("native GPU backend currently targets Ampere SM86");
-  ck(cudaStreamCreateWithFlags(&stream,cudaStreamNonBlocking),"stream");
+  ck(cudaStreamCreateWithFlags(&owned_stream,cudaStreamNonBlocking),"stream");stream=owned_stream;
   try{
-   cb(cublasCreate(&handle),"create");cb(cublasSetStream(handle,stream),"set stream");cb(cublasSetMathMode(handle,CUBLAS_PEDANTIC_MATH),"set exact FP32 router math");
+   ck(cudaEventCreateWithFlags(&completion,cudaEventDisableTiming),"completion event");cb(cublasCreate(&handle),"create");cb(cublasSetStream(handle,stream),"set stream");cb(cublasSetMathMode(handle,CUBLAS_PEDANTIC_MATH),"set exact FP32 router math");
    codebook.upload(m.expert_codebook);layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l);
-  }catch(...){if(handle)cublasDestroy(handle);if(stream)cudaStreamDestroy(stream);handle=nullptr;stream=nullptr;throw;}
+  }catch(...){if(handle)cublasDestroy(handle);if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);handle=nullptr;stream=nullptr;throw;}
  }
- ~Impl(){if(stream)cudaStreamSynchronize(stream);if(handle)cublasDestroy(handle);if(stream)cudaStreamDestroy(stream);}
+ ~Impl(){if(has_completion)cudaEventSynchronize(completion);if(handle)cublasDestroy(handle);if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);}
+ void begin(cudaStream_t target){
+  if(has_completion&&target!=last_stream)ck(cudaStreamWaitEvent(target,completion,0),"shared expert scratch dependency");
+  if(target!=stream){stream=target;cb(cublasSetStream(handle,stream),"set backend stream");}
+ }
+ void finish(){
+  ck(cudaEventRecord(completion,stream),"expert completion");last_stream=stream;has_completion=true;
+ }
  void rotate(GpuRotation& r,Buffer& in,Buffer& out,int n){
   int rc=original_trellis_rotate(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)stream);ck((cudaError_t)rc,"packed rotation");
  }
@@ -115,7 +124,7 @@ struct GpuExperts::Impl {
   rotate(l.dnr,act,ar,R);
   dot(l.dn,ar,dn,R);
   sum_route<<<(n*C+block-1)/block,block,0,stream>>>(dn.as<float>(),weights.as<float>(),output,n,C);ck(cudaGetLastError(),"route sum");
-  ck(cudaStreamSynchronize(stream),"compact expert finish");
+
  }
 };
 GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
@@ -128,7 +137,18 @@ int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
  // A token's experts are independent of all other tokens. Bound scratch memory
  // for large application microbatches without imposing an API batch-size limit.
  constexpr int C=2304;
+ p->begin(p->owned_stream);
  for(int off=0;off<tokens;off+=512)p->forward(layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
+ p->finish();ck(cudaStreamSynchronize(p->owned_stream),"legacy compact expert finish");
+ return 0;
+}
+int GpuExperts::forward_on_stream(int layer,int tokens,const float* in,float* out,void* stream){
+ if(tokens<=0)throw std::runtime_error("invalid token count");
+ std::lock_guard<std::mutex> guard(p->forward_mutex);
+ constexpr int C=2304;
+ p->begin((cudaStream_t)stream);
+ for(int off=0;off<tokens;off+=512)p->forward(layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
+ p->finish();
  return 0;
 }
 }

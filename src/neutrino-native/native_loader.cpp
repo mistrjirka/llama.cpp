@@ -51,6 +51,13 @@ static int expert_callback(int32_t layer,int32_t tokens,const float* input,float
   LLAMA_LOG_ERROR("neutrino: unexpected expert callback device %d\n",device);return -1;
  }catch(const std::exception& e){LLAMA_LOG_ERROR("neutrino expert callback: %s\n",e.what());return -1;}
 }
+#ifdef N2_WITH_CUDA
+static int expert_stream_callback(int32_t layer,int32_t tokens,const float* input,float* output,void* stream,void* context){
+ auto& s=*static_cast<OriginalModelOwner*>(context);
+ try{return s.gpu?s.gpu->forward_on_stream(layer,tokens,input,output,stream):-1;}
+ catch(const std::exception& e){LLAMA_LOG_ERROR("neutrino expert stream: %s\n",e.what());return -1;}
+}
+#endif
 llama_model* load_original(const char* path,llama_model_params params){
  try{
   auto dir=std::filesystem::path(path).parent_path();if(dir.empty())dir=".";
@@ -77,6 +84,9 @@ llama_model* load_original(const char* path,llama_model_params params){
    params.n_gpu_layers=-1;params.split_mode=LLAMA_SPLIT_MODE_NONE;
   }
   params.compact_moe=expert_callback;params.compact_moe_context=owner.get();params.use_extra_bufts=false;
+#ifdef N2_WITH_CUDA
+  if(owner->use_gpu)params.compact_moe_stream=expert_stream_callback;
+#endif
   auto* model=llama_model_init_from_user(owner->meta.get(),set_tensor,owner.get(),params);
   if(!model||owner->failed||owner->loaded.size()!=owner->data->tensors.size()){if(model)llama_model_free(model);throw std::runtime_error("original model tensor load failed");}
   uint64_t elements=0;

@@ -2663,6 +2663,7 @@ extern "C" {
     // custom operators
 
     typedef void (*ggml_custom1_op_t)(struct ggml_tensor * dst , const struct ggml_tensor * a, int ith, int nth, void * userdata);
+    typedef void (*ggml_custom1_stream_op_t)(struct ggml_tensor * dst, const struct ggml_tensor * a, void * stream, void * userdata);
     typedef void (*ggml_custom2_op_t)(struct ggml_tensor * dst , const struct ggml_tensor * a, const struct ggml_tensor * b, int ith, int nth, void * userdata);
     typedef void (*ggml_custom3_op_t)(struct ggml_tensor * dst , const struct ggml_tensor * a, const struct ggml_tensor * b, const struct ggml_tensor * c, int ith, int nth, void * userdata);
 
@@ -2683,6 +2684,15 @@ extern "C" {
             struct ggml_tensor  * a,
             ggml_custom1_op_t     fun,
             void                 * userdata);
+
+    // CUDA stream callback enqueues work on the backend's current stream.
+    // The CPU callback is unchanged; CUDA graph capture remains disabled.
+    GGML_API struct ggml_tensor * ggml_map_custom1_device_stream(
+            struct ggml_context * ctx,
+            struct ggml_tensor * a,
+            ggml_custom1_op_t cpu_fun,
+            ggml_custom1_stream_op_t stream_fun,
+            void * userdata);
 
     GGML_API struct ggml_tensor * ggml_map_custom1_inplace(
             struct ggml_context * ctx,
