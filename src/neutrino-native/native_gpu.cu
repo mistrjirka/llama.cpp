@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 #include <string>
+#include <mutex>
 
 extern "C" int original_trellis_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
 extern "C" int original_trellis_rotate(const void*,const void*,const void*,void*,int,int,void*);
@@ -74,6 +75,7 @@ __global__ void sum_route(const float* y,const float* weight,float* out,int toke
 struct GpuExperts::Impl {
  cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;float route_scale;
  std::vector<GpuLayer> layers;Buffer codebook;
+ std::mutex forward_mutex;
  Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work;
  explicit Impl(const ModelData& m):route_scale(m.route_scale){
   int current=0;ck(cudaGetDevice(&current),"current device");
@@ -120,6 +122,9 @@ GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
 GpuExperts::~GpuExperts()=default;
 int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
  if(tokens<=0)throw std::runtime_error("invalid token count");
+ // A model may own multiple contexts; the CUDA stream, cuBLAS handle, and
+ // all temporary expert buffers belong to the shared model.
+ std::lock_guard<std::mutex> guard(p->forward_mutex);
  // A token's experts are independent of all other tokens. Bound scratch memory
  // for large application microbatches without imposing an API batch-size limit.
  constexpr int C=2304;
