@@ -79,3 +79,18 @@ if (BUILD_SHARED_LIBS)
     target_compile_definitions(llama PRIVATE LLAMA_BUILD)
     target_compile_definitions(llama PUBLIC  LLAMA_SHARED)
 endif()
+
+# Recognize the original Neutrino-2 wire file when its independent native data
+# backend can be built. Ordinary GGUF builds and inference are unchanged.
+if (UNIX AND NOT APPLE)
+    find_package(ZLIB QUIET)
+    find_package(OpenSSL QUIET)
+    find_package(OpenMP QUIET COMPONENTS CXX)
+    if (ZLIB_FOUND AND OpenSSL_FOUND AND OpenMP_CXX_FOUND)
+        add_subdirectory(neutrino-native)
+        target_sources(llama PRIVATE neutrino-native/native_loader.cpp)
+        set_source_files_properties(neutrino-native/native_loader.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+        target_link_libraries(llama PRIVATE llama-neutrino-data)
+        target_compile_definitions(llama PRIVATE LLAMA_NEUTRINO_NATIVE)
+    endif()
+endif()

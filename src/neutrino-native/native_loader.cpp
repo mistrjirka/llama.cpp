@@ -1,0 +1,88 @@
+#include "native_loader.h"
+#include "native_data.h"
+#include "native_expert.h"
+#include "llama-model.h"
+#include "llama-impl.h"
+#include "ggml.h"
+#include "ggml-backend.h"
+#include "gguf.h"
+#ifdef N2_WITH_CUDA
+#include "native_gpu.h"
+#include <cuda_runtime.h>
+#endif
+#include <filesystem>
+#include <fstream>
+#include <cstring>
+#include <set>
+#include <memory>
+#include <stdexcept>
+
+namespace n2 {
+bool is_wire_model(const char* path){
+ if(!path)return false;
+ std::ifstream f(path,std::ios::binary);char magic[8];f.read(magic,8);return f.gcount()==8&&std::memcmp(magic,"FERMV510",8)==0;
+}
+struct OriginalModelOwner{
+ std::unique_ptr<ModelData> data;
+#ifdef N2_WITH_CUDA
+ std::unique_ptr<GpuExperts> gpu;
+#endif
+ std::unique_ptr<gguf_context,decltype(&gguf_free)> meta{nullptr,gguf_free};
+ std::set<std::string> loaded;
+ bool failed=false;
+ bool use_gpu=false;
+};
+static void set_tensor(ggml_tensor* t,void* context){
+ auto& s=*static_cast<OriginalModelOwner*>(context);
+ if(!s.data)return; // vocab-only load has no tensor callback
+ try{
+  auto& v=s.data->tensors.at(t->name);
+  if(v.bytes.size()!=ggml_nbytes(t)||t->type!=(v.type==Tensor::BF16?GGML_TYPE_BF16:GGML_TYPE_F32))throw std::runtime_error(std::string("tensor type/bytes ")+t->name);
+  ggml_backend_tensor_set(t,v.bytes.data(),0,v.bytes.size());s.loaded.insert(t->name);
+ }catch(const std::exception& e){LLAMA_LOG_ERROR("neutrino tensor callback: %s\n",e.what());s.failed=true;}
+}
+static int expert_callback(int32_t layer,int32_t tokens,const float* input,float* output,int32_t device,void* context){
+ auto& s=*static_cast<OriginalModelOwner*>(context);
+ try{
+  if(device==0&&!s.use_gpu)return expert_cpu(*s.data,layer,tokens,input,output);
+#ifdef N2_WITH_CUDA
+  if(device==1&&s.gpu)return s.gpu->forward(layer,tokens,input,output);
+#endif
+  LLAMA_LOG_ERROR("neutrino: unexpected expert callback device %d\n",device);return -1;
+ }catch(const std::exception& e){LLAMA_LOG_ERROR("neutrino expert callback: %s\n",e.what());return -1;}
+}
+llama_model* load_original(const char* path,llama_model_params params){
+ try{
+  auto dir=std::filesystem::path(path).parent_path();if(dir.empty())dir=".";
+  auto owner=std::make_shared<OriginalModelOwner>();
+  owner->meta.reset(gguf_init_from_file((dir/"neutrino2-compact.meta.gguf").string().c_str(),{true,nullptr}));
+  if(!owner->meta)throw std::runtime_error("missing or invalid sibling neutrino2-compact.meta.gguf");
+  if(params.vocab_only){
+   auto* model=llama_model_init_from_user(owner->meta.get(),set_tensor,owner.get(),params);
+   if(model)model->neutrino_native_owner=owner;
+   return model;
+  }
+  if(params.no_alloc)throw std::runtime_error("original compact model does not support no-allocation fit estimation");
+  if(params.load_mtp)throw std::runtime_error("original native speculative head is not implemented");
+  if(params.n_gpu_layers>0&&params.n_gpu_layers<24)throw std::runtime_error("original compact backend requires all layers on one GPU or CPU-only");
+  owner->data=std::make_unique<ModelData>(path,(dir/"native-numeric-data.pack").string());
+  owner->use_gpu=params.n_gpu_layers!=0;
+  if(owner->use_gpu){
+#ifdef N2_WITH_CUDA
+   int count=0;if(cudaGetDeviceCount(&count)!=cudaSuccess||count!=1)throw std::runtime_error("expose exactly one SM86 GPU via CUDA_VISIBLE_DEVICES");
+   owner->gpu=std::make_unique<GpuExperts>(*owner->data);
+#else
+   throw std::runtime_error("this build lacks native CUDA expert support; use -ngl 0");
+#endif
+   params.n_gpu_layers=-1;params.split_mode=LLAMA_SPLIT_MODE_NONE;
+  }
+  params.compact_moe=expert_callback;params.compact_moe_context=owner.get();params.use_extra_bufts=false;
+  auto* model=llama_model_init_from_user(owner->meta.get(),set_tensor,owner.get(),params);
+  if(!model||owner->failed||owner->loaded.size()!=owner->data->tensors.size()){if(model)llama_model_free(model);throw std::runtime_error("original model tensor load failed");}
+  owner->data->release_backbone();
+  model->neutrino_native_owner=owner;
+  LLAMA_LOG_INFO("neutrino: exact original packed weights and decoded reference hashes verified (%s expert backend)\n",owner->use_gpu?"CUDA":"CPU");
+  return model;
+ }catch(const std::exception& e){LLAMA_LOG_ERROR("neutrino original loader: %s\n",e.what());return nullptr;}
+}
+}

@@ -145,7 +145,7 @@ static Bank bank(const Wire& w,int li,const std::string& side){
  for(int r=4;r<=8;++r){std::vector<int> ix;for(int e=0;e<b.E;++e)if(b.rates[e]==r)ix.push_back(e);if(ix.empty())continue;
   auto& e=w.get(g,side+"::p_r"+std::to_string(r));size_t size=size_t(b.R)*b.tiles*(144*r/8);check(e.n==ix.size()*size,"expert rate group size");
   if(b.packed==nullptr){start=e.off;end=start;b.packed=w.bytes(e);}check(e.off==end,"noncontiguous rate data");
-  for(size_t i=0;i<ix.size();++i)b.offsets[ix[i]]=e.off-start+i*size;end+=e.n;
+  for(size_t i=0;i<ix.size();++i){b.offsets[ix[i]]=e.off-start+i*size;}end+=e.n;
  }
  check(b.packed&&std::none_of(b.offsets.begin(),b.offsets.end(),[](auto n){return n<0;}),"missing expert entries");b.packed_bytes=end-start;
  return b;
@@ -166,7 +166,7 @@ ModelData::ModelData(const std::string& original,const std::string& numeric):imp
  std::set<std::string> used;
  auto take=[&](const std::string& k){check(used.insert(k).second,"side tensor reused "+k);return side(w,c,k);};
  auto put=[&](const std::string& name,Tensor t,std::vector<size_t> shape,bool f32=false){check(t.count()==product(shape),"shape mismatch "+name);t.shape=std::move(shape);if(f32)t=as_f32(std::move(t));check(tensors.emplace(name,std::move(t)).second,"duplicate mapped tensor "+name);};
- constexpr size_t C=2304,H=24,K=8,HD=128,L=24,V=200058,E=128,I=1152;
+ constexpr size_t C=2304,H=24,K=8,HD=128,L=24,V=200058,E=128;
  put("token_embd.weight",vocab(w,c,"embed"),{V,C});put("output.weight",vocab(w,c,"head"),{V,C});
  put("token_embd_norm.weight",take("embed_tokens.embed_norm.weight"),{C},true);put("output_norm.weight",take("norm.weight"),{C},true);put("output_res_query.weight",take("final_input.query"),{C},true);
  auto msg=take("message_input.query");msg=as_f32(std::move(msg));
