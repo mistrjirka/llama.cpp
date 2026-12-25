@@ -125,6 +125,32 @@ __global__ void group_routes(const int32_t *ids, int routes, int *lists,
         groups[g]={e,start,min(group_n,count-start)};
     }
 }
+// One warp per expert, deterministic ascending route order within each
+// expert list. A ballot compacts 32 routes at a time instead of a single
+// thread scanning the entire batch.
+__global__ void group_routes_warp(const int32_t* ids,int routes,int* lists,
+    RouteGroup* groups,int* group_count,int group_n){
+  int lane=threadIdx.x&31,e=(blockIdx.x*blockDim.x+threadIdx.x)/32;
+  if(e>=128)return;
+  int count=0;
+  for(int base=0;base<routes;base+=32){
+    int r=base+lane;
+    unsigned match=__ballot_sync(0xffffffffu,r<routes&&ids[r]==e);
+    if(match&(1u<<lane)){
+      int pos=count+__popc(match&((1u<<lane)-1u));
+      lists[e*routes+pos]=r;
+    }
+    count+=__popc(match);
+  }
+  if(lane==0){
+    for(int start=0;start<count;start+=group_n){
+      int g=atomicAdd(group_count,1);
+      groups[g]={e,start,min(group_n,count-start)};
+    }
+  }
+}
+
+
 template<int M,int K,int N,bool LUT=false,int OPT=0>
 __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             const int64_t *__restrict__ offsets,
@@ -267,7 +293,7 @@ extern "C" int native_trellis_grouped_lut(const void *packed,const void *offsets
  auto *groups=(RouteGroup*)(count+1);
  auto rc=cudaMemsetAsync(count,0,sizeof(int),s);if(rc!=cudaSuccess)return int(rc);
  int N=routes>=4096?64:routes>=2048?32:16;
- group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,N);
+ group_routes_warp<<<32,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,N);
  rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
 #define N2_LUT_GROUP(N,O) grouped_dot_kernel<32,32,N,true,O><<<dim3((rows+31)/32,128+(routes+N-1)/N),32*N/8,0,s>>>( \
   (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
