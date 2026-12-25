@@ -146,6 +146,30 @@ VRAM on this API workload. This does not compare the original proprietary
 Compact KV configuration used in Nate's production API. The latter is not yet
 implemented by this fork, nor is the proprietary speculative head.
 
+### 12 GiB headroom and task-level smoke
+
+The same final portable build also retrieved the 100k identifier at smaller
+microbatches, with no change to the original weights or KV storage:
+
+| Microbatch | Prefill tok/s | Incremental VRAM |
+| ---: | ---: | ---: |
+| 256 | 638 | 10.93 GiB |
+| 384 | 687 | 11.03 GiB |
+| 512 | 781 | 11.12 GiB |
+
+The 512 default is substantially faster. The two smaller options are useful
+only if the actual 3060 needs a little extra headroom.
+
+A separate 15-question synthetic task smoke used the same prompts with
+thinking disabled, greedy decoding and 128 generated-token limit. Twelve of
+the 15 normalized responses were identical across the two runtimes, including
+several of the same wrong answers. Strict answer-and-format score was 5/15
+native versus 4/15 official. Both returned the correct arithmetic result with
+extra text, so both failed the strict format check. These are small, intentionally
+simple diagnostic cases, not a standardized capability benchmark or evidence
+that the native implementation is better. They confirm that model weakness
+must not be confused with differences in the port.
+
 ### Reproducibility
 
 Canonical source branch `experiment/v100-neutrino2-original`, merged runtime
@@ -182,13 +206,16 @@ loading the model or touching the production GPU/API.
 - An aligned halfword circular-window decoder and vector input for the
   single-route packed expert path was bit-exact and 2–3% faster at eight
   routes; left as a benchmark, since the total decode improvement is small.
+  Warp-ballot expert grouping preserved bit-exact results and improved the
+  4,096-route gate/down microbench by 3.6%/7.3%; also retained as a follow-up
+  benchmark pending end-to-end validation.
 - Experts, codebook and numerical sidecars have no further requantization.
   Compact/quantized KV or speculative heads require separate fidelity work.
 
 The final portable runtime is staged on Nate under
 `~/programovani/neutrino2-3060-experiment/native-server-portable`. Its binary
 SHA-256 manifest and CPU-only smoke passed on Nate; the guarded launcher
-`run-native-server.sh [context]` refuses to start while the existing API or
+`run-native-server.sh [context] [microbatch]` refuses to start while the existing API or
 GPU compute processes are active. It binds localhost:18490 only. A maintenance
 window is needed for actual RTX 3060 inference. The original API remained
 reachable on LAN and WireGuard. No remote source push or deployment was done.
