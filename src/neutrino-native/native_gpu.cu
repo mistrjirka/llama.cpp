@@ -12,11 +12,15 @@
 #include <vector>
 #include <string>
 #include <mutex>
+#include <map>
+#include <cstring>
 
 extern "C" int original_trellis_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
 extern "C" int original_trellis_rotate(const void*,const void*,const void*,void*,int,int,void*);
 
 extern "C" size_t original_trellis_group_workspace(int);
+extern "C" int native_trellis_dot_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
+extern "C" int native_trellis_grouped_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 
 namespace n2 {
@@ -93,7 +97,7 @@ struct GpuExperts::Impl {
  cudaStream_t stream=nullptr, owned_stream=nullptr, last_stream=nullptr;
  cudaEvent_t completion=nullptr;bool has_completion=false;
  cublasHandle_t handle=nullptr;float route_scale;
- std::vector<GpuLayer> layers;Buffer codebook;
+ std::vector<GpuLayer> layers;Buffer codebook,codes,dict;bool lossless_lut=false;
  std::mutex forward_mutex;
  Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work;
  explicit Impl(const ModelData& m):route_scale(m.route_scale){
@@ -103,7 +107,22 @@ struct GpuExperts::Impl {
   ck(cudaStreamCreateWithFlags(&owned_stream,cudaStreamNonBlocking),"stream");stream=owned_stream;
   try{
    ck(cudaEventCreateWithFlags(&completion,cudaEventDisableTiming),"completion event");cb(cublasCreate(&handle),"create");cb(cublasSetStream(handle,stream),"set stream");cb(cublasSetMathMode(handle,CUBLAS_PEDANTIC_MATH),"set exact FP32 router math");
-   codebook.upload(m.expert_codebook);layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l);
+   codebook.upload(m.expert_codebook);
+   // Exact bit-pattern dictionary, not a second quantization. Fall back to the
+   // original F32 table if a future checkpoint exceeds the byte-index alphabet.
+   std::map<uint32_t,uint32_t> index;std::vector<uint32_t> packed(m.expert_codebook.size()/4,0);std::vector<float> table(256,0.f);
+   bool valid=m.expert_codebook.size()==65536*4;
+   for(size_t i=0;valid&&i<m.expert_codebook.size();++i){
+    uint32_t bits;std::memcpy(&bits,&m.expert_codebook[i],4);
+    auto it=index.find(bits);
+    if(it==index.end()){if(index.size()==256){valid=false;break;}uint32_t j=index.size();table[j]=m.expert_codebook[i];it=index.emplace(bits,j).first;}
+    packed[i/4]|=it->second<<((i%4)*8);
+   }
+   for(size_t i=0;valid&&i<m.expert_codebook.size();++i){
+    uint32_t a,b;std::memcpy(&a,&m.expert_codebook[i],4);std::memcpy(&b,&table[(packed[i/4]>>((i%4)*8))&255u],4);valid=a==b;
+   }
+   if(valid){codes.upload(packed);dict.upload(table);lossless_lut=true;}
+   layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l);
   }catch(...){if(handle)cublasDestroy(handle);if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);handle=nullptr;stream=nullptr;throw;}
  }
  ~Impl(){if(has_completion)cudaEventSynchronize(completion);if(handle)cublasDestroy(handle);if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);}
@@ -121,8 +140,11 @@ struct GpuExperts::Impl {
   int rc;
   if(n>=128) {
    group_work.reserve(original_trellis_group_workspace(n));
-   rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,group_work.p,(void*)stream);
-  } else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);ck((cudaError_t)rc,"packed dot");
+   if(lossless_lut&&n>=512)rc=native_trellis_grouped_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,ids.p,out.p,b.R,b.C,n,group_work.p,(void*)stream);
+   else rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,group_work.p,(void*)stream);
+  } else if(lossless_lut)rc=native_trellis_dot_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);
+  else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);
+  ck((cudaError_t)rc,"packed dot");
  }
  void forward(int li,int n,const float* input,float* output){
   if(li<0||li>=int(layers.size())||n<=0||n>512||!input||!output)throw std::runtime_error("invalid MoE invocation");
