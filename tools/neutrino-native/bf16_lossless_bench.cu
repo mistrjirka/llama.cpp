@@ -44,6 +44,21 @@ __device__ __forceinline__ uint16_t unpack(const Block128* blocks,const uint16_t
  unsigned c=(b.high[j/2]>>((j&1)*4))&15u;
  return uint16_t(c>>3)<<15|uint16_t(b.dict[c&7])<<8|b.low[j];
 }
+
+__device__ __forceinline__ uint2 unpack4(const Block128* blocks,const uint16_t* raw,int64_t p){
+ const auto& b=blocks[p/128];int j=p%128;
+ uint2 dict=*reinterpret_cast<const uint2*>(b.dict);
+ if((dict.x&255u)==255u){
+  uint32_t offset=(dict.x>>8)|(dict.y<<24);
+  return *reinterpret_cast<const uint2*>(raw+int64_t(offset)*128+j);
+ }
+ uint32_t c=*reinterpret_cast<const uint16_t*>(b.high+j/2);
+ uint32_t hi=__byte_perm(dict.x,dict.y,c&0x7777u);
+ hi|=((c&0x0008u)<<4)|((c&0x0080u)<<8)|((c&0x0800u)<<12)|((c&0x8000u)<<16);
+ uint32_t lo=*reinterpret_cast<const uint32_t*>(b.low+j);
+ return make_uint2(__byte_perm(lo,hi,0x5140),__byte_perm(lo,hi,0x7362));
+}
+
 template<int THREADS,bool PACKED,bool VECTOR>
 __global__ void dot(const void* weight,const uint16_t* raw,const float* x,float* y,int R,int C){
  int row=blockIdx.x;
@@ -51,11 +66,19 @@ __global__ void dot(const void* weight,const uint16_t* raw,const float* x,float*
  float acc=0;
  constexpr int V=VECTOR?4:1;
  for(int j=threadIdx.x*V;j<C;j+=THREADS*V){
+  if constexpr(VECTOR&&PACKED){
+   uint2 w=unpack4((const Block128*)weight,raw,int64_t(row)*C+j);
+   acc=fmaf(__uint_as_float(w.x<<16),x[j],acc);
+   acc=fmaf(__uint_as_float(w.x&0xffff0000u),x[j+1],acc);
+   acc=fmaf(__uint_as_float(w.y<<16),x[j+2],acc);
+   acc=fmaf(__uint_as_float(w.y&0xffff0000u),x[j+3],acc);
+  }else{
   #pragma unroll
   for(int k=0;k<V;++k){
    int64_t p=int64_t(row)*C+j+k;
    uint16_t b=PACKED?unpack((const Block128*)weight,raw,p):((const uint16_t*)weight)[p];
    acc=fmaf(__uint_as_float(uint32_t(b)<<16),x[j+k],acc);
+  }
   }
  }
  for(int off=16;off;off>>=1)acc+=__shfl_down_sync(0xffffffffu,acc,off);
