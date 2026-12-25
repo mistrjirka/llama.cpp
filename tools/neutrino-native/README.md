@@ -33,6 +33,7 @@ Expose exactly one compatible GPU.
 
 ```sh
 cmake -S . -B build-neutrino -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 \
+  -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
   -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON
 cmake --build build-neutrino --target llama-server llama-neutrino2 -j 8
 CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/llama-server \
@@ -84,24 +85,28 @@ the same initial and held-out predictions and log probabilities.
 
 ### Standard OpenAI-compatible server (RTX 3090, SM86)
 
-The final CUDA graph + exact dictionary/router implementation, build
-`6b407f513`, was tested at 131,072 allocated context, `-b 1024 -ub 512 -np 1`.
-All four tests retrieved the correct unique identifier and rendered clean chat
-output. Generation here is the short eight-token identifier workload.
+The final capture + exact grouped BF16-pair/vector-store implementation,
+build `bf59c1b9a`, was tested at 131,072 allocated context,
+`-b 1024 -ub 512 -np 1`. Every test retrieved the correct unique identifier
+and rendered clean chat output. Generation here is the short eight-token
+identifier workload.
 
-| Prompt tokens | Prefill tokens/s | Generation tokens/s |
-| ---: | ---: | ---: |
-| 2,030 | 722 | 44.7 |
-| 8,017 | 806 | 44.7 |
-| 32,003 | 791 | 41.7 |
-| 100,025 | 709 | 36.0 |
+| Prompt tokens | Previous graph prefill tok/s | Optimized prefill tok/s | Generation tok/s |
+| ---: | ---: | ---: | ---: |
+| 2,030 | 722 | 799 | 44.5 |
+| 8,017 | 806 | 906 | 44.3 |
+| 32,003 | 791 | 889 | 41.7 |
+| 100,025 | 709 | 787 | 35.8 |
 
 The first grouped configuration achieved 394 tokens/s at 100k. Before graph
 capture, the optimized large-microbatch configuration reached 714 tokens/s
 prefill and 32.7 generation at the same 100k point. Graph capture improved
-single-token throughput while leaving prefill approximately unchanged. Peak
-VRAM was 11,990 MiB total, or 11,382 MiB (11.12 GiB) after subtracting the
-608 MiB desktop baseline. This is measured on the 3090, not proof of fit on
+single-token throughput while leaving prefill approximately unchanged; paired
+BF16 storage/vector input and circular-window decoding then improved prefill
+by 11.1% at 100k. All 1,155 teacher-forced top-20 token IDs and normalized log
+probabilities were exactly identical before and after the paired-store change.
+Peak VRAM remained 11,990 MiB total, or 11,382 MiB (11.12 GiB) after subtracting
+the 608 MiB desktop baseline. This is measured on the 3090, not proof of fit on
 the actual 12 GiB RTX 3060.
 
 Non-streaming/streaming text, separated reasoning and a structured required
@@ -123,13 +128,38 @@ yet support the original Fermion-KV or proprietary speculative head.
 ### Reproducibility
 
 Canonical source branch `experiment/v100-neutrino2-original`, merged runtime
-commit `7e3c2e3b2`. The inference source under ggml, include and src was
-verified identical to tested capture build `6b407f513`; the merge additionally
-retained standalone diagnostic and benchmark tooling. The data-research
-repository is a separate companion experiment, not a second production fork.
-Raw validation logs/metrics remain under the experiment data directory, with
-full GPU reference arrays preserved on Homer. No production service changes
-or remote source push are part of this test.
+commit `7e3c2e3b2`, plus exact paired-store optimization `638650bec`.
+The inference source under ggml, include and src was verified identical to the
+tested capture candidate `bf59c1b9a`. The branch also retains standalone
+diagnostic and benchmark tooling. The data-research repository is a separate
+companion experiment, not a second production fork. Raw validation logs and
+metrics remain under the experiment data directory, with full reference arrays
+preserved on Homer.
+
+The portable build uses CUDA 12.9, SM86 only, and explicit SSE4.2, AVX2, FMA,
+F16C and BMI2 instead of compiling for Grammetry's AMD CPU. Nate's Intel N95
+passed a CPU-only BF16 matrix multiply smoke (64/64 exact outputs) without
+loading the model or touching the production GPU/API.
+
+## Further measured ideas (not production changes)
+
+- Exact BF16 exponent-dictionary compression of the vocabulary head decreased
+  921,867,264 bytes to 720,218,016 bytes, a 21.87% reduction. The vectorized
+  decode/matvec microbenchmark was bit-exact and ran at 0.957 ms versus 1.013 ms
+  dense on the 3090. Integration into the multi-token/graph-captured model
+  output is still unproven, so the existing dense BF16 head is retained.
+- A same-GPU observable trace of 48 physical layer visits found the baseline
+  final hidden relative L2 0.01099 and raw logit MAE 0.0568 for one fixed
+  five-token prefix. Applying blanket BF16 boundary casts actually worsened
+  the final hidden/logits despite improving mean layer error; these casts
+  remain diagnostic only.
+- An aligned halfword circular-window decoder and vector input for the
+  single-route packed expert path was bit-exact and 2–3% faster at eight
+  routes; left as a benchmark, since the total decode improvement is small.
+- Experts, codebook and numerical sidecars have no further requantization.
+  Compact/quantized KV or speculative heads require separate fidelity work.
+
+No production service changes or remote source push are part of this test.
 
 Powered by Neutrino, Fermion Research; derived from Inkling-2-Mini by Thinking
 Machines Lab. Original model and derivative model data: Fermion Community
