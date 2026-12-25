@@ -3368,6 +3368,7 @@ llama_model_params llama_model_default_params() {
         /*.compact_moe                 =*/ nullptr,
         /*.compact_moe_context         =*/ nullptr,
         /*.compact_moe_stream          =*/ nullptr,
+        /*.compact_moe_release         =*/ nullptr,
     };
 
     return result;

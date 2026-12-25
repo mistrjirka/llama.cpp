@@ -53,10 +53,19 @@ static int moe_stream_dispatch(int32_t layer,int32_t tokens,const float* input,f
  try{++s.gpu_calls;return s.gpu->forward_on_stream(layer,tokens,input,output,stream);}
  catch(const std::exception& e){std::cerr<<"Expert stream error "<<e.what()<<"\n";return -1;}
 }
+static int moe_graph_dispatch(int32_t layer,int32_t tokens,const float* input,float* output,void* stream,void* context){
+ auto& s=*static_cast<ExpertState*>(context);
+ try{++s.gpu_calls;return s.gpu->forward_graph(layer,tokens,input,output,stream);}
+ catch(const std::exception& e){std::cerr<<"Expert graph error "<<e.what()<<"\n";return -1;}
+}
+static void moe_graph_release(void* stream,void* context){
+ auto& s=*static_cast<ExpertState*>(context);
+ if(s.gpu)s.gpu->release_graph(stream);
+}
 #endif
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(int argc,char** argv){
- std::string dir,prompt,logits_file,cases_file,results_file,kv_type="f16";int max_tokens=16,threads=8,ctx_size=1024,batch=128;unsigned round_mask=0;bool legacy_stream=false,teacher_batch=false;
+ std::string dir,prompt,logits_file,cases_file,results_file,kv_type="f16";int max_tokens=16,threads=8,ctx_size=1024,batch=128;unsigned round_mask=0;bool legacy_stream=false,no_capture=false,teacher_batch=false;
 #ifdef N2_WITH_CUDA
  bool use_gpu=true;
 #else
@@ -64,7 +73,7 @@ int main(int argc,char** argv){
 #endif
  for(int i=1;i<argc;++i){
   auto next=[&](){if(i+1>=argc)throw std::runtime_error("missing option value");return std::string(argv[++i]);};std::string k=argv[i];
-  if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--round-mask")round_mask=std::stoul(next());else if(k=="--kv-type")kv_type=next();else if(k=="--batch")batch=std::stoi(next());else if(k=="--legacy-stream")legacy_stream=true;else if(k=="--teacher-batch")teacher_batch=true;else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
+  if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--round-mask")round_mask=std::stoul(next());else if(k=="--kv-type")kv_type=next();else if(k=="--batch")batch=std::stoi(next());else if(k=="--legacy-stream")legacy_stream=true;else if(k=="--no-capture")no_capture=true;else if(k=="--teacher-batch")teacher_batch=true;else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
  }
  if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072||batch<1||batch>1024){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
 #ifndef N2_WITH_CUDA
@@ -82,7 +91,7 @@ int main(int argc,char** argv){
 #endif
   auto mp=llama_model_default_params();mp.n_gpu_layers=use_gpu?-1:0;mp.split_mode=LLAMA_SPLIT_MODE_NONE;mp.use_extra_bufts=false;mp.compact_moe=moe_dispatch;mp.compact_moe_context=&expert;
 #ifdef N2_WITH_CUDA
-  if(use_gpu&&!legacy_stream)mp.compact_moe_stream=moe_stream_dispatch;
+  if(use_gpu&&!legacy_stream){mp.compact_moe_stream=no_capture?moe_stream_dispatch:moe_graph_dispatch;if(!no_capture)mp.compact_moe_release=moe_graph_release;}
 #endif
   LoadState state{&data};auto* model=llama_model_init_from_user(meta,set_data,&state,mp);
   check(model&&!state.failed&&state.loaded.size()==data.tensors.size(),"model data load failed");
