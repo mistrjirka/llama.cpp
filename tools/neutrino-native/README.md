@@ -152,6 +152,39 @@ VRAM on this API workload. This does not compare the original proprietary
 Compact KV configuration used in Nate's production API. The latter is not yet
 implemented by this fork, nor is the proprietary speculative head.
 
+### Final measured warp-ballot grouping optimization
+
+After profiling the portable build, the group-list construction accounted for
+5.2% of GPU kernel time in prefill (while grouped packed expert dots were
+64%). A warp per expert compacts matching route indices in ascending order
+using ballot/popcount, rather than a single thread scanning the batch. The
+new final portable build `27c262d6b` matched all 1,155 top-20 ID/log-probability
+arrays exactly and passed all four streaming retrieval requests. This is the
+final staged build, retaining the earlier one as a fallback.
+
+| Approx. prompt | Previous portable PP tok/s | Final PP tok/s | Final generation tok/s |
+| ---: | ---: | ---: | ---: |
+| 2k | 792 | 820 | 44.8 |
+| 8k | 895 | 934 | 44.6 |
+| 32k | 878 | 915 | 41.9 |
+| 100k | 781 | 808 | 36.0 |
+
+Final 100k TTFT 124.501 s and wall 124.697 s, 3.37% faster prefill than the
+previous portable build and about 2.05x the initial grouped result. Relative
+to the matched official FP16 run (40.890 s wall), the final independent build
+is 3.05x slower. Peak VRAM did not change: 11,990 MiB total, 11,382 MiB
+incremental. The earlier portable reasoning, concurrent API and microbatch
+headroom diagnostics remain distinct from this final streaming/teacher-forced
+validation.
+
+The final build's Nsight profile demonstrated why the earlier CUDA graph work
+mattered: the prior portable 64-token decode trace showed 12 device-wide
+synchronizations and 7,556 host kernel launches versus 6,152 synchronizations
+and 129,312 launches in the pre-graph reference trace. The packed expert dot
+remains the main decode bottleneck (57.5% GPU kernel time), followed by BF16
+backbone matrix-vector kernels (20.8%). This provides a concrete path for
+future performance work without changing model precision.
+
 ### 12 GiB headroom and task-level smoke
 
 The same final portable build also retrieved the 100k identifier at smaller
@@ -188,9 +221,11 @@ reasoning control and separated final answers work in the native API.
 ### Reproducibility
 
 Canonical source branch `experiment/v100-neutrino2-original`, merged runtime
-commit `7e3c2e3b2`, plus exact paired-store optimization `638650bec`.
-The inference source under ggml, include and src was verified identical to the
-tested capture candidate `bf59c1b9a`. The branch also retains standalone
+commit `7e3c2e3b2`, plus exact paired-store optimization `638650bec` and final
+warp-ballot grouping `27c262d6b`.
+The earlier paired-store inference source was verified identical to tested
+capture candidate `bf59c1b9a`; final portable binary `27c262d6b` itself passed
+all 1,155 teacher-forced positions and the four retrieval benchmarks. The branch also retains standalone
 diagnostic and benchmark tooling. The data-research repository is a separate
 companion experiment, not a second production fork. Raw validation logs and
 metrics remain under the experiment data directory, with full reference arrays
@@ -222,13 +257,14 @@ loading the model or touching the production GPU/API.
   single-route packed expert path was bit-exact and 2–3% faster at eight
   routes; left as a benchmark, since the total decode improvement is small.
   Warp-ballot expert grouping preserved bit-exact results and improved the
-  4,096-route gate/down microbench by 3.6%/7.3%; also retained as a follow-up
-  benchmark pending end-to-end validation.
+  4,096-route gate/down microbench by 3.6%/7.3%; it was subsequently promoted
+  following the measured end-to-end validation above.
 - Experts, codebook and numerical sidecars have no further requantization.
   Compact/quantized KV or speculative heads require separate fidelity work.
 
 The final portable runtime is staged on Nate under
-`~/programovani/neutrino2-3060-experiment/native-server-portable`. Its binary
+`~/programovani/neutrino2-3060-experiment/native-server-warp`. Earlier native-server-portable (638650bec) remains unchanged as a fallback.
+The final binary
 SHA-256 manifest and CPU-only smoke passed on Nate; the guarded launcher
 `run-native-server.sh [context] [microbatch]` refuses to start while the existing API or
 GPU compute processes are active. It binds localhost:18490 only. A maintenance
