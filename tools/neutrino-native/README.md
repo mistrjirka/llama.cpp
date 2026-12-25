@@ -170,6 +170,15 @@ simple diagnostic cases, not a standardized capability benchmark or evidence
 that the native implementation is better. They confirm that model weakness
 must not be confused with differences in the port.
 
+A separate targeted high-thinking retest on eight previously difficult cases
+used explicit high reasoning effort and a 1,024-token generation limit.
+Both runtimes returned exactly the same normalized answers on all eight:
+seven correct, one empty final answer because both exhausted the reasoning
+budget (finish reason length). Actual reasoning trajectories and token counts
+differed for several examples. This is a task-level diagnostic on a selected
+subset, not evidence of universal exact parity, but it confirms that the
+reasoning control and separated final answers work in the native API.
+
 ### Reproducibility
 
 Canonical source branch `experiment/v100-neutrino2-original`, merged runtime
