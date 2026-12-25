@@ -150,10 +150,17 @@ void llama_model_inkling2::load_arch_tensors(llama_model_loader &) {
 
         // MoE
         layer.ffn_norm         = create_tensor(tn(LLM_TENSOR_FFN_NORM,         "weight", i), {n_embd}, 0);
+        if (params.compact_moe) {
+            if (n_layer_phys() != 24 || n_embd != 2304 || n_expert != 128 || n_ff_exp != 1152) {
+                throw std::runtime_error("compact MoE adapter expects Neutrino-2 geometry");
+            }
+            compact_moe_layers.at(i) = {params.compact_moe, params.compact_moe_context, i};
+        } else {
         layer.ffn_gate_inp     = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,     "weight", i), {n_embd, n_expert}, 0);
         layer.ffn_exp_probs_b  = create_tensor(tn(LLM_TENSOR_FFN_EXP_PROBS_B,  "bias",   i), {n_expert}, TENSOR_NOT_REQUIRED);
         layer.ffn_gate_up_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_UP_EXPS, "weight", i), {n_embd, 2*n_ff_exp, n_expert}, 0);
         layer.ffn_down_exps    = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS,    "weight", i), {n_ff_exp, n_embd, n_expert}, 0);
+        }
     }
 }
 
@@ -432,6 +439,18 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     }
     cur = build_norm(cur, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
 
+    const auto * compact = static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(ip);
+    if (compact) {
+        cur = ggml_cont(ctx0, ggml_cast(ctx0, cur, GGML_TYPE_F32));
+        cur = ggml_map_custom1(ctx0, cur, [](ggml_tensor * dst, const ggml_tensor * src, int ith, int nth, void * ud) {
+            const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
+            GGML_ASSERT(ith == 0 && nth == 1 && src->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+            GGML_ASSERT(src->ne[0] == 2304 && ggml_is_contiguous(src) && ggml_is_contiguous(dst));
+            const int rc = c->callback(c->physical_layer, int32_t(src->ne[1]),
+                    static_cast<const float *>(src->data), static_cast<float *>(dst->data), c->context);
+            GGML_ASSERT(rc == 0 && "compact expert callback failed");
+        }, 1, const_cast<llama_model_inkling2::compact_moe_layer *>(compact));
+    } else {
     cur = build_moe_ffn(cur,
             layer.ffn_gate_inp,
             nullptr,
@@ -446,6 +465,7 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
             il,
             nullptr,
             layer.ffn_gate_up_exps);
+    }
 
     cur = convolve(cur, layer.ffn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa + n_embd);
     cb(cur, "ffn_out", il);

@@ -2740,7 +2740,16 @@ struct llama_model_falcon_h1 : public llama_model_base {
 };
 
 struct llama_model_inkling2 : public llama_model_base {
+    struct compact_moe_layer {
+        llama_compact_moe_callback callback = nullptr;
+        void * context = nullptr;
+        int32_t physical_layer = -1;
+    };
+    std::array<compact_moe_layer, 24> compact_moe_layers{};
     llama_model_inkling2(const struct llama_model_params & params) : llama_model_base(params) {}
+    const compact_moe_layer * get_compact_moe_layer(int ip) const {
+        return params.compact_moe ? &compact_moe_layers.at(ip) : nullptr;
+    }
     void load_arch_hparams(llama_model_loader & ml) override;
     void load_arch_tensors(llama_model_loader & ml) override;
     uint32_t graph_nodes_per_tensor() const override { return 32; }
