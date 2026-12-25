@@ -4,6 +4,7 @@
 #include "native_gpu.h"
 #endif
 #include "llama.h"
+#include "llama-model.h"
 #include "ggml.h"
 #include "ggml-backend.h"
 #include "gguf.h"
@@ -48,7 +49,7 @@ static int moe_dispatch(int32_t layer,int32_t tokens,const float* input,float* o
 }
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(int argc,char** argv){
- std::string dir,prompt,logits_file,cases_file,results_file;int max_tokens=16,threads=8,ctx_size=1024;
+ std::string dir,prompt,logits_file,cases_file,results_file,kv_type="f16";int max_tokens=16,threads=8,ctx_size=1024,batch=128;unsigned round_mask=0;
 #ifdef N2_WITH_CUDA
  bool use_gpu=true;
 #else
@@ -56,9 +57,9 @@ int main(int argc,char** argv){
 #endif
  for(int i=1;i<argc;++i){
   auto next=[&](){if(i+1>=argc)throw std::runtime_error("missing option value");return std::string(argv[++i]);};std::string k=argv[i];
-  if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
+  if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--round-mask")round_mask=std::stoul(next());else if(k=="--kv-type")kv_type=next();else if(k=="--batch")batch=std::stoi(next());else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
  }
- if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
+ if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072||batch<1||batch>512){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
 #ifndef N2_WITH_CUDA
  if(use_gpu){std::cerr<<"This binary has only CPU expert support\n";return 2;}
 #endif
@@ -75,9 +76,13 @@ int main(int argc,char** argv){
   auto mp=llama_model_default_params();mp.n_gpu_layers=use_gpu?-1:0;mp.split_mode=LLAMA_SPLIT_MODE_NONE;mp.use_extra_bufts=false;mp.compact_moe=moe_dispatch;mp.compact_moe_context=&expert;
   LoadState state{&data};auto* model=llama_model_init_from_user(meta,set_data,&state,mp);
   check(model&&!state.failed&&state.loaded.size()==data.tensors.size(),"model data load failed");
+  model->neutrino_reference_rounding=round_mask;
   data.release_backbone();
   std::cerr<<"MODEL LOAD SECONDS "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<"\n";
-  auto cp=llama_context_default_params();cp.n_ctx=ctx_size;cp.n_batch=128;cp.n_ubatch=128;cp.n_threads=threads;cp.n_threads_batch=threads;
+  auto cp=llama_context_default_params();cp.n_ctx=ctx_size;cp.n_batch=batch;cp.n_ubatch=batch;
+  if(kv_type=="bf16")cp.type_k=cp.type_v=GGML_TYPE_BF16;
+  else if(kv_type=="q8_0")cp.type_k=cp.type_v=GGML_TYPE_Q8_0;
+  else if(kv_type!="f16")throw std::runtime_error("unknown KV type");cp.n_threads=threads;cp.n_threads_batch=threads;
   if(!cases_file.empty()){
    using json=nlohmann::json;
    std::ifstream in(cases_file);json cases;in>>cases;check(cases.is_array(),"invalid cases");
@@ -92,7 +97,7 @@ int main(int argc,char** argv){
     if(n<0){tokenized.resize(-n);n=llama_tokenize(vocab,prompt.data(),prompt.size(),tokenized.data(),tokenized.size(),false,false);}
     check(n>0,"invalid tokenization");tokenized.resize(n);check(tokenized==ids,"reference tokenizer IDs mismatch");
     auto start_pp=std::chrono::steady_clock::now();
-    for(size_t off=0;off<ids.size();off+=128){int k=std::min<size_t>(128,ids.size()-off);check(llama_decode(ctx,llama_batch_get_one(ids.data()+off,k))==0,"case prefill failed");}
+    for(size_t off=0;off<ids.size();off+=batch){int k=std::min<size_t>(batch,ids.size()-off);check(llama_decode(ctx,llama_batch_get_one(ids.data()+off,k))==0,"case prefill failed");}
     double pp=std::chrono::duration<double>(std::chrono::steady_clock::now()-start_pp).count();
     auto start_tg=std::chrono::steady_clock::now();json positions=json::array();
     std::vector<int> order(V);
@@ -126,7 +131,7 @@ int main(int argc,char** argv){
   check(n>0&&n+max_tokens<=ctx_size,"tokenization or context size");ids.resize(n);
   std::cerr<<"PROMPT_IDS";for(auto id:ids)std::cerr<<" "<<id;std::cerr<<"\n";
   auto pp_start=std::chrono::steady_clock::now();
-  for(size_t off=0;off<ids.size();off+=128){int k=std::min<size_t>(128,ids.size()-off);check(llama_decode(ctx,llama_batch_get_one(ids.data()+off,k))==0,"prefill failed");}
+  for(size_t off=0;off<ids.size();off+=batch){int k=std::min<size_t>(batch,ids.size()-off);check(llama_decode(ctx,llama_batch_get_one(ids.data()+off,k))==0,"prefill failed");}
   auto pp=std::chrono::duration<double>(std::chrono::steady_clock::now()-pp_start).count();std::cerr<<"PREFILL_SECONDS "<<pp<<"\n";
   int V=llama_vocab_n_tokens(vocab);auto* logits=llama_get_logits_ith(ctx,-1);check(logits&&V==200058,"invalid logits");
   if(!logits_file.empty()){std::ofstream f(logits_file,std::ios::binary);f.write(reinterpret_cast<const char*>(logits),size_t(V)*4);}

@@ -178,6 +178,19 @@ std::unique_ptr<llm_graph_context> llama_model_inkling2::build_arch_graph(const 
     return std::make_unique<graph>(params);
 }
 
+// Match observable BF16 output boundaries of the original packed model.
+// Keep F32 storage after rounding for the existing ggml graph operations.
+ggml_tensor * llama_model_inkling2::graph::n2_bf16(ggml_tensor * x, unsigned mask) {
+    if (!(model.neutrino_reference_rounding & mask) || !static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(0) || x->type != GGML_TYPE_F32) {
+        return x;
+    }
+    return ggml_cast(ctx0, ggml_cast(ctx0, x, GGML_TYPE_BF16), GGML_TYPE_F32);
+}
+
+void llama_model_inkling2::graph::n2_trace(ggml_tensor * x,const char * name,int il) {
+    if(model.neutrino_trace_boundaries)cb(x,name,il);
+}
+
 // scale each row down to an L2 norm of at most threshold, after the optional per-channel scale
 ggml_tensor * llama_model_inkling2::graph::clip(ggml_tensor * cur, ggml_tensor * scale, float threshold) {
     if (scale) {
@@ -300,7 +313,8 @@ ggml_tensor * llama_model_inkling2::graph::build_inputs() {
 
     // important: do not normalize raw embeddings input (i.e. encoded image embeddings)
     if (ubatch.token) {
-        cur = build_norm(cur, model.tok_norm, nullptr, LLM_NORM_RMS, -1);
+        cur = n2_bf16(build_norm(cur, model.tok_norm, nullptr, LLM_NORM_RMS, -1),1);
+        n2_trace(cur, "n2_embedding_norm", -1);
     }
 
     // log-scaled positions: 1 + alpha*log(max(1, (pos + 1)/floor)), multiplies q and r of the full-attention layers
@@ -368,14 +382,20 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
         inputs[2] = build_norm(inputs[2], layer.attn_v_inp_norm, nullptr, LLM_NORM_RMS, il);
     }
 
+    for (int j=0;j<3;++j) inputs[j]=n2_bf16(inputs[j],1);
+    n2_trace(inputs[0], "n2_q_input", il);
+    n2_trace(inputs[1], "n2_k_input", il);
+    n2_trace(inputs[2], "n2_v_input", il);
     // self-attention
     {
-        ggml_tensor * Qcur = build_lora_mm(layer.wq, inputs[0]);
-        ggml_tensor * Kcur = convolve(build_lora_mm(layer.wk, inputs[1]), layer.attn_k_conv,
-                is_swa ? nullptr : build_lora_mm(layer.attn_k_conv_proj, inputs[1]), state, history, recr, 0);
-        ggml_tensor * Vcur = convolve(build_lora_mm(layer.wv, inputs[2]), layer.attn_v_conv,
-                is_swa ? nullptr : build_lora_mm(layer.attn_v_conv_proj, inputs[2]), state, history, recr, n_embd_k_gqa);
-        ggml_tensor * Rcur = build_lora_mm(layer.attn_rel, inputs[0]);
+        ggml_tensor * Qcur = n2_bf16(build_lora_mm(layer.wq, inputs[0]),2);
+        n2_trace(Qcur, "n2_q_proj", il);
+        ggml_tensor * Kcur = convolve(n2_bf16(build_lora_mm(layer.wk, inputs[1]),2), layer.attn_k_conv,
+                is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_k_conv_proj, inputs[1]),4), state, history, recr, 0);
+        ggml_tensor * Vcur = convolve(n2_bf16(build_lora_mm(layer.wv, inputs[2]),2), layer.attn_v_conv,
+                is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_v_conv_proj, inputs[2]),4), state, history, recr, n_embd_k_gqa);
+        ggml_tensor * Rcur = n2_bf16(build_lora_mm(layer.attn_rel, inputs[0]),2);
+        Kcur=n2_bf16(Kcur,4); Vcur=n2_bf16(Vcur,4);
 
         Qcur = clip(ggml_reshape_3d(ctx0, Qcur, n_embd_head, n_head,    n_tokens), layer.attn_q_clip, hparams.f_qk_clip);
         Kcur = clip(ggml_reshape_3d(ctx0, Kcur, n_embd_head, n_head_kv, n_tokens), nullptr,           hparams.f_qk_clip);
@@ -417,8 +437,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
                 nullptr, nullptr,
                 Qcur, Kcur, Vcur, bias, sinks, 1.0f/sqrtf(n_embd_head), il);
 
-        cur = ggml_mul(ctx0, cur, ggml_sigmoid(ctx0, build_lora_mm(layer.wqkv_gate, inputs[0])));
-        cur = convolve(build_lora_mm(layer.wo, cur), layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa);
+        cur = n2_bf16(ggml_mul(ctx0, n2_bf16(cur,8), n2_bf16(ggml_sigmoid(ctx0, n2_bf16(build_lora_mm(layer.wqkv_gate, inputs[0]),8)),8)),8);
+        n2_trace(cur, "n2_o_input", il);
+        cur = n2_bf16(convolve(n2_bf16(build_lora_mm(layer.wo, cur),8), layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa),4);
         cb(cur, "attn_out", il);
     }
 
@@ -426,7 +447,7 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     if (ip % hparams.attn_res_block_size == 0) {
         blocks.push_back(inpSA);
     } else {
-        cur = ggml_add(ctx0, inpSA, cur);
+        cur = n2_bf16(ggml_add(ctx0, inpSA, cur),16);
         ggml_build_forward_expand(gf, cur); // right after the conv, so backends can fuse the add into it
     }
 
@@ -438,7 +459,8 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     if (messages) {
         cur = control(cur, message(LOOP_CTRL_FFN), *loop, LOOP_CTRL_FFN);
     }
-    cur = build_norm(cur, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
+    cur = n2_bf16(build_norm(cur, layer.ffn_norm, nullptr, LLM_NORM_RMS, il),128);
+    n2_trace(cur, "n2_mlp_input", il);
 
     const auto * compact = static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(ip);
     if (compact) {
@@ -472,10 +494,11 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
             layer.ffn_gate_up_exps);
     }
 
-    cur = convolve(cur, layer.ffn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa + n_embd);
+    n2_trace(cur, "n2_mlp_output", il);
+    cur = n2_bf16(convolve(cur, layer.ffn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa + n_embd),4);
     cb(cur, "ffn_out", il);
 
-    cur = ggml_add(ctx0, ffn_inp, cur);
+    cur = n2_bf16(ggml_add(ctx0, ffn_inp, cur),16);
     ggml_build_forward_expand(gf, cur);
     cb(cur, "l_out", il);
 
@@ -484,7 +507,7 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
 
 void llama_model_inkling2::graph::build_output(ggml_tensor * cur, const std::vector<ggml_tensor *> & blocks) {
     cur = ggml_reshape_2d(ctx0, mix(blocks, cur, model.output_res_query), n_embd, n_tokens);
-    cur = build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1);
+    cur = n2_bf16(build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1),32);
 
     // DSpark target features: the last one is the final norm output of every token
     res->t_layer_inp[n_layer] = cur;

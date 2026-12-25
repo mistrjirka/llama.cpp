@@ -2802,6 +2802,8 @@ struct llama_model_inkling2 : public llama_model_base {
 
         // the normalized state stacks of mix(), keyed by their tensors
         ggml_tensor * mix_stack(const std::vector<ggml_tensor *> & list);
+        ggml_tensor * n2_bf16(ggml_tensor * x, unsigned mask);
+        void n2_trace(ggml_tensor * x,const char * name,int il);
         std::map<std::vector<ggml_tensor *>, ggml_tensor *> mix_stacks;
 
         std::map<int64_t, ggml_tensor *> zero_sinks; // by head count

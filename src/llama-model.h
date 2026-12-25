@@ -825,6 +825,8 @@ struct llama_rope_params {
 struct llama_model {
     // Own the independent original-format backend through model destruction.
     std::shared_ptr<void> neutrino_native_owner;
+    uint32_t neutrino_reference_rounding = 0; // internal diagnostic, default exact F32 graph
+    bool neutrino_trace_boundaries = false;
     uint64_t neutrino_native_size = 0;
     uint64_t neutrino_native_elements = 0;
 
