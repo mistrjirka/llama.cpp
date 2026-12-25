@@ -56,7 +56,7 @@ static int moe_stream_dispatch(int32_t layer,int32_t tokens,const float* input,f
 #endif
 static void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(int argc,char** argv){
- std::string dir,prompt,logits_file,cases_file,results_file,kv_type="f16";int max_tokens=16,threads=8,ctx_size=1024,batch=128;unsigned round_mask=0;bool legacy_stream=false;
+ std::string dir,prompt,logits_file,cases_file,results_file,kv_type="f16";int max_tokens=16,threads=8,ctx_size=1024,batch=128;unsigned round_mask=0;bool legacy_stream=false,teacher_batch=false;
 #ifdef N2_WITH_CUDA
  bool use_gpu=true;
 #else
@@ -64,9 +64,9 @@ int main(int argc,char** argv){
 #endif
  for(int i=1;i<argc;++i){
   auto next=[&](){if(i+1>=argc)throw std::runtime_error("missing option value");return std::string(argv[++i]);};std::string k=argv[i];
-  if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--round-mask")round_mask=std::stoul(next());else if(k=="--kv-type")kv_type=next();else if(k=="--batch")batch=std::stoi(next());else if(k=="--legacy-stream")legacy_stream=true;else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
+  if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--round-mask")round_mask=std::stoul(next());else if(k=="--kv-type")kv_type=next();else if(k=="--batch")batch=std::stoi(next());else if(k=="--legacy-stream")legacy_stream=true;else if(k=="--teacher-batch")teacher_batch=true;else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
  }
- if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072||batch<1||batch>512){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
+ if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072||batch<1||batch>1024){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
 #ifndef N2_WITH_CUDA
  if(use_gpu){std::cerr<<"This binary has only CPU expert support\n";return 2;}
 #endif
@@ -107,12 +107,20 @@ int main(int argc,char** argv){
     if(n<0){tokenized.resize(-n);n=llama_tokenize(vocab,prompt.data(),prompt.size(),tokenized.data(),tokenized.size(),false,false);}
     check(n>0,"invalid tokenization");tokenized.resize(n);check(tokenized==ids,"reference tokenizer IDs mismatch");
     auto start_pp=std::chrono::steady_clock::now();
-    for(size_t off=0;off<ids.size();off+=batch){int k=std::min<size_t>(batch,ids.size()-off);check(llama_decode(ctx,llama_batch_get_one(ids.data()+off,k))==0,"case prefill failed");}
+    if(teacher_batch){
+     std::vector<llama_token> full=ids;full.insert(full.end(),teacher.begin(),teacher.end()-1);
+     check(full.size()<=size_t(batch),"teacher batch exceeds --batch");
+     auto b=llama_batch_init(full.size(),0,1);b.n_tokens=full.size();
+     for(size_t k=0;k<full.size();++k){b.token[k]=full[k];b.pos[k]=k;b.n_seq_id[k]=1;b.seq_id[k][0]=0;b.logits[k]=k>=ids.size()-1;}
+     int rc=llama_decode(ctx,b);llama_batch_free(b);check(rc==0,"teacher batch failed");
+    }else{
+     for(size_t off=0;off<ids.size();off+=batch){int k=std::min<size_t>(batch,ids.size()-off);check(llama_decode(ctx,llama_batch_get_one(ids.data()+off,k))==0,"case prefill failed");}
+    }
     double pp=std::chrono::duration<double>(std::chrono::steady_clock::now()-start_pp).count();
     auto start_tg=std::chrono::steady_clock::now();json positions=json::array();
     std::vector<int> order(V);
     for(size_t j=0;j<teacher.size();++j){
-     auto* logits=llama_get_logits_ith(ctx,-1);check(logits,"case missing logits");
+     auto* logits=llama_get_logits_ith(ctx,teacher_batch?int32_t(j)-int32_t(teacher.size()):-1);check(logits,"case missing logits");
      std::iota(order.begin(),order.end(),0);
      std::partial_sort(order.begin(),order.begin()+20,order.end(),[&](int a,int b){return logits[a]!=logits[b]?logits[a]>logits[b]:a<b;});
      double mx=logits[order[0]],total=0;
@@ -120,7 +128,7 @@ int main(int argc,char** argv){
      double lse=mx+std::log(total);json top=json::array();
      for(int k=0;k<20;++k)top.push_back({order[k],double(logits[order[k]])-lse});
      positions.push_back({{"position",j},{"top",top}});
-     if(j+1<teacher.size())check(llama_decode(ctx,llama_batch_get_one(&teacher[j],1))==0,"case decode failed");
+     if(!teacher_batch&&j+1<teacher.size())check(llama_decode(ctx,llama_batch_get_one(&teacher[j],1))==0,"case decode failed");
     }
     double tg=std::chrono::duration<double>(std::chrono::steady_clock::now()-start_tg).count();
     result["rows"].push_back({{"prefix",c.at("prefix")},{"case",c.at("case")},{"positions",positions},{"prefill_seconds",pp},{"decode_seconds",tg}});
