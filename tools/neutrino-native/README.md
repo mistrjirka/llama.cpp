@@ -58,29 +58,78 @@ CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/llama-neutrino2 \
 
 ## Verified results (Dec 25, 2026)
 
-- Exact original model file and packed expert byte slices; decoded backbone
-  tensor hashes matched reference data. Inference logits are not guaranteed
-  bit-identical across implementations.
-- 243 teacher-forced predictions on RTX 3090 (SM86): 242 exact top-1 matches
-  against the official same-device compact runtime; the remaining prediction
-  was an exact tie in that reference. Top-20 overlap 4735/4860, mean log
-  probability absolute error 0.065859. Against the separate CPU compact oracle
-  two predictions had genuine small margins. These are sample tests, not a
-  universal numerical equivalence proof.
-- 100,025-token retrieval matched the exact identifier, with approximately
-  714 tokens/s prefill and 32.7 tokens/s generation at 131,072 allocated
-  context. The same test with the initial grouped microbatch configuration
-  reached 394 tokens/s prefill. Peak incremental VRAM on the 3090 was
-  11.09 GiB (subtracting desktop baseline); actual final native build has not
-  yet been run on a 12 GiB RTX 3060. Earlier 3060 tests used the reference data
-  reader plus independent expert computation.
-- Non-streaming and streaming chat text, separated reasoning and a structured
-  required tool call passed. Two concurrent requests returned independent
-  correct identifiers with one queued slot or two parallel slots.
-- The official runtime remains faster: its own same-device no-spec FP16
-  benchmark reported 2538 tokens/s prefill and 110.5 tokens/s decode, a different
-  benchmark workload. The independent implementation is not a substitute for
-  the proprietary KV memory or performance optimizations yet.
+The unchanged original checkpoint is 4.795 GB. The tokenizer/shape and numeric
+sidecars add 14.76 MB, or approximately 0.31% of the checkpoint size. All decoded
+backbone reference hashes, plus the 6,144 original packed expert matrices, were
+verified. Inference is independent of the Fermion runtime; exact stored weights
+do not imply bit-identical floating-point inference across implementations.
+
+### Numerical agreement (RTX 3090, SM86)
+
+| Test | Strict top-1 | Including exact reference ties |
+| --- | ---: | ---: |
+| 243-position initial same-GPU compact reference | 242/243 | 243/243 |
+| 912-position held-out full-sequence compact reference | 889/912 | 899/912 |
+| 912-position held-out cached compact reference | 886/912 | 896/912 |
+| Official cached vs official full-sequence, same GPU | 895/912 | 900/912 |
+
+The 912-position set has 19 distinct multilingual, code, math and structured
+text prompts. Full-sequence reference mean log-probability absolute error was
+0.10135; cached reference 0.10167. Four cached-reference disagreements had
+a logit margin above 0.1 (largest 0.212). The original runtime also differs
+between cached and full-sequence evaluation. These results rule out a blanket
+100% numerical-equivalence claim, but demonstrate close agreement without
+requantizing the checkpoint. All optimized kernel and graph changes retained
+the same initial and held-out predictions and log probabilities.
+
+### Standard OpenAI-compatible server (RTX 3090, SM86)
+
+The final CUDA graph + exact dictionary/router implementation, build
+`6b407f513`, was tested at 131,072 allocated context, `-b 1024 -ub 512 -np 1`.
+All four tests retrieved the correct unique identifier and rendered clean chat
+output. Generation here is the short eight-token identifier workload.
+
+| Prompt tokens | Prefill tokens/s | Generation tokens/s |
+| ---: | ---: | ---: |
+| 2,030 | 722 | 44.7 |
+| 8,017 | 806 | 44.7 |
+| 32,003 | 791 | 41.7 |
+| 100,025 | 709 | 36.0 |
+
+The first grouped configuration achieved 394 tokens/s at 100k. Before graph
+capture, the optimized large-microbatch configuration reached 714 tokens/s
+prefill and 32.7 generation at the same 100k point. Graph capture improved
+single-token throughput while leaving prefill approximately unchanged. Peak
+VRAM was 11,990 MiB total, or 11,382 MiB (11.12 GiB) after subtracting the
+608 MiB desktop baseline. This is measured on the 3090, not proof of fit on
+the actual 12 GiB RTX 3060.
+
+Non-streaming/streaming text, separated reasoning and a structured required
+tool call passed. Two concurrent requests returned independent correct
+identifiers with either one queued slot or two parallel slots.
+
+The earlier bridge test on Nate's actual RTX 3060 ran the original packed
+expert kernels with the official model-data reader: 240/243 strict top-1,
+4,733/4,860 top-20, mean log-probability MAE 0.06376; peak measured 6,829 MiB
+at the short test context. The fully native final server was staged on Nate
+without allocating GPU model memory or interrupting production. A future
+authorized maintenance window is required for its final RTX 3060 test.
+
+The official runtime remains substantially faster: its own same-device
+no-spec FP16 benchmark reported 2,538 tokens/s prefill and 110.5 tokens/s
+decode on a different workload. This independent implementation does not
+yet support the original Fermion-KV or proprietary speculative head.
+
+### Reproducibility
+
+Canonical source branch `experiment/v100-neutrino2-original`, merged runtime
+commit `7e3c2e3b2`. The inference source under ggml, include and src was
+verified identical to tested capture build `6b407f513`; the merge additionally
+retained standalone diagnostic and benchmark tooling. The data-research
+repository is a separate companion experiment, not a second production fork.
+Raw validation logs/metrics remain under the experiment data directory, with
+full GPU reference arrays preserved on Homer. No production service changes
+or remote source push are part of this test.
 
 Powered by Neutrino, Fermion Research; derived from Inkling-2-Mini by Thinking
 Machines Lab. Original model and derivative model data: Fermion Community
