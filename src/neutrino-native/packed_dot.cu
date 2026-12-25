@@ -60,6 +60,41 @@ extern "C" int original_trellis_dot(const void *packed,const void *offsets,const
     return int(cudaGetLastError());
 }
 
+
+// Lossless F32 dictionary: four byte indices reconstruct the exact codebook
+// entries, preserving signed zero and the original scale/BF16/FMA ordering.
+__global__ void dot_lut_exact(const uint8_t* __restrict__ packed,const int64_t* __restrict__ offsets,
+ const int8_t* __restrict__ rates,const __half* __restrict__ alpha,const uint32_t* __restrict__ codes,
+ const float* __restrict__ table,const float* __restrict__ x,const int* __restrict__ ids,
+ float* __restrict__ y,int rows,int cols,int routes){
+ int lane=threadIdx.x&31,row=blockIdx.x*8+threadIdx.x/32,route=blockIdx.y;
+ if(row>=rows||route>=routes)return;
+ int e=ids[route],rate=rates[e],tiles=cols/576,bpt=144*rate/8;
+ float scale=__half2float(alpha[int64_t(e)*rows+row]);
+ const uint8_t* rp=packed+offsets[e]+int64_t(row)*tiles*bpt;
+ const float* xp=x+int64_t(route)*cols;float acc=0;
+ for(int t=lane;t<tiles*144;t+=32){
+  int tile=t/144,local=t%144,idx=4*t;
+  uint32_t v=codes[state16(rp+tile*bpt,local,rate,bpt)];
+  acc=fmaf(bf16_rne(table[v&255u]*scale),xp[idx],acc);
+  acc=fmaf(bf16_rne(table[(v>>8)&255u]*scale),xp[idx+1],acc);
+  acc=fmaf(bf16_rne(table[(v>>16)&255u]*scale),xp[idx+2],acc);
+  acc=fmaf(bf16_rne(table[v>>24]*scale),xp[idx+3],acc);
+ }
+ for(int off=16;off;off>>=1)acc+=__shfl_down_sync(0xffffffffu,acc,off);
+ if(lane==0)y[int64_t(route)*rows+row]=acc;
+}
+extern "C" int native_trellis_dot_lut(const void* packed,const void* offsets,const void* rates,
+ const void* alpha,const void* codes,const void* table,const void* x,const void* ids,void* y,
+ int rows,int cols,int routes,void* stream){
+ if(!packed||!offsets||!rates||!alpha||!codes||!table||!x||!ids||!y||
+       rows<=0||rows%4||cols%576||routes<=0||routes>65535)return -1;
+ dot_lut_exact<<<dim3((rows+7)/8,routes),256,0,(cudaStream_t)stream>>>(
+    (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates,(const __half*)alpha,
+    (const uint32_t*)codes,(const float*)table,(const float*)x,(const int*)ids,(float*)y,rows,cols,routes);
+ return int(cudaGetLastError());
+}
+
 // Grouped prefill path. Each decoded weight tile serves up to 16 routes
 // assigned to the same expert, using BF16 tensor cores with FP32 accumulators.
 // The packed model and per-row BF16 rounding remain unchanged.
@@ -79,12 +114,14 @@ __global__ void group_routes(const int32_t *ids, int routes, int *lists,
         groups[g]={e,start,min(group_n,count-start)};
     }
 }
-template<int M,int K,int N>
+template<int M,int K,int N,bool LUT=false>
 __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             const int64_t *__restrict__ offsets,
                             const int8_t *__restrict__ rates,
                             const __half *__restrict__ alpha,
                             const float4 *__restrict__ cb,
+                            const uint32_t *__restrict__ codes,
+                            const float *__restrict__ dict,
                             const float *__restrict__ x,
                             const int *__restrict__ lists,
                             const RouteGroup *__restrict__ groups,
@@ -100,6 +137,8 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
     int tid=threadIdx.x, warp=tid/32;
     int warp_m=warp/(N/16),warp_n=warp%(N/16);
     __shared__ __align__(32) __nv_bfloat16 A[M*K], B[N*K];
+    __shared__ float local_dict[LUT?256:1];
+    if constexpr(LUT)for(int i=tid;i<256;i+=blockDim.x)local_dict[i]=dict[i];
     __shared__ __align__(32) float Y[M*N];
     __shared__ int route_ids[N];
     if(tid<N)route_ids[tid]=tid<g.count?lists[g.expert*routes+g.start+tid]:-1;
@@ -115,7 +154,11 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
             if(r<rows){
               int t=(k0/4)+c4,tile=t/144,local=t%144;
               const uint8_t *rp=packed+offsets[g.expert]+int64_t(r)*(cols/576)*bpt;
-              v=cb[state16(rp+tile*bpt,local,rate,bpt)];
+              unsigned state=state16(rp+tile*bpt,local,rate,bpt);
+              if constexpr(LUT){
+                uint32_t c=codes[state];
+                v=make_float4(local_dict[c&255u],local_dict[(c>>8)&255u],local_dict[(c>>16)&255u],local_dict[c>>24]);
+              }else v=cb[state];
               float s=__half2float(alpha[int64_t(g.expert)*rows+r]);
               v.x*=s;v.y*=s;v.z*=s;v.w*=s;
             }
@@ -161,7 +204,7 @@ extern "C" int original_trellis_dot_grouped_variant(const void *packed,const voi
     rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
 #define N2_LAUNCH(M,K,N) grouped_dot_kernel<M,K,N><<<dim3((rows+M-1)/M,128+(routes+N-1)/N),M*N/8,0,s>>>( \
         (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
-        (const __half*)alpha,(const float4*)codebook,(const float*)input,lists,groups,count, \
+        (const __half*)alpha,(const float4*)codebook,nullptr,nullptr,(const float*)input,lists,groups,count, \
         (float*)output,rows,cols,routes)
     switch(variant){
       case 0:N2_LAUNCH(32,32,16);break;
@@ -187,4 +230,25 @@ extern "C" int original_trellis_dot_grouped(const void *packed,const void *offse
  // larger microbatches; small groups retain the lower-overhead 16-column tile.
  int variant=routes>=4096?7:routes>=2048?5:routes>=1024?3:routes>=512?5:0;
  return original_trellis_dot_grouped_variant(packed,offsets,rates,alpha,codebook,input,ids,output,rows,cols,routes,workspace,stream,variant);
+}
+
+extern "C" int native_trellis_grouped_lut(const void *packed,const void *offsets,const void *rates,
+ const void *alpha,const void *codes,const void *dict,const void *input,const void *ids,void *output,
+ int rows,int cols,int routes,void *workspace,void *stream){
+ if(!workspace||!codes||!dict||cols%32||rows%16||routes<512||routes>8192)return -1;
+ auto s=(cudaStream_t)stream;
+ int *lists=(int*)workspace;
+ int *count=lists+size_t(128)*routes;
+ auto *groups=(RouteGroup*)(count+1);
+ auto rc=cudaMemsetAsync(count,0,sizeof(int),s);if(rc!=cudaSuccess)return int(rc);
+ int N=routes>=4096?64:routes>=2048?32:16;
+ group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,N);
+ rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
+#define N2_LUT_GROUP(N) grouped_dot_kernel<32,32,N,true><<<dim3((rows+31)/32,128+(routes+N-1)/N),32*N/8,0,s>>>( \
+  (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
+  (const __half*)alpha,nullptr,(const uint32_t*)codes,(const float*)dict,(const float*)input,lists,groups,count, \
+  (float*)output,rows,cols,routes)
+ if(N==64){N2_LUT_GROUP(64);}else if(N==32){N2_LUT_GROUP(32);}else{N2_LUT_GROUP(16);}
+#undef N2_LUT_GROUP
+ return int(cudaGetLastError());
 }
