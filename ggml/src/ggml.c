@@ -6248,7 +6248,9 @@ static struct ggml_tensor * ggml_map_custom1_impl(
         void                     * userdata,
         bool                       inplace,
         bool                       cuda_safe,
-        ggml_custom1_stream_op_t stream_fun) {
+        ggml_custom1_stream_op_t stream_fun,
+        void * resource_key,
+        ggml_custom1_stream_release_t release) {
     GGML_ASSERT(n_tasks == GGML_N_TASKS_MAX || n_tasks > 0);
 
     struct ggml_tensor * result = inplace ? ggml_view_tensor(ctx, a) : ggml_dup_tensor(ctx, a);
@@ -6258,7 +6260,9 @@ static struct ggml_tensor * ggml_map_custom1_impl(
         /*.n_tasks  =*/ n_tasks,
         /*.userdata =*/ userdata,
         /*.cuda_safe=*/ cuda_safe,
-        /*.stream_fun=*/ stream_fun
+        /*.stream_fun=*/ stream_fun,
+        /*.resource_key=*/ resource_key,
+        /*.release=*/ release
     };
     ggml_set_op_params(result, &params, sizeof(params));
 
@@ -6274,7 +6278,7 @@ struct ggml_tensor * ggml_map_custom1(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, false, false, NULL);
+    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, false, false, NULL, NULL, NULL);
 }
 
 struct ggml_tensor * ggml_map_custom1_inplace(
@@ -6283,7 +6287,7 @@ struct ggml_tensor * ggml_map_custom1_inplace(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, true, false, NULL);
+    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, true, false, NULL, NULL, NULL);
 }
 
 struct ggml_tensor * ggml_map_custom1_device(
@@ -6291,7 +6295,7 @@ struct ggml_tensor * ggml_map_custom1_device(
         struct ggml_tensor * a,
         const ggml_custom1_op_t fun,
         void * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, 1, userdata, false, true, NULL);
+    return ggml_map_custom1_impl(ctx, a, fun, 1, userdata, false, true, NULL, NULL, NULL);
 }
 
 struct ggml_tensor * ggml_map_custom1_device_stream(
@@ -6301,7 +6305,19 @@ struct ggml_tensor * ggml_map_custom1_device_stream(
         const ggml_custom1_stream_op_t stream_fun,
         void * userdata) {
     GGML_ASSERT(stream_fun != NULL);
-    return ggml_map_custom1_impl(ctx, a, cpu_fun, 1, userdata, false, true, stream_fun);
+    return ggml_map_custom1_impl(ctx, a, cpu_fun, 1, userdata, false, true, stream_fun, NULL, NULL);
+}
+
+struct ggml_tensor * ggml_map_custom1_device_capture(
+        struct ggml_context * ctx,
+        struct ggml_tensor * a,
+        const ggml_custom1_op_t cpu_fun,
+        const ggml_custom1_stream_op_t stream_fun,
+        void * userdata,
+        void * resource_key,
+        ggml_custom1_stream_release_t release) {
+    GGML_ASSERT(stream_fun != NULL && resource_key != NULL && release != NULL);
+    return ggml_map_custom1_impl(ctx, a, cpu_fun, 1, userdata, false, true, stream_fun, resource_key, release);
 }
 
 // ggml_map_custom2

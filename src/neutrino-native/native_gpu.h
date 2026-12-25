@@ -10,5 +10,7 @@ public:
  GpuExperts& operator=(const GpuExperts&)=delete;
  int forward(int layer,int tokens,const float* input,float* output);
  int forward_on_stream(int layer,int tokens,const float* input,float* output,void* stream);
+ int forward_graph(int layer,int tokens,const float* input,float* output,void* stream);
+ void release_graph(void* stream);
 };
 }

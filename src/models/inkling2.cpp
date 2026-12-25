@@ -155,7 +155,7 @@ void llama_model_inkling2::load_arch_tensors(llama_model_loader &) {
             if (n_layer_phys() != 24 || n_embd != 2304 || n_expert != 128 || n_ff_exp != 1152) {
                 throw std::runtime_error("compact MoE adapter expects Neutrino-2 geometry");
             }
-            compact_moe_layers.at(i) = {params.compact_moe, params.compact_moe_stream, params.compact_moe_context, i};
+            compact_moe_layers.at(i) = {params.compact_moe, params.compact_moe_stream, params.compact_moe_release, params.compact_moe_context, i};
         } else {
         layer.ffn_gate_inp     = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,     "weight", i), {n_embd, n_expert}, 0);
         layer.ffn_exp_probs_b  = create_tensor(tn(LLM_TENSOR_FFN_EXP_PROBS_B,  "bias",   i), {n_expert}, TENSOR_NOT_REQUIRED);
@@ -479,13 +479,16 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
         };
         auto * userdata = const_cast<llama_model_inkling2::compact_moe_layer *>(compact);
         if (compact->stream_callback) {
-            cur = ggml_map_custom1_device_stream(ctx0, cur, cpu_fun, [](ggml_tensor * dst, const ggml_tensor * src, void * stream, void * ud) {
+            const auto stream_fun = [](ggml_tensor * dst, const ggml_tensor * src, void * stream, void * ud) {
                 const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
                 GGML_ASSERT(src->ne[0] == 2304 && ggml_is_contiguous(src) && ggml_is_contiguous(dst));
                 const int rc = c->stream_callback(c->physical_layer, int32_t(src->ne[1]),
                     static_cast<const float *>(src->data), static_cast<float *>(dst->data), stream, c->context);
                 GGML_ASSERT(rc == 0 && "compact expert stream callback failed");
-            }, userdata);
+            };
+            if (compact->release_callback) {
+                cur=ggml_map_custom1_device_capture(ctx0,cur,cpu_fun,stream_fun,userdata,compact->context,compact->release_callback);
+            } else cur=ggml_map_custom1_device_stream(ctx0,cur,cpu_fun,stream_fun,userdata);
         } else {
             cur = ggml_map_custom1_device(ctx0, cur, cpu_fun, userdata);
         }

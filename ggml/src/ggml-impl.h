@@ -221,6 +221,8 @@ struct ggml_map_custom1_op_params {
     void             * userdata;
     bool               cuda_safe;
     ggml_custom1_stream_op_t stream_fun;
+    void * resource_key;
+    ggml_custom1_stream_release_t release;
 };
 
 struct ggml_map_custom2_op_params {

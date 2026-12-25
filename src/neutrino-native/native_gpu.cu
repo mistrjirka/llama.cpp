@@ -12,6 +12,7 @@
 #include <vector>
 #include <string>
 #include <mutex>
+#include <unordered_map>
 
 extern "C" int original_trellis_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
 extern "C" int original_trellis_rotate(const void*,const void*,const void*,void*,int,int,void*);
@@ -72,59 +73,99 @@ __global__ void sum_route(const float* y,const float* weight,float* out,int toke
  int i=blockIdx.x*blockDim.x+threadIdx.x;if(i>=tokens*C)return;
  int t=i/C,j=i%C;float s=0;for(int k=0;k<8;++k)s+=weight[t*8+k]*bf16(y[(t*8+k)*C+j]);out[i]=bf16(s);
 }
+struct Scratch {
+ cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;
+ Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work,cublas_work;
+ explicit Scratch(cudaStream_t s,bool fixed):stream(s){
+  cb(cublasCreate(&handle),"create");
+  try{
+   cb(cublasSetStream(handle,stream),"set stream");
+   cb(cublasSetMathMode(handle,CUBLAS_PEDANTIC_MATH),"set exact FP32 router math");
+   if(fixed){
+    reserve(512,2304,1152);
+    cublas_work.reserve(4*1024*1024);
+    cb(cublasSetWorkspace(handle,cublas_work.p,cublas_work.bytes),"fixed graph workspace");
+   }
+  }catch(...){cublasDestroy(handle);handle=nullptr;throw;}
+ }
+ ~Scratch(){if(handle)cublasDestroy(handle);}
+ void set_stream(cudaStream_t s){if(s!=stream){stream=s;cb(cublasSetStream(handle,s),"set backend stream");}}
+ void reserve(int n,int C,int I){
+  int R=n*8;
+  x.reserve(size_t(n)*C*4);xr.reserve(size_t(n)*C*4);score.reserve(size_t(n)*128*4);
+  ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);route.reserve(size_t(R)*C*4);
+  gu.reserve(size_t(R)*2*I*4);act.reserve(size_t(R)*I*4);ar.reserve(size_t(R)*I*4);dn.reserve(size_t(R)*C*4);
+  if(R>=128)group_work.reserve(original_trellis_group_workspace(R));
+ }
+};
 struct GpuExperts::Impl {
- cudaStream_t stream=nullptr, owned_stream=nullptr, last_stream=nullptr;
+ cudaStream_t owned_stream=nullptr,last_stream=nullptr;
  cudaEvent_t completion=nullptr;bool has_completion=false;
- cublasHandle_t handle=nullptr;float route_scale;
+ float route_scale;
  std::vector<GpuLayer> layers;Buffer codebook;
  std::mutex forward_mutex;
- Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work;
+ std::unique_ptr<Scratch> shared;
+ std::unordered_map<cudaStream_t,std::unique_ptr<Scratch>> graphs;
  explicit Impl(const ModelData& m):route_scale(m.route_scale){
   int current=0;ck(cudaGetDevice(&current),"current device");
   cudaDeviceProp prop{};ck(cudaGetDeviceProperties(&prop,current),"GPU properties");
   if(prop.major<8)throw std::runtime_error("native GPU backend currently targets Ampere SM86");
-  ck(cudaStreamCreateWithFlags(&owned_stream,cudaStreamNonBlocking),"stream");stream=owned_stream;
+  ck(cudaStreamCreateWithFlags(&owned_stream,cudaStreamNonBlocking),"stream");
   try{
-   ck(cudaEventCreateWithFlags(&completion,cudaEventDisableTiming),"completion event");cb(cublasCreate(&handle),"create");cb(cublasSetStream(handle,stream),"set stream");cb(cublasSetMathMode(handle,CUBLAS_PEDANTIC_MATH),"set exact FP32 router math");
+   ck(cudaEventCreateWithFlags(&completion,cudaEventDisableTiming),"completion event");
+   shared=std::make_unique<Scratch>(owned_stream,false);
    codebook.upload(m.expert_codebook);layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l);
-  }catch(...){if(handle)cublasDestroy(handle);if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);handle=nullptr;stream=nullptr;throw;}
+  }catch(...){shared.reset();if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);throw;}
  }
- ~Impl(){if(has_completion)cudaEventSynchronize(completion);if(handle)cublasDestroy(handle);if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);}
+ ~Impl(){
+  if(has_completion)cudaEventSynchronize(completion);
+  if(!graphs.empty()){cudaDeviceSynchronize();graphs.clear();}
+  shared.reset();
+  if(completion)cudaEventDestroy(completion);
+  if(owned_stream)cudaStreamDestroy(owned_stream);
+ }
  void begin(cudaStream_t target){
   if(has_completion&&target!=last_stream)ck(cudaStreamWaitEvent(target,completion,0),"shared expert scratch dependency");
-  if(target!=stream){stream=target;cb(cublasSetStream(handle,stream),"set backend stream");}
+  shared->set_stream(target);
  }
  void finish(){
-  ck(cudaEventRecord(completion,stream),"expert completion");last_stream=stream;has_completion=true;
+  ck(cudaEventRecord(completion,shared->stream),"expert completion");last_stream=shared->stream;has_completion=true;
  }
- void rotate(GpuRotation& r,Buffer& in,Buffer& out,int n){
-  int rc=original_trellis_rotate(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)stream);ck((cudaError_t)rc,"packed rotation");
+ void rotate(Scratch& s,GpuRotation& r,Buffer& in,Buffer& out,int n){
+  int rc=original_trellis_rotate(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)s.stream);ck((cudaError_t)rc,"packed rotation");
  }
- void dot(GpuBank& b,Buffer& in,Buffer& out,int n){
+ void dot(Scratch& s,GpuBank& b,Buffer& in,Buffer& out,int n){
   int rc;
-  if(n>=128) {
-   group_work.reserve(original_trellis_group_workspace(n));
-   rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,group_work.p,(void*)stream);
-  } else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);ck((cudaError_t)rc,"packed dot");
+  if(n>=128)rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
+  else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,s.ids.p,out.p,b.R,b.C,n,(void*)s.stream);
+  ck((cudaError_t)rc,"packed dot");
  }
- void forward(int li,int n,const float* input,float* output){
+ void forward(Scratch& s,int li,int n,const float* input,float* output){
   if(li<0||li>=int(layers.size())||n<=0||n>512||!input||!output)throw std::runtime_error("invalid MoE invocation");
   auto& l=layers[li];int C=l.gu.C,I=l.dn.C,R=n*8;const int block=256;
-  x.reserve(size_t(n)*C*4);xr.reserve(size_t(n)*C*4);score.reserve(size_t(n)*128*4);
-  ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);route.reserve(size_t(R)*C*4);
-  gu.reserve(size_t(R)*2*I*4);act.reserve(size_t(R)*I*4);ar.reserve(size_t(R)*I*4);dn.reserve(size_t(R)*C*4);
-  round_input<<<(n*C+block-1)/block,block,0,stream>>>(input,x.as<float>(),n*C);ck(cudaGetLastError(),"BF16 input round");
+  s.reserve(n,C,I);
+  auto stream=s.stream;
+  round_input<<<(n*C+block-1)/block,block,0,stream>>>(input,s.x.as<float>(),n*C);ck(cudaGetLastError(),"BF16 input round");
   float one=1,zero=0;
-  cb(cublasSgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,128,n,C,&one,l.router.as<float>(),C,x.as<float>(),C,&zero,score.as<float>(),128),"router GEMM");
-  top_routes<<<(n+31)/32,32,0,stream>>>(score.as<float>(),l.bias.as<float>(),ids.as<int>(),weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
-  rotate(l.gur,x,xr,n);
-  gather_route<<<(R*C+block-1)/block,block,0,stream>>>(xr.as<float>(),route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");
-  dot(l.gu,route,gu,R);
-  situ<<<(R*I+block-1)/block,block,0,stream>>>(gu.as<float>(),act.as<float>(),R,I);ck(cudaGetLastError(),"SITU");
-  rotate(l.dnr,act,ar,R);
-  dot(l.dn,ar,dn,R);
-  sum_route<<<(n*C+block-1)/block,block,0,stream>>>(dn.as<float>(),weights.as<float>(),output,n,C);ck(cudaGetLastError(),"route sum");
-
+  cb(cublasSgemm(s.handle,CUBLAS_OP_T,CUBLAS_OP_N,128,n,C,&one,l.router.as<float>(),C,s.x.as<float>(),C,&zero,s.score.as<float>(),128),"router GEMM");
+  top_routes<<<(n+31)/32,32,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
+  rotate(s,l.gur,s.x,s.xr,n);
+  gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.xr.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");
+  dot(s,l.gu,s.route,s.gu,R);
+  situ<<<(R*I+block-1)/block,block,0,stream>>>(s.gu.as<float>(),s.act.as<float>(),R,I);ck(cudaGetLastError(),"SITU");
+  rotate(s,l.dnr,s.act,s.ar,R);
+  dot(s,l.dn,s.ar,s.dn,R);
+  sum_route<<<(n*C+block-1)/block,block,0,stream>>>(s.dn.as<float>(),s.weights.as<float>(),output,n,C);ck(cudaGetLastError(),"route sum");
+ }
+ Scratch& graph_scratch(cudaStream_t stream){
+  auto it=graphs.find(stream);
+  if(it==graphs.end()){
+   cudaStreamCaptureStatus status;
+   ck(cudaStreamIsCapturing(stream,&status),"graph scratch capture state");
+   if(status!=cudaStreamCaptureStatusNone)throw std::runtime_error("graph scratch was not initialized in warmup");
+   it=graphs.emplace(stream,std::make_unique<Scratch>(stream,true)).first;
+  }
+  return *it->second;
  }
 };
 GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
@@ -138,7 +179,7 @@ int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
  // for large application microbatches without imposing an API batch-size limit.
  constexpr int C=2304;
  p->begin(p->owned_stream);
- for(int off=0;off<tokens;off+=512)p->forward(layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
+ for(int off=0;off<tokens;off+=512)p->forward(*p->shared,layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
  p->finish();ck(cudaStreamSynchronize(p->owned_stream),"legacy compact expert finish");
  return 0;
 }
@@ -147,8 +188,21 @@ int GpuExperts::forward_on_stream(int layer,int tokens,const float* in,float* ou
  std::lock_guard<std::mutex> guard(p->forward_mutex);
  constexpr int C=2304;
  p->begin((cudaStream_t)stream);
- for(int off=0;off<tokens;off+=512)p->forward(layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
+ for(int off=0;off<tokens;off+=512)p->forward(*p->shared,layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
  p->finish();
  return 0;
 }
+int GpuExperts::forward_graph(int layer,int tokens,const float* in,float* out,void* stream){
+ if(tokens<=0)throw std::runtime_error("invalid token count");
+ std::lock_guard<std::mutex> guard(p->forward_mutex);
+ auto& scratch=p->graph_scratch((cudaStream_t)stream);
+ constexpr int C=2304;
+ for(int off=0;off<tokens;off+=512)p->forward(scratch,layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
+ return 0;
+}
+void GpuExperts::release_graph(void* stream){
+ std::lock_guard<std::mutex> guard(p->forward_mutex);
+ p->graphs.erase((cudaStream_t)stream);
+}
+
 }

@@ -345,6 +345,7 @@ extern "C" {
                                             const float * input, float * output, int32_t device, void * context);
     typedef int (*llama_compact_moe_stream_callback)(int32_t physical_layer, int32_t tokens,
                                             const float * input, float * output, void * stream, void * context);
+    typedef void (*llama_compact_moe_release_callback)(void * stream, void * context);
 
     struct llama_model_params {
         // NULL-terminated list of devices to use for offloading (if NULL, all available devices are used)
@@ -387,6 +388,7 @@ extern "C" {
         llama_compact_moe_callback compact_moe;
         void * compact_moe_context;
         llama_compact_moe_stream_callback compact_moe_stream;
+        llama_compact_moe_release_callback compact_moe_release;
     };
 
     struct llama_sampler_seq_config {
