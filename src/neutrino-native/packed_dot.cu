@@ -66,20 +66,19 @@ extern "C" int original_trellis_dot(const void *packed,const void *offsets,const
 #include <mma.h>
 
 namespace {
-constexpr int N2_GROUP_N = 16;
 struct RouteGroup { int expert, start, count; };
 __global__ void group_routes(const int32_t *ids, int routes, int *lists,
-                             RouteGroup *groups, int *group_count) {
+                             RouteGroup *groups, int *group_count,int group_n) {
     int e=blockIdx.x*blockDim.x+threadIdx.x;
     if(e>=128)return;
     int count=0;
     for(int r=0;r<routes;++r) if(ids[r]==e) lists[e*routes+count++]=r;
-    for(int start=0;start<count;start+=N2_GROUP_N) {
+    for(int start=0;start<count;start+=group_n) {
         int g=atomicAdd(group_count,1);
-        groups[g]={e,start,min(N2_GROUP_N,count-start)};
+        groups[g]={e,start,min(group_n,count-start)};
     }
 }
-template<int M,int K>
+template<int M,int K,int N>
 __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             const int64_t *__restrict__ offsets,
                             const int8_t *__restrict__ rates,
@@ -92,13 +91,13 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             float *__restrict__ y,int rows,int cols,int routes) {
 #if __CUDA_ARCH__ >= 800
     using namespace nvcuda;
-    constexpr int N=16;
     int group=blockIdx.y;
     if(group>=*group_count)return;
     RouteGroup g=groups[group];
     int row0=blockIdx.x*M;
     int rate=int(rates[g.expert]), bpt=144*rate/8;
     int tid=threadIdx.x, warp=tid/32;
+    int warp_m=warp/(N/16),warp_n=warp%(N/16);
     __shared__ __align__(32) __nv_bfloat16 A[M*K], B[N*K];
     __shared__ __align__(32) float Y[M*N];
     __shared__ int route_ids[N];
@@ -129,13 +128,13 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
         __syncthreads();
         #pragma unroll
         for(int k=0;k<K;k+=16) {
-            wmma::load_matrix_sync(fa,A+warp*16*K+k,K);
-            wmma::load_matrix_sync(fb,B+k,K);
+            wmma::load_matrix_sync(fa,A+warp_m*16*K+k,K);
+            wmma::load_matrix_sync(fb,B+warp_n*16*K+k,K);
             wmma::mma_sync(acc,fa,fb,acc);
         }
         __syncthreads();
     }
-    wmma::store_matrix_sync(Y+warp*16*N,acc,N,wmma::mem_row_major);
+    wmma::store_matrix_sync(Y+warp_m*16*N+warp_n*16,acc,N,wmma::mem_row_major);
     __syncthreads();
     for(int i=tid;i<M*N;i+=blockDim.x){
         int m=i/N,n=i%N,r=route_ids[n];
@@ -150,24 +149,29 @@ extern "C" size_t original_trellis_group_workspace(int routes) {
 extern "C" int original_trellis_dot_grouped_variant(const void *packed,const void *offsets,const void *rates,
         const void *alpha,const void *codebook,const void *input,const void *ids,void *output,
         int rows,int cols,int routes,void *workspace,void *stream,int variant){
-    if(!workspace||cols%32||rows%16||routes<=0||routes>1024)return -1;
+    if(!workspace||cols%32||rows%16||routes<=0||routes>8192)return -1;
     auto s=(cudaStream_t)stream;
     int *lists=(int*)workspace;
     int *count=lists+size_t(128)*routes;
     auto *groups=(RouteGroup*)(count+1);
     auto rc=cudaMemsetAsync(count,0,sizeof(int),s);if(rc!=cudaSuccess)return int(rc);
-    group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count);
+    int group_n=variant==7?64:variant>=5?32:16;
+    group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,group_n);
     rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
-#define N2_LAUNCH(M,K) grouped_dot_kernel<M,K><<<dim3((rows+M-1)/M,128+(routes+15)/16),M*2,0,s>>>( \
+#define N2_LAUNCH(M,K,N) grouped_dot_kernel<M,K,N><<<dim3((rows+M-1)/M,128+(routes+N-1)/N),M*N/8,0,s>>>( \
         (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
         (const __half*)alpha,(const float4*)codebook,(const float*)input,lists,groups,count, \
         (float*)output,rows,cols,routes)
     switch(variant){
-      case 0:N2_LAUNCH(32,32);break;
-      case 1:N2_LAUNCH(32,64);break;
-      case 2:N2_LAUNCH(32,128);break;
-      case 3:N2_LAUNCH(64,64);break;
-      case 4:N2_LAUNCH(64,128);break;
+      case 0:N2_LAUNCH(32,32,16);break;
+      case 1:N2_LAUNCH(32,64,16);break;
+      case 2:N2_LAUNCH(32,128,16);break;
+      case 3:N2_LAUNCH(64,64,16);break;
+      case 4:N2_LAUNCH(64,128,16);break;
+      case 5:N2_LAUNCH(32,32,32);break;
+      case 6:N2_LAUNCH(64,64,32);break;
+      case 7:N2_LAUNCH(32,32,64);break;
+      case 8:N2_LAUNCH(32,64,32);break;
       default:return -1;
     }
 #undef N2_LAUNCH
@@ -178,5 +182,8 @@ extern "C" int original_trellis_dot_grouped_variant(const void *packed,const voi
 extern "C" int original_trellis_dot_grouped(const void *packed,const void *offsets,const void *rates,
         const void *alpha,const void *codebook,const void *input,const void *ids,void *output,
         int rows,int cols,int routes,void *workspace,void *stream){
- return original_trellis_dot_grouped_variant(packed,offsets,rates,alpha,codebook,input,ids,output,rows,cols,routes,workspace,stream,routes>=1024?3:0);
+ // Measured SM86 crossover: larger route groups amortize decoding for
+ // larger microbatches; small groups retain the lower-overhead 16-column tile.
+ int variant=routes>=4096?7:routes>=2048?5:routes>=1024?3:routes>=512?5:0;
+ return original_trellis_dot_grouped_variant(packed,offsets,rates,alpha,codebook,input,ids,output,rows,cols,routes,workspace,stream,variant);
 }

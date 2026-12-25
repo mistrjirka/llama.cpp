@@ -6,6 +6,7 @@
 #include <math_constants.h>
 #include <cublas_v2.h>
 #include <cmath>
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -96,7 +97,7 @@ struct GpuExperts::Impl {
   } else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,ids.p,out.p,b.R,b.C,n,(void*)stream);ck((cudaError_t)rc,"packed dot");
  }
  void forward(int li,int n,const float* input,float* output){
-  if(li<0||li>=int(layers.size())||n<=0||n>128||!input||!output)throw std::runtime_error("invalid MoE invocation");
+  if(li<0||li>=int(layers.size())||n<=0||n>512||!input||!output)throw std::runtime_error("invalid MoE invocation");
   auto& l=layers[li];int C=l.gu.C,I=l.dn.C,R=n*8;const int block=256;
   x.reserve(size_t(n)*C*4);xr.reserve(size_t(n)*C*4);score.reserve(size_t(n)*128*4);
   ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);route.reserve(size_t(R)*C*4);
@@ -117,5 +118,12 @@ struct GpuExperts::Impl {
 };
 GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
 GpuExperts::~GpuExperts()=default;
-int GpuExperts::forward(int layer,int tokens,const float* in,float* out){p->forward(layer,tokens,in,out);return 0;}
+int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
+ if(tokens<=0)throw std::runtime_error("invalid token count");
+ // A token's experts are independent of all other tokens. Bound scratch memory
+ // for large application microbatches without imposing an API batch-size limit.
+ constexpr int C=2304;
+ for(int off=0;off<tokens;off+=512)p->forward(layer,std::min(512,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
+ return 0;
+}
 }
