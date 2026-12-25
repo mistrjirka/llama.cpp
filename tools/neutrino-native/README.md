@@ -103,7 +103,7 @@ capture, the optimized large-microbatch configuration reached 714 tokens/s
 prefill and 32.7 generation at the same 100k point. Graph capture improved
 single-token throughput while leaving prefill approximately unchanged; paired
 BF16 storage/vector input and circular-window decoding then improved prefill
-by 11.1% at 100k. All 1,155 teacher-forced top-20 token IDs and normalized log
+by 11.1% at 100k. At all 1,155 teacher-forced positions, the top-20 token IDs and normalized log
 probabilities were exactly identical before and after the paired-store change.
 Peak VRAM remained 11,990 MiB total, or 11,382 MiB (11.12 GiB) after subtracting
 the 608 MiB desktop baseline. This is measured on the 3090, not proof of fit on
@@ -120,10 +120,31 @@ at the short test context. The fully native final server was staged on Nate
 without allocating GPU model memory or interrupting production. A future
 authorized maintenance window is required for its final RTX 3060 test.
 
-The official runtime remains substantially faster: its own same-device
-no-spec FP16 benchmark reported 2,538 tokens/s prefill and 110.5 tokens/s
-decode on a different workload. This independent implementation does not
-yet support the original Fermion-KV or proprietary speculative head.
+### Matched streaming comparison
+
+The final portable build `638650bec` was subsequently tested on the same RTX
+3090. All 1,155 top-20 ID/log-probability arrays matched the optimized capture
+candidate exactly; the four streaming API retrieval tests also passed. The
+official Fermion 0.3.29 API was run on the same GPU, original model, same
+synthetic user prompts, greedy decoding, no speculation, FP16 KV, 131,072
+context and one slot. Their chat templates count one token differently, and
+completion counts differ by one internal termination token; both emitted the
+same exact identifier.
+
+| Approx. prompt | Portable llama.cpp prefill tok/s | Portable time to first token | Fermion time to first token | Portable wall | Fermion wall |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2k | 792 | 2.565 s | 0.826 s | 2.723 s | 0.891 s |
+| 8k | 895 | 8.998 s | 2.604 s | 9.157 s | 2.671 s |
+| 32k | 878 | 36.577 s | 11.055 s | 36.747 s | 11.128 s |
+| 100k | 781 | 128.697 s | 40.799 s | 128.894 s | 40.890 s |
+
+The proprietary reference remains about 3.15x faster on the matched 100k
+request. The portable peak GPU allocation was 11,990 MiB total (11,382 MiB
+incremental), versus Fermion FP16 KV peak 15,002 MiB total (14,394 MiB
+incremental); the independent runtime used about 21% less measured incremental
+VRAM on this API workload. This does not compare the original proprietary
+Compact KV configuration used in Nate's production API. The latter is not yet
+implemented by this fork, nor is the proprietary speculative head.
 
 ### Reproducibility
 
@@ -148,6 +169,11 @@ loading the model or touching the production GPU/API.
   decode/matvec microbenchmark was bit-exact and ran at 0.957 ms versus 1.013 ms
   dense on the 3090. Integration into the multi-token/graph-captured model
   output is still unproven, so the existing dense BF16 head is retained.
+  Across all 144 attention projection matrices plus the head, independently
+  decoded reference hashes confirmed 2,210,042,880 BF16 bytes. The fixed 128-element
+  dictionary/rare raw fallback layout estimates 1,726,643,360 bytes, a
+  lossless potential saving of 483,399,520 bytes (21.87%, 461 MiB). This is
+  a storage estimate, not measured end-to-end VRAM.
 - A same-GPU observable trace of 48 physical layer visits found the baseline
   final hidden relative L2 0.01099 and raw logit MAE 0.0568 for one fixed
   five-token prefix. Applying blanket BF16 boundary casts actually worsened
@@ -159,7 +185,13 @@ loading the model or touching the production GPU/API.
 - Experts, codebook and numerical sidecars have no further requantization.
   Compact/quantized KV or speculative heads require separate fidelity work.
 
-No production service changes or remote source push are part of this test.
+The final portable runtime is staged on Nate under
+`~/programovani/neutrino2-3060-experiment/native-server-portable`. Its binary
+SHA-256 manifest and CPU-only smoke passed on Nate; the guarded launcher
+`run-native-server.sh [context]` refuses to start while the existing API or
+GPU compute processes are active. It binds localhost:18490 only. A maintenance
+window is needed for actual RTX 3060 inference. The original API remained
+reachable on LAN and WireGuard. No remote source push or deployment was done.
 
 Powered by Neutrino, Fermion Research; derived from Inkling-2-Mini by Thinking
 Machines Lab. Original model and derivative model data: Fermion Community
