@@ -20,6 +20,17 @@ static __device__ __forceinline__ unsigned state16(const uint8_t *tile,int t,int
     unsigned value=(unsigned(tile[b])<<16) | (unsigned(tile[b1])<<8) | unsigned(tile[b2]);
     return (value>>shift)&0xffffu;
 }
+__device__ __forceinline__ unsigned state16_half(const uint8_t* tile,int t,int rate,int bytes){
+    if((reinterpret_cast<uintptr_t>(tile)&1u)||(bytes&1))return state16(tile,t,rate,bytes);
+    int pos=(t+1)*rate-16;if(pos<0)pos+=bytes*8;
+    int b=pos>>3,shift=8-(pos&7),h=b>>1,h1=h+1;
+    if(h1>=bytes/2)h1=0;
+    const auto* words=reinterpret_cast<const uint16_t*>(tile);
+    unsigned a=words[h],c=words[h1];
+    return (__byte_perm(a,c,(b&1)?0x2145:0x2014)>>shift)&0xffffu;
+}
+
+
 __global__ void dot_kernel(const uint8_t *__restrict__ packed,
                             const int64_t *__restrict__ offsets,
                             const int8_t *__restrict__ rates,
@@ -114,7 +125,7 @@ __global__ void group_routes(const int32_t *ids, int routes, int *lists,
         groups[g]={e,start,min(group_n,count-start)};
     }
 }
-template<int M,int K,int N,bool LUT=false>
+template<int M,int K,int N,bool LUT=false,int OPT=0>
 __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             const int64_t *__restrict__ offsets,
                             const int8_t *__restrict__ rates,
@@ -154,7 +165,7 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
             if(r<rows){
               int t=(k0/4)+c4,tile=t/144,local=t%144;
               const uint8_t *rp=packed+offsets[g.expert]+int64_t(r)*(cols/576)*bpt;
-              unsigned state=state16(rp+tile*bpt,local,rate,bpt);
+              unsigned state=(OPT&1)?state16_half(rp+tile*bpt,local,rate,bpt):state16(rp+tile*bpt,local,rate,bpt);
               if constexpr(LUT){
                 uint32_t c=codes[state];
                 v=make_float4(local_dict[c&255u],local_dict[(c>>8)&255u],local_dict[(c>>16)&255u],local_dict[c>>24]);
@@ -162,12 +173,26 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
               float s=__half2float(alpha[int64_t(g.expert)*rows+r]);
               v.x*=s;v.y*=s;v.z*=s;v.w*=s;
             }
+            if constexpr(OPT&2){
+              auto* a=reinterpret_cast<__nv_bfloat162*>(A);
+              a[i*2]=__floats2bfloat162_rn(v.x,v.y);a[i*2+1]=__floats2bfloat162_rn(v.z,v.w);
+            }else{
             A[i*4]=__float2bfloat16_rn(v.x); A[i*4+1]=__float2bfloat16_rn(v.y);
             A[i*4+2]=__float2bfloat16_rn(v.z); A[i*4+3]=__float2bfloat16_rn(v.w);
+            }
         }
+        if constexpr(OPT&2){
+          for(int i=tid;i<N*K/4;i+=blockDim.x){
+            int n=i/(K/4),k=(i%(K/4))*4,r=route_ids[n];
+            float4 v=r<0?make_float4(0,0,0,0):reinterpret_cast<const float4*>(x+int64_t(r)*cols+k0+k)[0];
+            auto* b=reinterpret_cast<__nv_bfloat162*>(B);
+            b[i*2]=__floats2bfloat162_rn(v.x,v.y);b[i*2+1]=__floats2bfloat162_rn(v.z,v.w);
+          }
+        }else{
         for(int i=tid;i<N*K;i+=blockDim.x) {
             int n=i/K,k=i%K,r=route_ids[n];
             B[i]=__float2bfloat16_rn(r<0?0.f:x[int64_t(r)*cols+k0+k]);
+        }
         }
         __syncthreads();
         #pragma unroll
@@ -244,11 +269,11 @@ extern "C" int native_trellis_grouped_lut(const void *packed,const void *offsets
  int N=routes>=4096?64:routes>=2048?32:16;
  group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count,N);
  rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
-#define N2_LUT_GROUP(N) grouped_dot_kernel<32,32,N,true><<<dim3((rows+31)/32,128+(routes+N-1)/N),32*N/8,0,s>>>( \
+#define N2_LUT_GROUP(N,O) grouped_dot_kernel<32,32,N,true,O><<<dim3((rows+31)/32,128+(routes+N-1)/N),32*N/8,0,s>>>( \
   (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
   (const __half*)alpha,nullptr,(const uint32_t*)codes,(const float*)dict,(const float*)input,lists,groups,count, \
   (float*)output,rows,cols,routes)
- if(N==64){N2_LUT_GROUP(64);}else if(N==32){N2_LUT_GROUP(32);}else{N2_LUT_GROUP(16);}
+ if(N==64){N2_LUT_GROUP(64,2);}else if(N==32){N2_LUT_GROUP(32,3);}else{N2_LUT_GROUP(16,3);}
 #undef N2_LUT_GROUP
  return int(cudaGetLastError());
 }
