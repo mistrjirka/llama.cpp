@@ -59,6 +59,7 @@ extern "C" int original_trellis_dot(const void *packed,const void *offsets,const
         (float*)output,rows,cols,routes);
     return int(cudaGetLastError());
 }
+
 // Grouped prefill path. Each decoded weight tile serves up to 16 routes
 // assigned to the same expert, using BF16 tensor cores with FP32 accumulators.
 // The packed model and per-row BF16 rounding remain unchanged.
