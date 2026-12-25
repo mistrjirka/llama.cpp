@@ -2676,6 +2676,14 @@ extern "C" {
             int                   n_tasks,
             void                * userdata);
 
+    // Explicit device-pointer callback; callback must support CPU and CUDA buffers.
+    // CUDA backend synchronizes around the external call and disables graph capture.
+    GGML_API struct ggml_tensor * ggml_map_custom1_device(
+            struct ggml_context * ctx,
+            struct ggml_tensor  * a,
+            ggml_custom1_op_t     fun,
+            void                 * userdata);
+
     GGML_API struct ggml_tensor * ggml_map_custom1_inplace(
             struct ggml_context * ctx,
             struct ggml_tensor  * a,

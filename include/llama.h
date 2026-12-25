@@ -342,7 +342,7 @@ extern "C" {
     // Experimental client-supplied compact MoE execution. F32 contiguous CPU buffers.
     // The callback and context must outlive the model. Return zero on success.
     typedef int (*llama_compact_moe_callback)(int32_t physical_layer, int32_t tokens,
-                                            const float * input, float * output, void * context);
+                                            const float * input, float * output, int32_t device, void * context);
 
     struct llama_model_params {
         // NULL-terminated list of devices to use for offloading (if NULL, all available devices are used)

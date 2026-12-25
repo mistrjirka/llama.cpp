@@ -1,4 +1,5 @@
 #include "models.h"
+#include "ggml-backend.h"
 #include "../llama-memory-hybrid-iswa.h"
 
 void llama_model_inkling2::load_arch_hparams(llama_model_loader & ml) {
@@ -442,14 +443,16 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     const auto * compact = static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(ip);
     if (compact) {
         cur = ggml_cont(ctx0, ggml_cast(ctx0, cur, GGML_TYPE_F32));
-        cur = ggml_map_custom1(ctx0, cur, [](ggml_tensor * dst, const ggml_tensor * src, int ith, int nth, void * ud) {
+        cur = ggml_map_custom1_device(ctx0, cur, [](ggml_tensor * dst, const ggml_tensor * src, int ith, int nth, void * ud) {
             const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
             GGML_ASSERT(ith == 0 && nth == 1 && src->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
             GGML_ASSERT(src->ne[0] == 2304 && ggml_is_contiguous(src) && ggml_is_contiguous(dst));
+            const bool host = ggml_backend_buffer_is_host(src->buffer);
+            GGML_ASSERT(host == ggml_backend_buffer_is_host(dst->buffer));
             const int rc = c->callback(c->physical_layer, int32_t(src->ne[1]),
-                    static_cast<const float *>(src->data), static_cast<float *>(dst->data), c->context);
+                    static_cast<const float *>(src->data), static_cast<float *>(dst->data), host ? 0 : 1, c->context);
             GGML_ASSERT(rc == 0 && "compact expert callback failed");
-        }, 1, const_cast<llama_model_inkling2::compact_moe_layer *>(compact));
+        }, const_cast<llama_model_inkling2::compact_moe_layer *>(compact));
     } else {
     cur = build_moe_ffn(cur,
             layer.ffn_gate_inp,

@@ -1973,6 +1973,18 @@ ggml_backend_buffer_type_t ggml_backend_cuda_host_buffer_type() {
 
 static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
     switch (dst->op) {
+        case GGML_OP_MAP_CUSTOM1: {
+            ggml_map_custom1_op_params p;
+            memcpy(&p, dst->op_params, sizeof(p));
+            if (!p.cuda_safe) { return false; }
+            GGML_ASSERT(p.n_tasks == 1 && dst->src[0]->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+            // External callback may use a different stream; deliberately synchronize
+            // until a shared stream/event API is available.
+            CUDA_CHECK(cudaDeviceSynchronize());
+            p.fun(dst, dst->src[0], 0, 1, p.userdata);
+            CUDA_CHECK(cudaDeviceSynchronize());
+            break;
+        }
         case GGML_OP_ARGMAX:
             ggml_cuda_argmax(ctx, dst);
             break;
@@ -2491,6 +2503,12 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
 
         if (ggml_cuda_is_view_or_noop(node)) {
             continue;
+        }
+
+        // A device callback executes on the host and may use a foreign stream.
+        if (node->op == GGML_OP_MAP_CUSTOM1) {
+            use_cuda_graph = false;
+            break;
         }
 
         // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
@@ -3576,6 +3594,13 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
     }
 
     switch (op->op) {
+        case GGML_OP_MAP_CUSTOM1: {
+            ggml_map_custom1_op_params p;
+            memcpy(&p, op->op_params, sizeof(p));
+            return p.cuda_safe && p.n_tasks == 1 && op->type == GGML_TYPE_F32 &&
+                   op->src[0]->type == GGML_TYPE_F32 && ggml_is_contiguous(op) &&
+                   ggml_is_contiguous(op->src[0]);
+        }
         case GGML_OP_UNARY:
             switch (ggml_get_unary_op(op)) {
                 case GGML_UNARY_OP_ABS:

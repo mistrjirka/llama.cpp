@@ -6246,7 +6246,8 @@ static struct ggml_tensor * ggml_map_custom1_impl(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata,
-        bool                       inplace) {
+        bool                       inplace,
+        bool                       cuda_safe) {
     GGML_ASSERT(n_tasks == GGML_N_TASKS_MAX || n_tasks > 0);
 
     struct ggml_tensor * result = inplace ? ggml_view_tensor(ctx, a) : ggml_dup_tensor(ctx, a);
@@ -6254,7 +6255,8 @@ static struct ggml_tensor * ggml_map_custom1_impl(
     struct ggml_map_custom1_op_params params = {
         /*.fun      =*/ fun,
         /*.n_tasks  =*/ n_tasks,
-        /*.userdata =*/ userdata
+        /*.userdata =*/ userdata,
+        /*.cuda_safe=*/ cuda_safe
     };
     ggml_set_op_params(result, &params, sizeof(params));
 
@@ -6270,7 +6272,7 @@ struct ggml_tensor * ggml_map_custom1(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, false);
+    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, false, false);
 }
 
 struct ggml_tensor * ggml_map_custom1_inplace(
@@ -6279,7 +6281,15 @@ struct ggml_tensor * ggml_map_custom1_inplace(
         const  ggml_custom1_op_t   fun,
         int                        n_tasks,
         void                     * userdata) {
-    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, true);
+    return ggml_map_custom1_impl(ctx, a, fun, n_tasks, userdata, true, false);
+}
+
+struct ggml_tensor * ggml_map_custom1_device(
+        struct ggml_context * ctx,
+        struct ggml_tensor * a,
+        const ggml_custom1_op_t fun,
+        void * userdata) {
+    return ggml_map_custom1_impl(ctx, a, fun, 1, userdata, false, true);
 }
 
 // ggml_map_custom2

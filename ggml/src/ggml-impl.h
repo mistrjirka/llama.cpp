@@ -219,6 +219,7 @@ struct ggml_map_custom1_op_params {
     ggml_custom1_op_t  fun;
     int                n_tasks;
     void             * userdata;
+    bool               cuda_safe;
 };
 
 struct ggml_map_custom2_op_params {
