@@ -50,14 +50,31 @@ static __device__ __forceinline__ float bf16(float x){
 }
 static __device__ __forceinline__ float sigmoid(float x){return 1.0f/(1.0f+expf(-x));}
 __global__ void round_input(const float* x,float* y,int n){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i<n)y[i]=bf16(x[i]);}
+__device__ __forceinline__ bool better(float u,int i,float v,int j){return u>v||(u==v&&i<j);}
 __global__ void top_routes(const float* raw,const float* bias,int* ids,float* weights,int n,float scale){
- int t=blockIdx.x*blockDim.x+threadIdx.x;if(t>=n)return;float score[128],rank[128];
- for(int e=0;e<128;++e){score[e]=sigmoid(raw[t*128+e]);rank[e]=score[e]+bias[e];}
- float sum=0;
- for(int k=0;k<8;++k){int best=0;float bestv=-CUDART_INF_F;for(int e=0;e<128;++e)if(rank[e]>bestv){best=e;bestv=rank[e];}
-  ids[t*8+k]=best;weights[t*8+k]=score[best];sum+=score[best];rank[best]=-CUDART_INF_F;
+ int t=(blockIdx.x*blockDim.x+threadIdx.x)/32,lane=threadIdx.x&31;if(t>=n)return;
+ float score[4],rank[4];
+ #pragma unroll
+ for(int i=0;i<4;++i){int e=lane+32*i;score[i]=sigmoid(raw[t*128+e]);rank[i]=score[i]+bias[e];}
+ float selected[8];float sum=0;
+ #pragma unroll
+ for(int k=0;k<8;++k){
+  float best=rank[0];int e=lane;
+  #pragma unroll
+  for(int j=1;j<4;++j){int idx=lane+32*j;if(better(rank[j],idx,best,e)){best=rank[j];e=idx;}}
+  #pragma unroll
+  for(int off=16;off;off>>=1){
+   float v=__shfl_xor_sync(0xffffffffu,best,off);int idx=__shfl_xor_sync(0xffffffffu,e,off);
+   if(better(v,idx,best,e)){best=v;e=idx;}
+  }
+  float s=__shfl_sync(0xffffffffu,score[e/32],e%32);sum+=s;selected[k]=s;
+  if(lane==0)ids[t*8+k]=e;
+  if(lane==e%32)rank[e/32]=-CUDART_INF_F;
  }
- float inv=scale/sum;for(int k=0;k<8;++k)weights[t*8+k]*=inv;
+ if(lane==0){float inv=scale/sum;
+ #pragma unroll
+  for(int k=0;k<8;++k)weights[t*8+k]=selected[k]*inv;
+ }
 }
 __global__ void gather_route(const float* tok,float* route,int tokens,int cols){
  int i=blockIdx.x*blockDim.x+threadIdx.x,n=tokens*8*cols;
@@ -116,7 +133,7 @@ struct GpuExperts::Impl {
   round_input<<<(n*C+block-1)/block,block,0,stream>>>(input,x.as<float>(),n*C);ck(cudaGetLastError(),"BF16 input round");
   float one=1,zero=0;
   cb(cublasSgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,128,n,C,&one,l.router.as<float>(),C,x.as<float>(),C,&zero,score.as<float>(),128),"router GEMM");
-  top_routes<<<(n+31)/32,32,0,stream>>>(score.as<float>(),l.bias.as<float>(),ids.as<int>(),weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
+  top_routes<<<(n+3)/4,128,0,stream>>>(score.as<float>(),l.bias.as<float>(),ids.as<int>(),weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
   rotate(l.gur,x,xr,n);
   gather_route<<<(R*C+block-1)/block,block,0,stream>>>(xr.as<float>(),route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");
   dot(l.gu,route,gu,R);
