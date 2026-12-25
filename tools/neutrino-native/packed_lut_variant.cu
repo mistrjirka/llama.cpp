@@ -13,7 +13,22 @@ __device__ __forceinline__ unsigned state16(const uint8_t* tile,int t,int rate,i
     if(b1>=bytes)b1-=bytes;if(b2>=bytes)b2-=bytes;
     return (((unsigned(tile[b])<<16)|(unsigned(tile[b1])<<8)|tile[b2])>>shift)&0xffffu;
 }
-template<int W,bool SHARED,bool PRESCALED=false>
+
+// All original trellis tile sizes are even. Read two aligned halfwords
+// instead of three separate bytes, then permute to the original big-endian
+// circular 24-bit window. Fall back for unexpectedly unaligned payloads.
+__device__ __forceinline__ unsigned state16_half(const uint8_t* tile,int t,int rate,int bytes){
+    if((reinterpret_cast<uintptr_t>(tile)&1u)||(bytes&1))return state16(tile,t,rate,bytes);
+    int pos=(t+1)*rate-16;if(pos<0)pos+=bytes*8;
+    int b=pos>>3,shift=8-(pos&7),h=b>>1,h1=h+1;
+    if(h1>=bytes/2)h1=0;
+    const auto* words=reinterpret_cast<const uint16_t*>(tile);
+    unsigned a=words[h],c=words[h1];
+    unsigned v=__byte_perm(a,c,(b&1)?0x2145:0x2014);
+    return (v>>shift)&0xffffu;
+}
+
+template<int W,bool SHARED,bool PRESCALED=false,bool HALF_WINDOW=false,bool VEC_X=false>
 __global__ void dot_lut(const uint8_t* __restrict__ packed,const int64_t* __restrict__ offsets,
     const int8_t* __restrict__ rates,const __half* __restrict__ alpha,
     const uint32_t* __restrict__ cb,const float* __restrict__ lut,const float* __restrict__ x,
@@ -39,17 +54,18 @@ __global__ void dot_lut(const uint8_t* __restrict__ packed,const int64_t* __rest
     const float* xp=x+int64_t(route)*cols;float acc=0;
     for(int t=lane;t<tiles*144;t+=32){
         int tile=t/144,local=t%144,idx=4*t;
-        uint32_t v=cb[state16(rp+tile*bpt,local,rate,bpt)];
+        uint32_t v=cb[HALF_WINDOW?state16_half(rp+tile*bpt,local,rate,bpt):state16(rp+tile*bpt,local,rate,bpt)];
+        float4 a=VEC_X?reinterpret_cast<const float4*>(xp)[t]:make_float4(xp[idx],xp[idx+1],xp[idx+2],xp[idx+3]);
         if constexpr(PRESCALED){
-            acc=fmaf(table[v&255u],xp[idx],acc);
-            acc=fmaf(table[(v>>8)&255u],xp[idx+1],acc);
-            acc=fmaf(table[(v>>16)&255u],xp[idx+2],acc);
-            acc=fmaf(table[v>>24],xp[idx+3],acc);
+            acc=fmaf(table[v&255u],a.x,acc);
+            acc=fmaf(table[(v>>8)&255u],a.y,acc);
+            acc=fmaf(table[(v>>16)&255u],a.z,acc);
+            acc=fmaf(table[v>>24],a.w,acc);
         }else{
-            acc=fmaf(bf16_rne(table[v&255u]*scale),xp[idx],acc);
-            acc=fmaf(bf16_rne(table[(v>>8)&255u]*scale),xp[idx+1],acc);
-            acc=fmaf(bf16_rne(table[(v>>16)&255u]*scale),xp[idx+2],acc);
-            acc=fmaf(bf16_rne(table[v>>24]*scale),xp[idx+3],acc);
+            acc=fmaf(bf16_rne(table[v&255u]*scale),a.x,acc);
+            acc=fmaf(bf16_rne(table[(v>>8)&255u]*scale),a.y,acc);
+            acc=fmaf(bf16_rne(table[(v>>16)&255u]*scale),a.z,acc);
+            acc=fmaf(bf16_rne(table[v>>24]*scale),a.w,acc);
         }
     }
     for(int off=16;off;off>>=1)acc+=__shfl_down_sync(0xffffffffu,acc,off);
@@ -61,7 +77,7 @@ extern "C" int original_trellis_dot_lut(const void* packed,const void* offsets,c
     int rows,int cols,int routes,void* stream,int variant){
     if(!packed||!offsets||!rates||!alpha||!cb||!table||!x||!ids||!y||
        rows<=0||rows%4||cols%576||routes<=0||routes>65535)return -1;
-#define N2_LUT(W,S,P) dot_lut<W,S,P><<<dim3((rows+W-1)/W,routes),32*W,0,(cudaStream_t)stream>>>( \
+#define N2_LUT(W,S,P,...) dot_lut<W,S,P,##__VA_ARGS__><<<dim3((rows+W-1)/W,routes),32*W,0,(cudaStream_t)stream>>>( \
         (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates,(const __half*)alpha, \
         (const uint32_t*)cb,(const float*)table,(const float*)x,(const int*)ids,(float*)y,rows,cols,routes)
     switch(variant){
@@ -73,6 +89,11 @@ extern "C" int original_trellis_dot_lut(const void* packed,const void* offsets,c
         case 5:N2_LUT(4,true,true);break;
         case 6:N2_LUT(8,true,true);break;
         case 7:N2_LUT(2,true,true);break;
+        case 8:N2_LUT(8,false,false,true,false);break;
+        case 9:N2_LUT(8,false,false,true,true);break;
+        case 10:N2_LUT(8,false,false,false,true);break;
+        case 11:N2_LUT(4,false,false,true,true);break;
+        case 12:N2_LUT(4,true,false,true,true);break;
         default:return -1;
     }
 #undef N2_LUT
