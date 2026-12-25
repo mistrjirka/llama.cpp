@@ -2076,7 +2076,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         for (int i = 0; i < n_layer_all; ++i) {
             auto & layer = layers[i];
 
-            if (hparams.has_kv(i)) {
+            // The original Neutrino-2 packed checkpoint has no static KV scales.
+            // User-metadata loading otherwise synthesizes absent optional tensors.
+            if (hparams.has_kv(i) && !params.compact_moe) {
                 layer.k_cache_s = create_tensor(tn(LLM_TENSOR_ATTN_K, "k_scale", i), {1}, TENSOR_NOT_REQUIRED);
                 layer.v_cache_s = create_tensor(tn(LLM_TENSOR_ATTN_V, "v_scale", i), {1}, TENSOR_NOT_REQUIRED);
 
