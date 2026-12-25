@@ -13,8 +13,11 @@ static __device__ __forceinline__ float bf16_rne(float f) {
 static __device__ __forceinline__ unsigned state16(const uint8_t *tile,int t,int rate,int bytes) {
     int pos=(t+1)*rate-16;
     if(pos<0) pos+=bytes*8;
-    int b=pos/8, shift=8-(pos%8);
-    unsigned value=(unsigned(tile[b])<<16) | (unsigned(tile[(b+1)%bytes])<<8) | unsigned(tile[(b+2)%bytes]);
+    int b=pos>>3, shift=8-(pos&7);
+    int b1=b+1,b2=b+2;
+    if(b1>=bytes)b1-=bytes;
+    if(b2>=bytes)b2-=bytes;
+    unsigned value=(unsigned(tile[b])<<16) | (unsigned(tile[b1])<<8) | unsigned(tile[b2]);
     return (value>>shift)&0xffffu;
 }
 __global__ void dot_kernel(const uint8_t *__restrict__ packed,
@@ -76,6 +79,7 @@ __global__ void group_routes(const int32_t *ids, int routes, int *lists,
         groups[g]={e,start,min(N2_GROUP_N,count-start)};
     }
 }
+template<int M,int K>
 __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             const int64_t *__restrict__ offsets,
                             const int8_t *__restrict__ rates,
@@ -88,7 +92,7 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
                             float *__restrict__ y,int rows,int cols,int routes) {
 #if __CUDA_ARCH__ >= 800
     using namespace nvcuda;
-    constexpr int M=32, N=16, K=32;
+    constexpr int N=16;
     int group=blockIdx.y;
     if(group>=*group_count)return;
     RouteGroup g=groups[group];
@@ -143,9 +147,9 @@ __global__ void grouped_dot_kernel(const uint8_t *__restrict__ packed,
 extern "C" size_t original_trellis_group_workspace(int routes) {
     return (size_t(128)*routes+1)*sizeof(int)+size_t(128+(routes+15)/16)*sizeof(RouteGroup);
 }
-extern "C" int original_trellis_dot_grouped(const void *packed,const void *offsets,const void *rates,
+extern "C" int original_trellis_dot_grouped_variant(const void *packed,const void *offsets,const void *rates,
         const void *alpha,const void *codebook,const void *input,const void *ids,void *output,
-        int rows,int cols,int routes,void *workspace,void *stream){
+        int rows,int cols,int routes,void *workspace,void *stream,int variant){
     if(!workspace||cols%32||rows%16||routes<=0||routes>1024)return -1;
     auto s=(cudaStream_t)stream;
     int *lists=(int*)workspace;
@@ -154,10 +158,25 @@ extern "C" int original_trellis_dot_grouped(const void *packed,const void *offse
     auto rc=cudaMemsetAsync(count,0,sizeof(int),s);if(rc!=cudaSuccess)return int(rc);
     group_routes<<<1,128,0,s>>>((const int32_t*)ids,routes,lists,groups,count);
     rc=cudaGetLastError();if(rc!=cudaSuccess)return int(rc);
-    grouped_dot_kernel<<<dim3((rows+31)/32,128+(routes+15)/16),64,0,s>>>(
-        (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates,
-        (const __half*)alpha,(const float4*)codebook,(const float*)input,lists,groups,count,
-        (float*)output,rows,cols,routes);
+#define N2_LAUNCH(M,K) grouped_dot_kernel<M,K><<<dim3((rows+M-1)/M,128+(routes+15)/16),M*2,0,s>>>( \
+        (const uint8_t*)packed,(const int64_t*)offsets,(const int8_t*)rates, \
+        (const __half*)alpha,(const float4*)codebook,(const float*)input,lists,groups,count, \
+        (float*)output,rows,cols,routes)
+    switch(variant){
+      case 0:N2_LAUNCH(32,32);break;
+      case 1:N2_LAUNCH(32,64);break;
+      case 2:N2_LAUNCH(32,128);break;
+      case 3:N2_LAUNCH(64,64);break;
+      case 4:N2_LAUNCH(64,128);break;
+      default:return -1;
+    }
+#undef N2_LAUNCH
     return int(cudaGetLastError());
 }
 
+
+extern "C" int original_trellis_dot_grouped(const void *packed,const void *offsets,const void *rates,
+        const void *alpha,const void *codebook,const void *input,const void *ids,void *output,
+        int rows,int cols,int routes,void *workspace,void *stream){
+ return original_trellis_dot_grouped_variant(packed,offsets,rates,alpha,codebook,input,ids,output,rows,cols,routes,workspace,stream,routes>=1024?3:0);
+}
