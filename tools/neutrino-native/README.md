@@ -111,7 +111,13 @@ the actual 12 GiB RTX 3060.
 
 Non-streaming/streaming text, separated reasoning and a structured required
 tool call passed. Two concurrent requests returned independent correct
-identifiers with either one queued slot or two parallel slots.
+identifiers with either one queued slot or two parallel slots. The final
+portable build also passed four simultaneous independent 3,361-token API
+requests at a 32,768-token allocation, using either one queued slot or four
+parallel slots. All four identifiers were correct in both configurations.
+Last completion took 15.82 s with one slot versus 17.63 s with four slots.
+There was no parallel speed benefit on this mixed prefill workload; one slot
+remains the preferred default.
 
 The earlier bridge test on Nate's actual RTX 3060 ran the original packed
 expert kernels with the official model-data reader: 240/243 strict top-1,
