@@ -445,7 +445,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
         cur = ggml_cont(ctx0, ggml_cast(ctx0, cur, GGML_TYPE_F32));
         cur = ggml_map_custom1_device(ctx0, cur, [](ggml_tensor * dst, const ggml_tensor * src, int ith, int nth, void * ud) {
             const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
-            GGML_ASSERT(ith == 0 && nth == 1 && src->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+            // CPU custom op receives the full threadpool count; only worker 0 writes the result.
+            if (ith != 0) { return; }
+            GGML_ASSERT(nth >= 1 && src->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
             GGML_ASSERT(src->ne[0] == 2304 && ggml_is_contiguous(src) && ggml_is_contiguous(dst));
             const bool host = ggml_backend_buffer_is_host(src->buffer);
             GGML_ASSERT(host == ggml_backend_buffer_is_host(dst->buffer));
