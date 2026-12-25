@@ -15,5 +15,5 @@ fi
 apps="$(nvidia-smi --id=0 --query-compute-apps=process_name --format=csv,noheader,nounits)"
 if [[ -n "$apps" ]]; then echo "GPU has active compute processes; refusing to allocate." >&2; exit 4; fi
 export CUDA_VISIBLE_DEVICES=0
-export LD_LIBRARY_PATH="$d/native-server-portable:$d/cuda12-runtime/nvidia/cuda_runtime/lib:$d/cuda12-runtime/nvidia/cublas/lib"
-exec "$d/native-server-portable/llama-server" -m "$d/neutrino-2-server.weights" -ngl 99 -c "$context" -b 1024 -ub "$ubatch" -np 1 --host 127.0.0.1 --port 18490 --jinja --fit off --no-warmup
+export LD_LIBRARY_PATH="$d/native-server-warp:$d/cuda12-runtime/nvidia/cuda_runtime/lib:$d/cuda12-runtime/nvidia/cublas/lib"
+exec "$d/native-server-warp/llama-server" -m "$d/neutrino-2-server.weights" -ngl 99 -c "$context" -b 1024 -ub "$ubatch" -np 1 --host 127.0.0.1 --port 18490 --jinja --fit off --no-warmup
