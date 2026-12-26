@@ -408,12 +408,12 @@ static __global__ void loop_ctrl_down_f32(
         const int64_t msg_s0, const int64_t msg_s1, const int64_t w_s1, const int64_t gate_s1, const float eps) {
     ggml_cuda_pdl_lc();
     const int r   = blockIdx.x;
-    const int t   = blockIdx.y;
+    const int t   = single ? 0 : blockIdx.y;
     const int tid = threadIdx.x;
 
     const float * xc = cur + t*cur_s1;
     const float * xm = msg + t*msg_s1;
-    const W * wr = w   + r*w_s1;
+    const W * wr = w   + r*(single ? 4608 : w_s1);
 
     // the token 0 block prefetches the constant row into L2 while the previous kernel runs, one prefetch per 32 byte sector
     if (!single && t == 0) {
@@ -457,7 +457,7 @@ static __global__ void loop_ctrl_up_f32(
         const int64_t gate_s1, const int64_t wg_s1, const int64_t wf_s1, const int64_t dst_s1) {
     ggml_cuda_pdl_lc();
     const int i    = blockIdx.x*blockDim.y + threadIdx.y;
-    const int t    = blockIdx.y;
+    const int t    = single ? 0 : blockIdx.y;
     const int lane = threadIdx.x;
 
     // the token 0 warps prefetch the constant weight rows into L2 while the down kernel runs, one prefetch per 32 byte sector
@@ -474,16 +474,16 @@ static __global__ void loop_ctrl_up_f32(
     }
 
     const float * gt = gate + t*gate_s1;
-    const float   c  = cur[t*cur_s1 + i*cur_s0];
-    const float   m  = msg[t*msg_s1 + i*msg_s0];
+    const float   c  = cur[t*cur_s1 + i*(single ? 1 : cur_s0)];
+    const float   m  = msg[t*msg_s1 + i*(single ? 1 : msg_s0)];
 
     float g = 0.0f;
     float f = 0.0f;
 #pragma unroll (single ? 2 : 1)
     for (int k = lane; k < (single ? 64 : rank); k += WARP_SIZE) {
         const float x = gt[k];
-        g += ggml_cuda_cast<float>(wg[i*wg_s1 + k])*x;
-        f += ggml_cuda_cast<float>(wf[i*wf_s1 + k])*x;
+        g += ggml_cuda_cast<float>(wg[i*(single ? 64 : wg_s1) + k])*x;
+        f += ggml_cuda_cast<float>(wf[i*(single ? 64 : wf_s1) + k])*x;
     }
     g = warp_reduce_sum(g);
     f = warp_reduce_sum(f);
@@ -525,6 +525,8 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
 
     // SM86 cannot overlap these prefetches with the preceding kernel.
     const bool single = T == 1 && n == 2304 && rank == 64 && cur_s0 == 1 && msg_s0 == 1 &&
+                        w_down->nb[1] == 4608*sizeof(W) && w_gain->nb[1] == 64*sizeof(W) &&
+                        w_forget->nb[1] == 64*sizeof(W) &&
                         ggml_cuda_info().devices[ctx.device].cc == 860;
 
     {
@@ -537,7 +539,7 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
                 (int64_t) (w_down->nb[1]/sizeof(W)), (int64_t) (gate->nb[1]/sizeof(float)), eps);
     }
     {
-        const int rows_per_block = 8;
+        const int rows_per_block = single ? 4 : 8;
         const ggml_cuda_kernel_launch_params params(dim3((n + rows_per_block - 1)/rows_per_block, T, 1), dim3(WARP_SIZE, rows_per_block, 1), 0, stream);
         auto up = single ? loop_ctrl_up_f32<W, true> : loop_ctrl_up_f32<W, false>;
         ggml_cuda_kernel_launch(up, params,

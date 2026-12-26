@@ -1446,3 +1446,65 @@ trace shows the save and restore phases running in sequence. A future
 overlap test must protect the old GPU state until its copy completes
 and count any extra buffers in peak memory. This change keeps the
 existing checkpoint policy and transfer order.
+
+### Reusing expert sign masks on SM86
+
+Each coefficient tuple has four independent signs. The single-token
+integer kernel expands all 16 combinations into byte masks once per
+block. The existing barrier for staging the coefficient table also
+protects these masks. The table grows by 64 bytes to 4,160 bytes per
+block. Register use went from 40 to 39 for gate/up and stayed at 40 for
+down. No new GPU allocations or host transfers are needed.
+
+Across 24 real layers all nine experimental variants matched the
+previous single-token outputs. Over eight alternating passes of 96
+expert calls, median elapsed time fell from 15.869 to 15.138 ms.
+Also staging the inputs took 15.126 ms and required another 2,304 or
+4,608 bytes per block. The server uses only the sign masks.
+
+The weighted 2,304-element normalization now loads the weights with
+the input before the reduction. It uses 20 registers instead of 26
+and matched all 512 test vectors byte for byte. The controller uses
+constant strides for contiguous single-token inputs and four warps
+per block for its output. Its output kernel uses 27 registers instead
+of 34. These kernels and the expert kernels had no compiler spills.
+
+| GPU time per generated token at 8k, ms | Previous | Updated | Earlier Fermion compact trace |
+|---|---:|---:|---:|
+| Integer expert products | 6.202 | 5.845 | 5.653 |
+| Controller | 1.086 | 1.059 | 0.861 |
+| Preparation, normalization and convolution | 0.923 | 0.824 | 0.512 |
+| Local attention | 1.041 | 1.040 | 0.767 |
+| PCIe copies | 0.045 | 0.044 | 0.002 |
+
+The groupings are approximate because the kernels combine different
+operations. The native runs moved identical numbers of bytes in both
+directions for all three traced lengths (257, 2,059 and 8,066).
+
+An attention experiment reduced registers from 151 to 116. That
+changed the automatically selected split count from seven to nine
+at 8k. Restoring seven still changed the response. The isolated
+attention comparison also differed at 512 keys. The extended
+test-neutrino-long-attn probe covers eight single-query window
+sizes from 512 to 8,448 in both key orders. The attention kernel
+and its split selection remain unchanged.
+
+The untraced sequence used the same server settings and CUDA module
+loading method as the previous single-token test. No draft head or
+host prompt store was active. Each row is one fresh 128-token request.
+Fermion used one fewer prompt token in the earlier compact runs.
+
+| Prompt length | Previous generation | Updated generation | Fermion generation | Updated prompt |
+|---:|---:|---:|---:|---:|
+| 257 | 47.00 | 48.06 | 51.64 | 235.80 |
+| 2,059 | 45.65 | 46.49 | 50.27 | 740.55 |
+| 8,066 | 44.36 | 45.45 | 49.14 | 966.82 |
+| 99,613 | 34.28 | 34.90 | 37.78 | 834.49 |
+
+The 100k first token arrived at 119.47 s. Editing the end reused
+99,609 tokens and evaluated 1,052 in 2.305 s to first token. Returning
+to the original reused 99,609 and evaluated four in 0.329 s. Both
+builds evicted the checkpoint at 100,657 for the one at 100,659.
+Peak sampled GPU use was 10,861 MiB in both runs. All six responses
+matched the previous build, and the verification test matched all
+384 serial score vectors after partial rollback.

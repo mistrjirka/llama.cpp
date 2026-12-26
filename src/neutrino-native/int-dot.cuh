@@ -5,20 +5,21 @@ namespace {
 template<bool staged>
 __device__ __forceinline__ uint32_t n2_coefficients(const int * codes, uint32_t state) {
     const uint32_t index = n2_index(state);
-    const uint32_t sign = (((index >> 10) & 15u) * 0x10204080u) & 0x80808080u;
-    uint32_t neg;
-    asm("prmt.b32 %0,%1,0,0xba98;" : "=r"(neg) : "r"(sign));
-    uint32_t raw;
+    const uint32_t pattern = (index >> 10) & 15u;
+    uint32_t neg, raw;
     if constexpr (staged) {
+        neg = codes[1024 + pattern];
         raw = codes[index & 1023];
         raw = __funnelshift_r(raw, raw, (index >> 14)*8);
     } else {
+        const uint32_t sign = (pattern * 0x10204080u) & 0x80808080u;
+        asm("prmt.b32 %0,%1,0,0xba98;" : "=r"(neg) : "r"(sign));
         raw = codes[(index & 1023) + ((index >> 14) << 10)];
     }
 
     // Offset binary keeps all four bytes in [1,255]. Independent
     // negations cannot carry across byte boundaries, even for zero.
-    return ((raw ^ neg) + (sign >> 7)) ^ 0x80808080u;
+    return ((raw ^ neg) + (neg & 0x01010101u)) ^ 0x80808080u;
 }
 
 template<int C, int F, int W, bool staged = false>
@@ -33,8 +34,16 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
     static_assert(rows % (F*W) == 0);
     // A single token reuses the same 1024 tuples across many rows.
     // Stage only rotation zero and rotate the four bytes on demand.
-    __shared__ int table[1024];
+    __shared__ int table[1024 + 16];
     if constexpr (staged) {
+        // Expand each four-bit sign pattern to four 0x00/0xff bytes
+        // once per block. The low bit in each byte supplies the carry.
+        if (threadIdx.x < 16) {
+            const uint32_t sign = (threadIdx.x * 0x10204080u) & 0x80808080u;
+            uint32_t mask;
+            asm("prmt.b32 %0,%1,0,0xba98;" : "=r"(mask) : "r"(sign));
+            table[1024 + threadIdx.x] = mask;
+        }
         for (int i = threadIdx.x; i < 1024; i += W*32) { table[i] = codes[i]; }
         __syncthreads();
     }

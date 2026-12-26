@@ -630,6 +630,23 @@ static void group_norm_f32_cuda(
     }
 }
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// One aligned vector per thread. Fetch the scale weights alongside
+// the input, before the block reduction, with the original FP32 order.
+static __global__ void rms_norm_weighted_2304(const float4 * x, const float4 * weight, float4 * dst, float eps) {
+    ggml_cuda_pdl_lc();
+    ggml_cuda_pdl_sync();
+    const int i = threadIdx.x;
+    const float4 v = x[i];
+    const float4 w = weight[i];
+    float sum = v.x*v.x + v.y*v.y + v.z*v.z + v.w*v.w;
+    __shared__ float partial[32];
+    sum = block_reduce<block_reduce_method::SUM, 576>(sum, partial);
+    const float scale = rsqrtf(sum / 2304 + eps);
+    dst[i] = make_float4((scale*v.x)*w.x, (scale*v.y)*w.y, (scale*v.z)*w.z, (scale*v.w)*w.w);
+}
+#endif
+
 #define RMS_NORM_LAUNCH(BLOCK_SIZE, VPT, VEC) \
     do { \
         const dim3 block_dims(BLOCK_SIZE, 1, 1); \
@@ -697,7 +714,9 @@ static bool rms_norm_f32_dispatch(
         // only zeros here. block_reduce already pads the second pass.
         if constexpr (do_multiply && !do_add && std::is_same_v<T, float>) {
             if (n4 == 576 && blocks_num.x == 1 && nchannels == 1 && nsamples == 1) {
-                RMS_NORM_LAUNCH(576, 1, true);
+                const ggml_cuda_kernel_launch_params params(blocks_num, dim3(576), 0, stream);
+                ggml_cuda_kernel_launch(rms_norm_weighted_2304, params,
+                    (const float4 *) x, (const float4 *) mul, (float4 *) dst, eps);
                 return true;
             }
         }

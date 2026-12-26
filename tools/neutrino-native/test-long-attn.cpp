@@ -81,7 +81,8 @@ int main(int argc, char ** argv) {
     auto gpu = ggml_backend_cuda_init(0);
     GGML_ASSERT(gpu);
     for (bool shuffled : {false, true}) {
-        for (int n : { 1536, 2048, 3072 }) {
+        // Vary the number of attention splits and cross the 8192-key scheduling boundary.
+        for (int n : { 512, 1024, 1536, 2048, 3072, 4096, 8192, 8448 }) {
             run(gpu, n, 1, shuffled, f, true);
         }
         run(gpu, 100096, 1, shuffled, f);
