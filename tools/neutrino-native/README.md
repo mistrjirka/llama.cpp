@@ -308,10 +308,17 @@ each tile, preserving all bits. The model file is unchanged. The packed
 banks grow by about 140 MiB. Smaller activation buffers and sharing one
 rotated input across the eight selected experts offset part of that cost.
 
-The prefill kernel reuses each decoded weight across up to 128 inputs and
-each warp computes multiple output tiles. For up to five tokens, the
-matrix-vector kernel unpacks each common expert once, preserving each
-token's accumulation order. Larger requests retain the 512-token router
+During prompt processing, a block reuses each decoded weight across up to
+192 inputs. For large batches the GPU chooses 64, 128 or 192 inputs per
+tile from the actual number routed to an expert. One block stages a
+compressed 576-weight segment per row in shared memory, looks up the
+next set of codes during multiplication and overlaps the input copy
+with weight decoding. The output uses the same shared storage after a
+barrier. No route lists or group sizes need to travel back to the CPU.
+
+For one token a warp reuses one input vector across six output rows.
+For two to five tokens it unpacks each common expert once, preserving
+each token's accumulation order. Larger requests retain the 512-token router
 calculation and preserve any final group of fewer than 16 tokens, where
 the reference uses a different accumulation order.
 
@@ -327,7 +334,7 @@ CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_EXPERT_BATCH=2048 \
   build-neutrino/bin/test-neutrino-experts /path/to/data
 ```
 
-On the 12 GiB RTX 3060, two successful 8k retrieval prompts averaged
+Before adaptive tiling on the 12 GiB RTX 3060, two successful 8k retrieval prompts averaged
 13.40 s to first token with `LLAMA_NEUTRINO_EXPERT_BATCH=1024` and `-b 1024 -ub 1024`
 and a 16k context. The same prompts averaged 8.27 s on the local Fermion
 API. The 128-token camera explanation ran at 21.6 tokens/s here and
@@ -338,7 +345,7 @@ All 2,183 reference positions retained identical native top 20 IDs and
 log probabilities, including 1,028 positions from full batches.
 
 For short contexts on this card, use a 2048-token expert batch with the
-previous-state checkpoint option. At 16k context this reached a mean
+previous-state checkpoint option. At 16k context the earlier kernels reached a mean
 11.93 s to first token, 691 prompt tokens/s and 21.5 generation tokens/s.
 Both 8k answers were correct. The second request shared 30 template
 tokens in llama.cpp, while the reference service reported zero cached
@@ -355,7 +362,7 @@ CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_EXPERT_BATCH=2048 \
   --jinja --fit off --no-warmup --host 127.0.0.1 --port 18490
 ```
 
-All 78 full-layer comparisons passed across three layers and 26 batch
+The previous kernel passed 78 full-layer comparisons across three layers and 26 batch
 sizes up to 2048 tokens. Compute Sanitizer memcheck reported zero errors
 on the selected five-token and 768-token gate/up and down product tests.
 
@@ -383,12 +390,48 @@ request in a separate test (0.13 s). Changing the system identifier gave
 the new answer on both servers. These observations describe the tested
 requests and do not establish the other server's internal cache policy.
 
-The two fresh retrieval tests still averaged 11.92 s against 8.27 s.
+Before adaptive tiling the two fresh retrieval tests averaged 11.92 s against 8.27 s.
 The 128-token generation test reached 21.48 against 53.4 tokens/s.
 Of 243 teacher-forced predictions compared directly with saved Fermion
 scores, 241 matched its first choice. One further choice tied for first.
 The remaining pair differed by 0.044 log-probability units on Fermion.
 Native regression checks and cross-runtime comparisons are separate.
+
+### RTX 3060 adaptive tiling and indexed attention
+
+The table uses the 16k launch above. Both retrieval requests gave the
+expected identifier. They shared 30 template tokens in llama.cpp. Fermion
+reported no cached tokens there. Prompt throughput comes from each
+service's timings. Time to first token comes from the streaming client.
+The generation request used 128 tokens. Fermion used its draft chain.
+
+| Server | Mean time to first token, two 8k prompts | Prompt tokens/s | Generated tokens/s |
+| --- | ---: | ---: | ---: |
+| Local Fermion API | 8.27 s | 972 | 53.4 |
+| llama.cpp with adaptive expert tiles | 10.30 s | 804 | 22.8 |
+| Same with indexed attention mask scan | 10.12 s | 819 | 22.8 |
+
+The scan finds the last visible key tile for each query block. It skips
+fully masked suffixes for the SM86 FP16 cache path with 24 query heads,
+eight KV heads and 128 values per head. The additive position bias leaves
+masked scores at negative infinity. Across four batches with 1,535,
+1,536, 1,984 and 2,048 inputs, the 192 attention launches took 671 ms
+in total, down from 935 ms. The scan itself took an additional 2.6 ms.
+These GPU timings come from separate CUPTI runs.
+
+The same four batches matched the previous native build at 4,035
+teacher-forced positions, comparing all top 20 token IDs and their log
+probabilities. The native CLI accepts `--teacher-batch --batch 2048`
+for this check. Four changed questions reused 2,538 system tokens each
+and averaged 1.31 s. Editing the system identifier returned the new value.
+
+The extended expert test matched 92 complete outputs against the
+unaligned path, including repeated routes with groups just above and
+below tile boundaries. Compute Sanitizer memcheck reported zero errors
+on the gate/up and down products at eight and 12,288 routes. On SM86
+the single-token kernel compiled to 44 registers per thread. The three
+large prefill kernels used 69, 113 and 154 registers per thread in
+increasing tile order. None spilled registers to local memory.
 
 ### Draft verification experiment
 
