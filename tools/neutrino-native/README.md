@@ -365,6 +365,31 @@ kernel time during prompt processing to the packed expert products and
 65% and dense BF16 matrix-vector products took 25%. These are summed
 kernel times, excluding host work. The server timing above used no profiler.
 
+### System checkpoint reuse
+
+When a request restores an existing system checkpoint, the server now
+keeps that same immutable snapshot if it is still in the slot. The
+identity check runs only at the restored token and position boundary,
+without draft state or a device snapshot. This avoids saving 163.67 MiB
+of sliding-window state again on the measured example. Matching still
+depends on the serialized token prefix and the available checkpoints.
+A repeated string later in a prompt is insufficient.
+
+On the same RTX 3060, four different questions after an initial request
+reused 2,538 tokens each. Mean wall time including short answers was 1.33 s
+(previously 1.59 s). The local Fermion API reported zero cached tokens on
+those four questions and averaged 2.86 s. It did reuse an exact full
+request in a separate test (0.13 s). Changing the system identifier gave
+the new answer on both servers. These observations describe the tested
+requests and do not establish the other server's internal cache policy.
+
+The two fresh retrieval tests still averaged 11.92 s against 8.27 s.
+The 128-token generation test reached 21.48 against 53.4 tokens/s.
+Of 243 teacher-forced predictions compared directly with saved Fermion
+scores, 241 matched its first choice. One further choice tied for first.
+The remaining pair differed by 0.044 log-probability units on Fermion.
+Native regression checks and cross-runtime comparisons are separate.
+
 ### Draft verification experiment
 
 The server keeps normal decoding. A separate benchmark uses the installed
