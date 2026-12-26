@@ -433,6 +433,74 @@ the single-token kernel compiled to 44 registers per thread. The three
 large prefill kernels used 69, 113 and 154 registers per thread in
 increasing tile order. None spilled registers to local memory.
 
+### Slow PCIe links on the RTX 3060
+
+The test machine negotiated PCIe 3.0 x1 under load. For one text slot
+with a 16k context on the 12 GiB card, use the following launch. It puts
+the input embedding table on CUDA, adds about 879 MiB at load and uses
+the existing backend sampler. Peak total GPU memory in the trace was
+10,189 MiB. Omit the embedding override for tighter memory budgets.
+Backend sampling remains experimental. The comparison used greedy
+requests without log probabilities. Other samplers can request raw scores.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_EXPERT_BATCH=2048 GGML_CUDA_PACK_KQ_MASK=1 \
+  build-neutrino/bin/llama-server -m /path/to/data/neutrino-2-server.weights \
+  -ngl 99 -c 16384 -b 2048 -ub 2048 -np 1 --checkpoint-recurrent-prev \
+  --backend-sampling -ot 'token_embd.weight=CUDA0' \
+  --jinja --fit off --no-warmup --host 127.0.0.1 --port 18490
+```
+
+CUPTI measured the following CUDA copies on the same inputs. The first
+row excludes model loading. The last row counts only the return payload
+for sampling, excluding any previous prompt saved before generation.
+
+| Transfer | Before | With the launch above |
+| --- | ---: | ---: |
+| First 8k prompt, host to GPU | 194.91 MiB | 8.77 MiB |
+| First 8k prompt, GPU to host | 333.42 MiB | 96 bytes |
+| Four changed questions, both directions per question | about 496 MiB | 0.21 to 0.24 MiB |
+| Sampling results, 128 generated tokens | 102,429,696 bytes | 1,536 bytes |
+
+Across the first 8k request the sum of copy durations in both directions
+fell from 676 ms to 12 ms. On the four changed questions it fell from a
+mean of 642 ms to 0.44 ms. Device-to-device copies stay on the GPU.
+These times measure explicit CUDA copies. They exclude CPU serialization
+and do not represent total bus utilization.
+
+Without profiling, the two 8k answers arrived at 9.33 and 9.89 s to
+first token (9.61 s mean, 886 prompt tokens/s). Generation reached
+23.51 tokens/s. Four changed questions averaged 0.62 s with 2,538 tokens
+reused each. Changing the system identifier returned the new value.
+Returning to the first 8k conversation reused 8,015 of 8,017 tokens
+and produced the correct answer at 2.00 s to first token. The matching
+local Fermion measurements were 8.27 s for the two fresh prompts,
+53.4 tokens/s for generation with its draft chain and 2.86 s for the
+four changed questions.
+
+The original-format backend keeps immutable partial checkpoints on CUDA
+for a single sliding-window slot without drafting. Full serialized sizes
+still count toward the checkpoint cap. The fast path requires a finite
+cap of at most 512 MiB and at least 1 GiB free after allocation. It falls
+back to host storage for ineligible buffers or insufficient memory.
+Set `LLAMA_NEUTRINO_GPU_CHECKPOINTS=0` to disable it or use `check` to
+compare each exported snapshot byte for byte with host serialization.
+
+A switch to an unrelated conversation still exports the previous state
+to the RAM prompt cache. After the first 8k request this moved about
+750 MiB to the host in 0.93 s. This cost can move to the next request.
+The slot and RAM cache use the same token matching and eviction policy.
+
+On x86 with SSE2, the optional mask upload packs 16 half-precision
+entries into one 16-bit word for large binary masks on SM86. It accepts
+only positive zero and negative infinity. All other bit patterns and
+unsupported layouts use the ordinary transfer. Check both synchronous
+and asynchronous paths with the shared CUDA build.
+
+```sh
+python3 tools/neutrino-native/test_mask_upload.py build-neutrino/bin
+```
+
 ### Draft verification experiment
 
 The server keeps normal decoding. A separate benchmark uses the installed
