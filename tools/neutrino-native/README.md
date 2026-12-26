@@ -1373,3 +1373,76 @@ change is enabled. Reusing the GPU buffers for checkpoint snapshots
 reduced the median large allocation from 0.164 to 0.005 ms while
 retaining GPU memory. The normal allocation and release policy stays
 in place.
+
+### Single-token CUDA changes on the RTX 3060
+
+For a single token, the four-tap convolution reads three stored values
+and the current value. It writes the last three back to the same state
+layout. Independent key and value convolutions share a launch after
+checking both sets of memory ranges. When V reuses K input storage,
+the first three projections finish on the same stream before the last
+three start. The extended fusion probe exercises that reuse and a
+weighted normalization of 2,304 values.
+
+On SM86 the four-tap kernels used 24 to 28 registers per thread, down
+from 50 to 54. Mixing up to four stored rows used 56 instead of 72.
+The projections used 26. The integer expert kernel still used 40.
+It now copies 4 KiB of coefficients into shared memory per block and
+rotates each tuple in registers. Larger batches keep the previous
+lookup. The compiler reported zero spill loads and stores for the
+new specializations. The weighted normalization uses 576 threads on
+CUDA for one aligned F32 row of width 2,304 with no add or conversion.
+Only the RTX 3060 was measured.
+
+In matched traces at 8,066 tokens, generation used 1,480 CUDA launches
+per token, down from 1,596. During the 127 generation intervals both
+runs copied 2,917,076 bytes to the GPU and 1,524 bytes back. The
+original prompt through first token moved 8,625,880 bytes to the GPU
+and 12 back in both runs. These are CUDA copy counts. They exclude
+unrelated traffic on the bus.
+
+The expert change reduced GPU time from 6.31 to 6.20 ms per token
+in the integrated trace. Earlier tests of a different block shape
+alone did not improve client throughput. A separate attention test
+reduced registers from 151 to 116 but changed the 8k completion in
+the combined run. The attention change is excluded.
+
+Using the same 101,376-token server configuration as the fresh request
+table, the tests loaded the rebuilt CUDA translation units over the
+existing server libraries. The test disabled programmatic dependent
+launches for compatibility with the mixed CUDA runtime versions.
+Drafting, profiling and the host prompt store were off. The server
+kept its in-slot checkpoints. Rates below are tokens per second for
+one request per size. The short baselines were rerun. The 100k baseline
+and Fermion compact figures come from the earlier untraced runs.
+
+| Native prompt length | Previous generation | New generation | Fermion generation | New prompt |
+|---:|---:|---:|---:|---:|
+| 257 | 45.37 | 47.00 | 51.64 | 236.83 |
+| 2,059 | 44.17 | 45.65 | 50.27 | 742.71 |
+| 8,066 | 43.07 | 44.36 | 49.14 | 966.05 |
+| 99,613 | 33.40 | 34.28 | 37.78 | 834.18 |
+
+All four 128-token responses matched the earlier native responses.
+The 100k request reached first token in 119.51 s. An edit reused
+99,609 tokens and processed 1,052 in 2.33 s to first token. Returning
+to the original reused 99,609 and processed four in 0.34 s. The
+original response matched byte for byte. The extended CUDA probe
+matched all 2,866,560 bytes against the previous library. Serial
+and batched evaluation agreed for 384 complete score vectors after
+partial rollback at widths two through nine.
+
+With profiling and a 2,048 MiB host prompt cache enabled, going from
+8k to a different 257-token request downloaded 592.78 MB. The 544
+downloads over 100 bytes used 718 ms of the 1.608 s to first token.
+Returning to 8k downloaded 160.89 MB and uploaded 412.45 MB, reused
+8,064 tokens and evaluated two. The response again matched the fresh
+one. Time to first token was 0.925 s. A same-slot replay after an
+extension took 0.198 s and downloaded only 12 bytes before first token.
+
+The upstream port at 00:1c.6 advertised 8 GT/s x1 as its maximum
+and negotiated that rate under load. The GPU advertised x16. The
+trace shows the save and restore phases running in sequence. A future
+overlap test must protect the old GPU state until its copy completes
+and count any extra buffers in peak memory. This change keeps the
+existing checkpoint policy and transfer order.

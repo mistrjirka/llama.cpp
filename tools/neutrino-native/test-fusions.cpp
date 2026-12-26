@@ -56,6 +56,22 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
     save(prior);
     save(ggml_add(ctx, prior, ggml_mul(ctx, ggml_tanh(ctx, input(2304, rows)), x)));
 
+    save(ggml_mul(ctx, ggml_rms_norm(ctx, input(2304), 1e-6f), input(2304)));
+
+    // Model the allocator reusing K input storage for the V output. K
+    // must finish reading before any block starts writing V.
+    auto * key_input = input(2304);
+    auto * other_input = input(2304);
+    std::vector<ggml_tensor *> matrices;
+    ggml_tensor * value = nullptr;
+    for (int n : { 3072, 3072, 1024, 1024, 384, 24 }) {
+        auto * w = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, 2304, n);
+        matrices.push_back(w);
+        auto * y = ggml_mul_mat(ctx, w, matrices.size() == 3 ? key_input : other_input);
+        if (matrices.size() == 4) { value = y; }
+        save(y);
+    }
+
     auto buffer = ggml_backend_alloc_ctx_tensors(ctx, gpu);
     GGML_ASSERT(buffer);
     uint32_t state = 398;
@@ -67,6 +83,16 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
         }
         ggml_backend_tensor_set(t, data.data(), 0, ggml_nbytes(t));
     }
+    for (auto * w : matrices) {
+        std::vector<ggml_bf16_t> data(ggml_nelements(w));
+        for (auto & f : data) {
+            state = state*1664525u + 1013904223u;
+            f = ggml_fp32_to_bf16(float(int(state >> 16) - 32768)/32768.f);
+        }
+        ggml_backend_tensor_set(w, data.data(), 0, ggml_nbytes(w));
+    }
+    void * original = value->data;
+    if (dependent_v) { value->data = key_input->data; }
     const int64_t key_row = 3, val_row = 1;
     ggml_backend_tensor_set(ki, &key_row, 0, sizeof(key_row));
     ggml_backend_tensor_set(vi, &val_row, 0, sizeof(val_row));
@@ -78,6 +104,7 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
         ggml_backend_tensor_get(t, data.data(), 0, data.size());
         GGML_ASSERT(fwrite(data.data(), 1, data.size(), output) == data.size());
     }
+    value->data = original;
     ggml_backend_buffer_free(buffer);
     ggml_free(ctx);
 }

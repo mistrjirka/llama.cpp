@@ -2,19 +2,26 @@
 // per state are signed multiples of 1/36. The caller verifies the
 // complete codebook round trip before selecting this path.
 namespace {
+template<bool staged>
 __device__ __forceinline__ uint32_t n2_coefficients(const int * codes, uint32_t state) {
     const uint32_t index = n2_index(state);
     const uint32_t sign = (((index >> 10) & 15u) * 0x10204080u) & 0x80808080u;
     uint32_t neg;
     asm("prmt.b32 %0,%1,0,0xba98;" : "=r"(neg) : "r"(sign));
-    const uint32_t raw = codes[(index & 1023) + ((index >> 14) << 10)];
+    uint32_t raw;
+    if constexpr (staged) {
+        raw = codes[index & 1023];
+        raw = __funnelshift_r(raw, raw, (index >> 14)*8);
+    } else {
+        raw = codes[(index & 1023) + ((index >> 14) << 10)];
+    }
 
     // Offset binary keeps all four bytes in [1,255]. Independent
     // negations cannot carry across byte boundaries, even for zero.
     return ((raw ^ neg) + (sign >> 7)) ^ 0x80808080u;
 }
 
-template<int C, int F, int W>
+template<int C, int F, int W, bool staged = false>
 __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
                                 const int64_t * __restrict__ offsets,
                                 const int8_t * __restrict__ rates,
@@ -24,6 +31,13 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
                                 const int * __restrict__ ids, float * __restrict__ y) {
     constexpr int tiles = C / 576, rows = 2304;
     static_assert(rows % (F*W) == 0);
+    // A single token reuses the same 1024 tuples across many rows.
+    // Stage only rotation zero and rotate the four bytes on demand.
+    __shared__ int table[1024];
+    if constexpr (staged) {
+        for (int i = threadIdx.x; i < 1024; i += W*32) { table[i] = codes[i]; }
+        __syncthreads();
+    }
     const int lane = threadIdx.x & 31;
     const int row = (blockIdx.x * W + threadIdx.x / 32) * F;
     const int route = blockIdx.y, e = ids[route], rate = rates[e], words = (18*rate + 5)/4;
@@ -57,7 +71,7 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
 #pragma unroll
             for (int i = 0; i < 3; ++i) {
                 const uint32_t state = (window << (rate*i)) >> 16;
-                const int v = n2_coefficients(codes, state);
+                const int v = n2_coefficients<staged>(staged ? table : codes, state);
 #if __CUDA_ARCH__ >= 610
                 hi[j] = __dp4a(v, x[i], hi[j]);
                 lo[j] = __dp4a(v, r[i], lo[j]);
@@ -92,12 +106,12 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
     }
 }
 
-template<int C, int F, int W>
+template<int C, int F, int W, bool staged = false>
 int run_int_expert(const void * packed, const void * offsets, const void * rates, const void * alpha,
                    const void * codes, const void * x, const void * ids, void * y, int routes,
                    cudaStream_t stream) {
     const auto * input = static_cast<const n2_quant_input *>(x);
-    int_expert_rows<C,F,W><<<dim3(2304/(F*W), routes), 32*W, 0, stream>>>(
+    int_expert_rows<C,F,W,staged><<<dim3(2304/(F*W), routes), 32*W, 0, stream>>>(
         (const uint8_t *) packed, (const int64_t *) offsets, (const int8_t *) rates, (const __half *) alpha,
         (const int *) codes, input, (const int *) ids, (float *) y);
     return int(cudaGetLastError());
@@ -220,6 +234,8 @@ extern "C" int n2_int_expert(const void * packed, const void * offsets, const vo
         return int(cudaGetLastError());
     }
     if (mode != n2_decode_mode::int8 || routes < 8 || routes > 72 || routes%8) { return int(cudaErrorInvalidValue); }
-    const auto kernel = cols == 2304 ? run_int_expert<2304,6,4> : run_int_expert<1152,3,6>;
+    const auto kernel = routes == 8 ?
+        (cols == 2304 ? run_int_expert<2304,4,12,true> : run_int_expert<1152,6,16,true>) :
+        cols == 2304 ? run_int_expert<2304,6,4> : run_int_expert<1152,3,6>;
     return kernel(packed, offsets, rates, alpha, codes, x, ids, y, routes, (cudaStream_t) stream);
 }

@@ -692,6 +692,16 @@ static bool rms_norm_f32_dispatch(
         }
         return true;
     } else if (vec) {
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+        // The last fourteen warps of a 1024-thread launch contribute
+        // only zeros here. block_reduce already pads the second pass.
+        if constexpr (do_multiply && !do_add && std::is_same_v<T, float>) {
+            if (n4 == 576 && blocks_num.x == 1 && nchannels == 1 && nsamples == 1) {
+                RMS_NORM_LAUNCH(576, 1, true);
+                return true;
+            }
+        }
+#endif
         if (n4 <= 32) {
             RMS_NORM_LAUNCH(32,   1, true);
         } else if (n4 <= 128) {
