@@ -801,7 +801,10 @@ server_prompt_cache_state * server_prompt_cache::save(const server_prompt & prom
         if (!admit(metadata)) { return nullptr; }
         server_prompt portable { prompt.tokens.clone(), {}, prompt.lora, prompt.n_system, prompt.last_user_pos };
         for (const auto & ckpt : prompt.checkpoints) {
-            if (!ckpt->data_tgt_on_device) { portable.checkpoints.push_back(ckpt); }
+            if (!ckpt->data_tgt_on_device) {
+                ckpt->materialize_tgt();
+                portable.checkpoints.push_back(ckpt);
+            }
         }
         states.push_back({
             std::move(portable), {}, retained_prefix,

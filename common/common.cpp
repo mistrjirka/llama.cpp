@@ -3033,6 +3033,7 @@ void common_prompt_checkpoint::clear() {
     pos_min = 0;
     pos_max = 0;
 
+    local_tgt.reset();
     data_tgt.clear();
     data_tgt_on_device = false;
     data_tgt_logical_size = 0;
@@ -3049,10 +3050,18 @@ void common_prompt_checkpoint::update_pos(
     this->pos_max  = pos_max;
 }
 
+void common_prompt_checkpoint::materialize_tgt() const {
+    if (local_tgt) {
+        llama_local_export(local_tgt.get(), data_tgt.data(), data_tgt.size());
+        local_tgt.reset();
+    }
+}
+
 void common_prompt_checkpoint::update_tgt(
         llama_context * ctx,
         llama_seq_id seq_id,
-        llama_state_seq_flags flags) {
+        llama_state_seq_flags flags,
+        bool prefer_local) {
     if (ctx == nullptr) {
         return;
     }
@@ -3062,7 +3071,14 @@ void common_prompt_checkpoint::update_tgt(
             ctx, seq_id, flags & ~(LLAMA_STATE_SEQ_FLAGS_ON_DEVICE | LLAMA_STATE_SEQ_FLAGS_ASYNC_DEVICE));
     const size_t ckpt_size = llama_state_seq_get_size_ext(ctx, seq_id, flags);
 
+    local_tgt.reset();
     data_tgt.resize(ckpt_size);
+    if (prefer_local && flags == LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) {
+        if (auto * local = llama_local_capture(ctx, seq_id, data_tgt.data(), ckpt_size)) {
+            local_tgt.reset(local, llama_local_free);
+            return;
+        }
+    }
 
     const size_t n = llama_state_seq_get_data_ext(ctx, data_tgt.data(), ckpt_size, seq_id, flags);
     if (n != ckpt_size) {
@@ -3096,6 +3112,10 @@ bool common_prompt_checkpoint::load_tgt(
         return true;
     }
 
+    if (local_tgt) {
+        return flags == LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY &&
+            llama_local_restore(ctx, seq_id, data_tgt.data(), data_tgt.size(), local_tgt.get());
+    }
     if (data_tgt.empty()) {
         return true;
     }
@@ -3123,6 +3143,7 @@ bool common_prompt_checkpoint::load_dft(
 }
 
 void common_prompt_checkpoint::clear_tgt() {
+    local_tgt.reset();
     data_tgt.clear();
     data_tgt_on_device = false;
     data_tgt_logical_size = 0;

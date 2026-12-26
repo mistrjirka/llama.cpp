@@ -3259,7 +3259,11 @@ private:
         //       this is not true for SWA models: https://github.com/ggml-org/llama.cpp/pull/24411#issuecomment-4677983225
         cur.update_pos(checkpoint_n_tokens, pos_min, pos_max);
 
-        cur.update_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY | tgt_extra_flags);
+        // Avoid downloading immutable sliding-window tensors on every
+        // short follow-up. Preserve normal replay admission and byte limits.
+        const bool prefer_local = slots.size() == 1 && n_swa > 0 && !ctx_dft && !spec &&
+                !target_only && !tgt_extra_flags && cap <= (size_t(512) << 20);
+        cur.update_tgt(ctx_tgt, slot.id, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY | tgt_extra_flags, prefer_local);
         if (target_only) {
             cur.clear_dft();
             slot.prompt.checkpoints.insert(where, std::move(ckpt));
@@ -3386,6 +3390,7 @@ private:
             ckpt_write(ofs, &cur.n_tokens, sizeof(cur.n_tokens), n_written);
             ckpt_write(ofs, &cur.pos_min,  sizeof(cur.pos_min),  n_written);
             ckpt_write(ofs, &cur.pos_max,  sizeof(cur.pos_max),  n_written);
+            cur.materialize_tgt();
             ckpt_write_buf(ofs, cur.data_tgt,  n_written);
             ckpt_write_buf(ofs, cur.data_dft,  n_written);
             ckpt_write_buf(ofs, cur.data_spec, n_written);

@@ -1438,7 +1438,11 @@ struct common_prompt_checkpoint {
     llama_pos pos_min;
     llama_pos pos_max;
 
-    common_state_data data_tgt;
+    // A local snapshot owns its GPU storage. The host envelope reserves
+    // the full serialized size, so existing checkpoint budgets still apply.
+    mutable common_state_data data_tgt;
+    mutable std::shared_ptr<struct llama_local_snapshot> local_tgt;
+    void materialize_tgt() const;
     // ON_DEVICE checkpoints keep tensor payloads in llama_context-owned storage; data_tgt then
     // carries only the serialization envelope. logical_size preserves accounting/eviction weight.
     bool   data_tgt_on_device   = false;
@@ -1462,7 +1466,8 @@ struct common_prompt_checkpoint {
     void update_tgt(
             llama_context * ctx,
             llama_seq_id seq_id,
-            llama_state_seq_flags flags);
+            llama_state_seq_flags flags,
+            bool prefer_local = false);
 
     void update_dft(
             llama_context * ctx,

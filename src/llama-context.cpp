@@ -4046,12 +4046,105 @@ private:
     size_t size_written = 0;
 };
 
+// Keep tensor bytes at their serialized offsets. Saving and restoring can
+// split a logical range at different cell boundaries. No pointers to KV
+// cells survive the copy. Only a single, ordinary CUDA buffer is eligible.
+struct llama_local_snapshot {
+    ggml_backend_buffer_ptr buffer;
+    size_t size = 0;
+    std::vector<std::pair<size_t, size_t>> spans;
+
+    static ggml_tensor bytes(ggml_backend_buffer_t buf, void * data, size_t n) {
+        ggml_tensor t = {};
+        t.type = GGML_TYPE_I8;
+        t.buffer = buf;
+        t.data = data;
+        t.ne[0] = n;
+        t.nb[0] = 1;
+        for (int d = 1; d < GGML_MAX_DIMS; ++d) {
+            t.ne[d] = 1;
+            t.nb[d] = n;
+        }
+        return t;
+    }
+
+    template<class Entries>
+    bool transfer(const Entries & entries, bool save) {
+        if (entries.empty()) { return false; }
+        auto * buft = ggml_backend_buffer_get_type(entries.front().tensor->buffer);
+        auto * dev = ggml_backend_buft_get_device(buft);
+        if (!dev || buft != ggml_backend_dev_buffer_type(dev) ||
+                std::strncmp(ggml_backend_dev_name(dev), "CUDA", 4) != 0) { return false; }
+        std::vector<std::pair<size_t, size_t>> ranges;
+        for (const auto & e : entries) {
+            if (!e.size) { continue; }
+            if (ggml_backend_buffer_get_type(e.tensor->buffer) != buft ||
+                    e.data_offset > size || e.size > size - e.data_offset ||
+                    e.offset > ggml_nbytes(e.tensor) || e.size > ggml_nbytes(e.tensor) - e.offset) {
+                return false;
+            }
+            if (!ranges.empty() && ranges.back().second == e.data_offset) {
+                ranges.back().second += e.size;
+            } else {
+                ranges.emplace_back(e.data_offset, e.data_offset + e.size);
+            }
+        }
+        if (ranges.empty()) { return false; }
+        if (save) {
+            size_t available, total;
+            ggml_backend_dev_memory(dev, &available, &total);
+            if (available < size + (size_t(1024) << 20)) { return false; }
+            buffer.reset(ggml_backend_buft_alloc_buffer(buft, size));
+            if (!buffer) { return false; }
+            spans = std::move(ranges);
+        } else if (ranges != spans || ggml_backend_buffer_get_type(buffer.get()) != buft) {
+            return false;
+        }
+
+        auto * base = static_cast<uint8_t *>(ggml_backend_buffer_get_base(buffer.get()));
+        std::vector<ggml_tensor> slices;
+        std::vector<const ggml_tensor *> src;
+        std::vector<ggml_tensor *> dst;
+        slices.reserve(2*entries.size());
+        for (const auto & e : entries) {
+            if (!e.size) { continue; }
+            slices.push_back(bytes(e.tensor->buffer, static_cast<uint8_t *>(e.tensor->data) + e.offset, e.size));
+            auto * live = &slices.back();
+            slices.push_back(bytes(buffer.get(), base + e.data_offset, e.size));
+            auto * stored = &slices.back();
+            src.push_back(save ? live : stored);
+            dst.push_back(save ? stored : live);
+        }
+        ggml_backend_tensor_copy_n(src.data(), dst.data(), src.size());
+        return true;
+    }
+};
+
+void llama_local_export(const llama_local_snapshot * snapshot, uint8_t * envelope, size_t size) {
+    GGML_ASSERT(snapshot && size == snapshot->size);
+    auto * buf = snapshot->buffer.get();
+    auto all = llama_local_snapshot::bytes(buf, ggml_backend_buffer_get_base(buf), size);
+    for (const auto & span : snapshot->spans) {
+        ggml_backend_tensor_get(&all, envelope + span.first, span.first, span.second - span.first);
+    }
+}
+
+void llama_local_free(llama_local_snapshot * snapshot) {
+    delete snapshot;
+}
+
 class llama_io_write_host : public llama_io_write_i {
 public:
-    llama_io_write_host(
-            uint8_t * p, size_t len) : ptr(p), base_ptr(p), buf_size(len) {}
+    llama_io_write_host(uint8_t * p, size_t len, llama_local_snapshot * local = nullptr)
+        : ptr(p), base_ptr(p), buf_size(len), local(local) {}
 
     ~llama_io_write_host() {
+        if (local) {
+            // A failed attempt falls back in update_tgt(). Never download
+            // the same checkpoint here and again in the regular writer.
+            if (!local->transfer(winfos, true)) { local->buffer.reset(); }
+            return;
+        }
         if (winfos.empty()) {
             return;
         }
@@ -4116,13 +4209,24 @@ private:
         size_t offset;
     };
     std::vector<write_info> winfos;
+    llama_local_snapshot * local;
 };
 
 class llama_io_read_host : public llama_io_read_i {
 public:
-    llama_io_read_host(const uint8_t * p, size_t len) : ptr(p), base_ptr(p), buf_size(len) {}
+    llama_io_read_host(const uint8_t * p, size_t len, llama_local_snapshot * local = nullptr)
+        : ptr(p), base_ptr(p), buf_size(len), local(local) {}
 
     ~llama_io_read_host() {
+        std::vector<uint8_t> fallback;
+        if (local && !rinfos.empty()) {
+            if (local->transfer(rinfos, false)) { return; }
+            // Only tensor spans are read below. Keep the original
+            // checkpoint immutable if the destination layout changed.
+            fallback.resize(local->size);
+            llama_local_export(local, fallback.data(), fallback.size());
+            base_ptr = fallback.data();
+        }
         if (rinfos.empty()) {
             return;
         }
@@ -4190,6 +4294,7 @@ private:
         size_t offset;
     };
     std::vector<read_info> rinfos;
+    llama_local_snapshot * local;
 };
 
 class llama_io_write_file : public llama_io_write_i {
@@ -4735,14 +4840,14 @@ size_t llama_context::state_seq_get_size(llama_seq_id seq_id, llama_state_seq_fl
     }
 }
 
-size_t llama_context::state_seq_get_data(llama_seq_id seq_id, uint8_t * dst, size_t size, llama_state_seq_flags flags) {
+size_t llama_context::state_seq_get_data(llama_seq_id seq_id, uint8_t * dst, size_t size, llama_state_seq_flags flags, llama_local_snapshot * snapshot) {
     std::unique_ptr<llama_io_write_i> io;
     if (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE) {
         io = std::make_unique<llama_io_write_device>(
                 dst, size, mem_storage[seq_id], sched.get(),
                 (flags & LLAMA_STATE_SEQ_FLAGS_ASYNC_DEVICE) != 0);
     } else {
-        io = std::make_unique<llama_io_write_host>(dst, size);
+        io = std::make_unique<llama_io_write_host>(dst, size, snapshot);
     }
 
     try {
@@ -4756,8 +4861,8 @@ size_t llama_context::state_seq_get_data(llama_seq_id seq_id, uint8_t * dst, siz
     }
 }
 
-size_t llama_context::state_seq_set_data(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags) {
-    std::unique_ptr<llama_io_read_i> io = std::make_unique<llama_io_read_host>(src, size);
+size_t llama_context::state_seq_set_data(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags, llama_local_snapshot * snapshot) {
+    std::unique_ptr<llama_io_read_i> io = std::make_unique<llama_io_read_host>(src, size, snapshot);
 
     try {
         if (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE) {
@@ -6301,4 +6406,34 @@ bool llama_get_compute_shareable(const struct llama_context * ctx) {
 
 llama_context * llama_get_ctx_other(struct llama_context * ctx) {
     return ctx->get_cparams().ctx_other;
+}
+
+llama_local_snapshot * llama_local_capture(llama_context * ctx, llama_seq_id seq, uint8_t * envelope, size_t size) {
+    if (!ctx->get_model().neutrino_native_owner || size < (size_t(8) << 20) ||
+            size > (size_t(512) << 20)) { return nullptr; }
+    const char * mode = std::getenv("LLAMA_NEUTRINO_GPU_CHECKPOINTS");
+    if (mode && std::strcmp(mode, "0") == 0) { return nullptr; }
+
+    ctx->synchronize();
+    auto local = std::make_unique<llama_local_snapshot>();
+    local->size = size;
+    const auto flags = LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
+    if (ctx->state_seq_get_data(seq, envelope, size, flags, local.get()) != size || !local->buffer) {
+        return nullptr;
+    }
+    if (mode && std::strcmp(mode, "check") == 0) {
+        std::vector<uint8_t> reference(size);
+        llama_local_export(local.get(), envelope, size);
+        GGML_ASSERT(ctx->state_seq_get_data(seq, reference.data(), size, flags) == size);
+        GGML_ASSERT(std::memcmp(envelope, reference.data(), size) == 0);
+        LLAMA_LOG_INFO("%s: matched %zu serialized bytes\n", __func__, size);
+    }
+    return local.release();
+}
+
+bool llama_local_restore(llama_context * ctx, llama_seq_id seq, const uint8_t * envelope,
+                         size_t size, llama_local_snapshot * snapshot) {
+    if (!snapshot || size != snapshot->size) { return false; }
+    ctx->synchronize();
+    return ctx->state_seq_set_data(seq, envelope, size, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY, snapshot) == size;
 }

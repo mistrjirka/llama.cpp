@@ -254,3 +254,13 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
 
 // each sequence is paired with an unconditional one at n_seq_max / 2 + seq_id, in a unified KV cache
 LLAMA_API bool llama_model_classifier_free_guidance(const struct llama_model * model);
+
+// A slot-local partial checkpoint. The regular envelope stays on the host.
+// Materialize the tensor ranges before persisting it or sharing across slots.
+struct llama_local_snapshot;
+LLAMA_API llama_local_snapshot * llama_local_capture(llama_context * ctx, llama_seq_id seq,
+        uint8_t * envelope, size_t size);
+LLAMA_API bool llama_local_restore(llama_context * ctx, llama_seq_id seq,
+        const uint8_t * envelope, size_t size, llama_local_snapshot * snapshot);
+LLAMA_API void llama_local_export(const llama_local_snapshot * snapshot, uint8_t * envelope, size_t size);
+LLAMA_API void llama_local_free(llama_local_snapshot * snapshot);
