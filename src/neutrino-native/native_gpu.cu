@@ -2,6 +2,7 @@
 // Uses our own fused rotation and trellis dot kernels. No Torch or Fermion
 // runtime. All intermediates with BF16 semantics are rounded explicitly.
 #include "native_gpu.h"
+#include "n2-index.cuh"
 #include <cuda_runtime.h>
 #include <math_constants.h>
 #include <cublas_v2.h>
@@ -27,6 +28,8 @@ extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,
 
 extern "C" int n2_compact_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_aligned_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,void*,void*);
+
+extern "C" int n2_int_expert(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,n2_decode_mode,void*,void*);
 
 namespace n2 {
 static void ck(cudaError_t v,const char* s){if(v!=cudaSuccess)throw std::runtime_error(std::string(s)+": "+cudaGetErrorString(v));}
@@ -163,11 +166,66 @@ struct Scratch {
   x.reserve(size_t(n)*C*4);xr.reserve(size_t(n)*C*4);score.reserve(size_t(n)*128*4);
   ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);if(!compact)route.reserve(size_t(R)*C*4);
   gu.reserve(size_t(R)*2*I*4);act.reserve(size_t(R)*I*4);ar.reserve(size_t(compact?std::max(2*R,4*15*8):4*R)*I);dn.reserve(size_t(R)*C*4);
-  group_work.reserve(original_trellis_group_workspace(R));
+  group_work.reserve(std::max(n2_decode_workspace, original_trellis_group_workspace(R)));
  }
 };
+// Four rotations of 1024 tuples fit in 16 KiB. Check all 262144
+// coefficients, including the sign of zero, before using this layout.
+static bool make_decode_tables(const std::vector<float> & model, bool fast,
+                               std::vector<uint32_t> & bytes, std::vector<float> & lookup) {
+    if (model.size() != 65536*4) {
+        return false;
+    }
+    bytes.assign(4096, 0);
+    lookup.resize(256);
+    for (int i = 0; i < 128; ++i) {
+        lookup[i] = float(i) / 36.f;
+        lookup[i + 128] = -lookup[i];
+    }
+    for (uint32_t i = 0; i < 65536; ++i) {
+        const uint32_t group = n2_index(i);
+        if (group >= 1024) {
+            continue;
+        }
+        for (int j = 0; j < 4; ++j) {
+            const float coefficient = model[4*i+j];
+            const float mag = std::round(std::fabs(coefficient) * 36.f);
+            if (!(mag <= 127)) {
+                return false;
+            }
+            const uint32_t code = uint32_t(mag) | (std::signbit(coefficient) ? 128u : 0u);
+            for (int r = 0; r < 4; ++r) {
+                bytes[group+1024*r] |= code << (8*((j+4-r)%4));
+            }
+        }
+    }
+    for (uint32_t i = 0; i < 65536; ++i) {
+        const uint32_t state = n2_index(i);
+        const uint32_t raw = bytes[(state & 1023) + ((state >> 14) << 10)];
+        for (int j = 0; j < 4; ++j) {
+            const uint32_t k = ((raw >> (8*j)) & 255) ^ (((state >> (10+j)) & 1u) << 7);
+            if (std::memcmp(&lookup[k], &model[4*i+j], sizeof(float)) != 0) {
+                return false;
+            }
+        }
+    }
+    if (fast) {
+        for (uint32_t & word : bytes) {
+            uint32_t biased = 0;
+            for (int j = 0; j < 4; ++j) {
+                const int v = (word >> (8*j)) & 255;
+                biased |= uint32_t(128 + ((v & 128) ? -(v & 127) : v)) << (8*j);
+            }
+            word = biased;
+        }
+    }
+    return true;
+}
+
 struct GpuExperts::Impl {
  bool serial_router = false;
+ n2_decode_mode decode_mode = n2_decode_mode::legacy;
+ Buffer decode_codes, decode_dict;
  cudaStream_t owned_stream=nullptr,last_stream=nullptr;
  cudaEvent_t completion=nullptr;bool has_completion=false;
  float route_scale;
@@ -203,6 +261,17 @@ struct GpuExperts::Impl {
    for(const auto& l:m.layers){
     if(l.gu.R!=2304 || l.dn.R!=2304 || l.gu.C!=2304 || l.dn.C!=1152 || l.gu.E!=128 || l.dn.E!=128)aligned=false;
    }
+   const char * mode = std::getenv("LLAMA_NEUTRINO_DECODE");
+   if (aligned && prop.major == 8 && prop.minor == 6 && !(mode && std::strcmp(mode, "legacy") == 0)) {
+       const bool fast = mode && std::strcmp(mode, "int8") == 0;
+       std::vector<uint32_t> bytes;
+       std::vector<float> lookup;
+       if (make_decode_tables(m.expert_codebook, fast, bytes, lookup)) {
+           decode_codes.upload(bytes);
+           decode_dict.upload(lookup);
+           decode_mode = fast ? n2_decode_mode::int8 : n2_decode_mode::exact;
+       }
+   }
    shared=std::make_unique<Scratch>(owned_stream,false,aligned);
    layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l,aligned);
   }catch(...){shared.reset();if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);throw;}
@@ -226,7 +295,10 @@ struct GpuExperts::Impl {
  }
  void dot(Scratch& s,GpuBank& b,Buffer& in,Buffer& out,int n){
   int rc;
-  if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
+  if (decode_mode != n2_decode_mode::legacy && n == 8 && !serial_router) {
+      rc = n2_int_expert(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, decode_codes.p, decode_dict.p, in.p,
+                         s.ids.p, out.p, b.C, decode_mode, s.group_work.p, (void *)s.stream);
+  } else if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
   else if(n>=128){
    if(lossless_lut&&n>=512)rc=native_trellis_grouped_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
    else rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
