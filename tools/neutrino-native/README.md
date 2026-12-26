@@ -1217,3 +1217,108 @@ states. The host block pool processes the current state after transfer.
 Earlier checkpoints are exported separately. No checkpoints were
 discarded by this optimization. The 100k extension and replay had
 about 110 ms outside evaluation and no comparable GPU download.
+
+### Fused attention preparation and expert packing on SM86
+
+With a single query, the local attention kernel clips each query and
+key, normalizes each value and stores the keys and values directly in
+the selected cache rows. The relative bias kernel forms the 16 features
+and projects them into the distance bins. Both require the original
+Neutrino layouts. A value that depends on a computed key must wait
+for that key. The integer expert path now packs each rotated vector
+and its rounding residual while the vector is still in registers.
+It keeps the BF16 rounding step and reuses the rotation buffer.
+
+During prompt evaluation, each controller matrix product keeps its
+original position in the graph. The subsequent kernel applies the gate
+and updates the state. Scheduling both products first increased the
+lifetime of a temporary buffer and triggered an extra 172 MB download
+on this machine. The final implementation avoids that transfer.
+
+The indexed attention kernel now prefetches complete key and value
+blocks even if the last query block has fewer than 64 rows. With
+16,384 keys and 2,044 queries, the GPU probe took 19.92 ms instead of
+46.39 ms in position order and 29.29 ms instead of 50.68 ms with
+shuffled slots. All 59,215,872 attention outputs matched bit for bit.
+
+Build the probes once. Run the same executables with the old and new
+CUDA libraries. The fusion probe covers separate key and value row
+indices, a value that depends on the key, and strided controller inputs.
+
+```sh
+cmake --build build-neutrino --target test-neutrino-fusions test-neutrino-long-attn
+for name in fusions long-attn; do
+    probe="build-neutrino/bin/test-neutrino-$name"
+    LD_LIBRARY_PATH="$old_bin:${LD_LIBRARY_PATH:-}" "$probe" "$name.old.bin"
+    LD_LIBRARY_PATH="$new_bin:${LD_LIBRARY_PATH:-}" "$probe" "$name.new.bin"
+    cmp "$name.old.bin" "$name.new.bin"
+done
+```
+
+### Fresh requests after fusion
+
+The same RTX 3060 served one request at a time with the packed 4-bit
+global cache, a 101,376-token native context and 2,048-token native
+batches. Both servers generated 128 greedy tokens without drafting or
+profiling. Native used `LLAMA_NEUTRINO_DECODE=int8`. The table reuses
+the Fermion compact runs above. Prompt speed uses each server's
+evaluation time. Generation uses the client's 127 intervals after
+the first token. Each cell reports tokens per second for one request.
+
+| Native / Fermion prompt tokens | Native prompt | Fermion prompt | Native generation | Fermion generation |
+|---|---:|---:|---:|---:|
+| 257 / 256 | 234.14 | 268.63 | 45.40 | 51.64 |
+| 2,059 / 2,058 | 730.88 | 1,039.92 | 44.05 | 50.27 |
+| 8,066 / 8,065 | 960.44 | 1,161.60 | 43.06 | 49.14 |
+| 99,613 / 99,612 | 831.74 | 931.67 | 33.40 | 37.78 |
+
+All five answers, including a second uncached 257-token request,
+matched the previous integer build. Native peak GPU usage stayed at
+10,881 MiB. At 100k the first token arrived at 119.86 s, down from
+124.43 s. The full request took 123.67 s, including 99 ms outside
+the server's prompt and generation timers.
+
+At 8k a separate trace recorded 1,596 CUDA kernels per generated
+token, down from 1,892. Direct key and value writes and the relative
+bias fusion saved 200 launches, and integer packing saved another 96.
+During prompt processing, attention time fell from 1.384 s to 0.923 s.
+The controller replaced 2,880 elementwise launches with 960.
+
+In the separate default arithmetic trace, the 100k request reached
+830.09 prompt and 28.73 generated tokens/s. The attention kernel
+saved 2.04 s and the controller operations saved about 2.44 s.
+The expert matrix products still cost 44.29 s during prompt evaluation
+versus 41.75 s in the earlier Fermion compact trace. Attention and
+cache kernels took 34.11 s versus 32.61 s. The two programs group
+operations differently, so these sums only locate likely bottlenecks.
+
+Adding 1,052 tokens to a cached 99,609-token prefix took 2.31 s to
+first token. Replaying the original prompt took 0.31 s and evaluated
+four tokens. Neither request moved a full checkpoint back to the CPU.
+PCIe copies took about 0.044 ms per generated token at 100k.
+Switching from the 100k conversation to an unrelated 8k prompt still
+downloaded 1,538 MB to preserve the old conversation in RAM. The system
+prompt test reused 2,538 of 2,546 tokens for a different question and
+2,544 on replay. Editing the identifier returned the new value.
+
+The fusion probe matched all 2,779,328 output bytes. The trace confirmed
+that both controller branches and the relative bias kernel ran in both
+cases. The combined query, key and value kernel ran only for independent
+inputs. The verifier matched all 384 serial score vectors for widths
+2 through 9, including partial rejection.
+
+Each arithmetic mode preserved its previous top 20 token IDs and
+scores at all 243 test positions. The integer mode matched Fermion
+compact's first choice at 239 positions and the default mode at 238.
+Each mode used 2,160 GPU expert calls and zero CPU expert calls.
+
+The separate draft benchmark used the 8,066-token prompt, 1,024-token
+batches, integer arithmetic, a 16,384-token draft shortlist and full
+target verification. Serial generation reached 43.17 tokens/s. One
+guess reached 39.27 tokens/s with 44 of 82 guesses accepted. Two
+guesses reached 34.46 with 60 of 133 accepted. Both produced all
+128 serial token IDs. At this acceptance rate a one-guess cycle must
+take less than 35.44 ms to beat serial generation. It took 38.96 ms,
+including 33.07 ms for target evaluation, 3.10 ms for drafting and
+2.79 ms for other work. Removing the last 2.79 ms alone would still
+leave the draft path slower.

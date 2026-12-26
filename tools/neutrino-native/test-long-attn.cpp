@@ -85,7 +85,10 @@ int main(int argc, char ** argv) {
             run(gpu, n, 1, shuffled, f, true);
         }
         run(gpu, 100096, 1, shuffled, f);
-        run(gpu, 16384, 131, shuffled, f);
+        // The checkpoint cuts leave partial query tiles, even with aligned K/V.
+        for (int nq : { 65, 127, 131, 1279, 1892, 2044 }) {
+            run(gpu, 16384, nq, shuffled, f);
+        }
         run(gpu, 100096, 1024, shuffled, f);
         run(gpu, 2048, 1024, shuffled, f);
         run(gpu, 3072, 2048, shuffled, f);

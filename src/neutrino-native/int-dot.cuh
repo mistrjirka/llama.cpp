@@ -14,54 +14,6 @@ __device__ __forceinline__ uint32_t n2_coefficients(const int * codes, uint32_t 
     return ((raw ^ neg) + (sign >> 7)) ^ 0x80808080u;
 }
 
-struct n2_quant_input {
-    int high[576];
-    int low[576];
-    float scale;
-};
-
-static_assert(9 * 8 * sizeof(n2_quant_input) <= n2_decode_workspace);
-
-// Keep the nearest signed byte plus a second byte for the residual.
-// A rounding error is at most 0.5, so a factor of 254 fits in int8.
-template<int C>
-__global__ void pack_expert_input(const float * x, n2_quant_input * out) {
-    constexpr int threads = 192;
-    constexpr int chunks = C / threads;
-    const int row = blockIdx.x, tid = threadIdx.x;
-    float values[chunks];
-    float maximum = 0.f;
-#pragma unroll
-    for (int j = 0; j < chunks; ++j) {
-        values[j] = x[row*C + j*threads + tid];
-        maximum = fmaxf(maximum, fabsf(values[j]));
-    }
-    __shared__ float maxima[threads / 32];
-    for (int d = 16; d; d >>= 1) {
-        maximum = fmaxf(maximum, __shfl_xor_sync(0xffffffffu, maximum, d));
-    }
-    if ((tid & 31) == 0) {
-        maxima[tid / 32] = maximum;
-    }
-    __syncthreads();
-#pragma unroll
-    for (int j = 0; j < threads / 32; ++j) {
-        maximum = fmaxf(maximum, maxima[j]);
-    }
-    if (tid == 0) {
-        out[row].scale = maximum / (127.f * 36.f);
-    }
-    const float inv = maximum > 0.f ? 127.f / maximum : 0.f;
-#pragma unroll
-    for (int j = 0; j < chunks; ++j) {
-        const float u = values[j]*inv;
-        const int hi = __float2int_rn(u);
-        reinterpret_cast<signed char *>(out[row].high)[j*threads + tid] = (signed char) hi;
-        const int lo = __float2int_rn((u - hi) * 254.f);
-        reinterpret_cast<signed char *>(out[row].low)[j*threads + tid] = (signed char) lo;
-    }
-}
-
 template<int C, int F, int W>
 __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
                                 const int64_t * __restrict__ offsets,
@@ -142,15 +94,9 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
 
 template<int C, int F, int W>
 int run_int_expert(const void * packed, const void * offsets, const void * rates, const void * alpha,
-                   const void * codes, const void * x, const void * ids, void * y, int routes, void * workspace,
+                   const void * codes, const void * x, const void * ids, void * y, int routes,
                    cudaStream_t stream) {
-    auto input = static_cast<n2_quant_input *>(workspace);
-    // Gate and up share a vector per token. Down uses one per route.
-    pack_expert_input<C><<<C == 2304 ? routes/8 : routes, 192, 0, stream>>>((const float *) x, input);
-    auto rc = cudaGetLastError();
-    if (rc != cudaSuccess) {
-        return int(rc);
-    }
+    const auto * input = static_cast<const n2_quant_input *>(x);
     int_expert_rows<C,F,W><<<dim3(2304/(F*W), routes), 32*W, 0, stream>>>(
         (const uint8_t *) packed, (const int64_t *) offsets, (const int8_t *) rates, (const __half *) alpha,
         (const int *) codes, input, (const int *) ids, (float *) y);
@@ -275,5 +221,5 @@ extern "C" int n2_int_expert(const void * packed, const void * offsets, const vo
     }
     if (mode != n2_decode_mode::int8 || routes < 8 || routes > 72 || routes%8) { return int(cudaErrorInvalidValue); }
     const auto kernel = cols == 2304 ? run_int_expert<2304,6,4> : run_int_expert<1152,3,6>;
-    return kernel(packed, offsets, rates, alpha, codes, x, ids, y, routes, workspace, (cudaStream_t) stream);
+    return kernel(packed, offsets, rates, alpha, codes, x, ids, y, routes, (cudaStream_t) stream);
 }

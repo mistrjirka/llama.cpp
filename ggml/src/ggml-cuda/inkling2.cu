@@ -1245,6 +1245,253 @@ static int ggml_cuda_try_fuse_rel_bias(ggml_backend_cuda_context * cuda_ctx, ggm
 }
 
 #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// The local attention graph clips Q and K and normalizes V. Keep the original
+// warp reductions and write K/V directly to their respective cache rows.
+struct inkling_clip {
+    const float * x;
+    const float * w;
+    int w_stride;
+    float eps;
+    float scale;
+    float bias;
+
+    template<int width, bool weighted>
+    __device__ void apply(int head, float (&v)[4]) const {
+        const int lane = threadIdx.x;
+        float sum = 0.0f;
+#pragma unroll
+        for (int j = 0; j < (width + 31)/32; ++j) {
+            const int col = lane + 32*j;
+            float t = 0.0f;
+            if (col < width) {
+                t = x[head*width + col];
+                if constexpr (weighted) { t *= w[head*w_stride + col]; }
+                sum += t*t;
+            }
+            v[j] = t;
+        }
+        sum = block_reduce<block_reduce_method::SUM, 32>(sum, (float *) nullptr);
+        const float inv = rsqrtf(fmaxf(sum, eps*eps));
+#pragma unroll
+        for (int j = 0; j < (width + 31)/32; ++j) {
+            v[j] = scale*(inv*v[j]) + bias;
+        }
+    }
+};
+
+static __global__ void inkling_local_qkv(inkling_clip q, inkling_clip k, const float4 * v, const float eps,
+        const int64_t * ki, const int64_t * vi, float * dst, half * keys, half * values) {
+    const int row = blockIdx.x;
+    const int lane = threadIdx.x;
+    float data[4];
+    if (row < 24) {
+        q.apply<128, true>(row, data);
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            dst[row*128 + lane + 32*j] = data[j];
+        }
+    } else if (row < 32) {
+        const int h = row - 24;
+        k.apply<128, false>(h, data);
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            keys[*ki*1024 + h*128 + lane + 32*j] = __float2half(data[j]);
+        }
+    } else {
+        const int i = (row - 32)*32 + lane;
+        const float4 a = v[i];
+        float sum = a.x*a.x + a.y*a.y + a.z*a.z + a.w*a.w;
+        sum = block_reduce<block_reduce_method::SUM, 32>(sum, (float *) nullptr);
+        const float inv = rsqrtf(sum/128.0f + eps);
+        auto * out = (half2 *) (values + *vi*1024 + i*4);
+        out[0] = __floats2half2_rn(inv*a.x, inv*a.y);
+        out[1] = __floats2half2_rn(inv*a.z, inv*a.w);
+    }
+}
+
+static bool inkling_clip_params(ggml_tensor * const * a, int width, int heads, bool weighted, inkling_clip & clip) {
+    const auto * x = a[0]->src[0];
+    const auto * w = weighted ? a[0]->src[1] : nullptr;
+    const auto * l2 = a[int(weighted)];
+    const auto * sc = a[int(weighted)+1];
+    if (x->type != GGML_TYPE_F32 || !ggml_is_matrix(x) || !ggml_is_contiguous(x) ||
+            x->ne[0] != width || x->ne[1] != heads || sc->src[0] != l2 ||
+            (weighted && (l2->src[0] != a[0] || !ggml_are_same_shape(x, a[0]) ||
+             w->type != GGML_TYPE_F32 || !ggml_is_contiguous(w) || !ggml_is_matrix(w) ||
+             w->ne[0] != width || (w->ne[1] != 1 && w->ne[1] != heads)))) {
+        return false;
+    }
+    clip = {(const float *) x->data, weighted ? (const float *) w->data : nullptr,
+            weighted && w->ne[1] > 1 ? width : 0, ggml_get_op_params_f32(l2, 0),
+            ggml_get_op_params_f32(sc, 0), ggml_get_op_params_f32(sc, 1)};
+    return true;
+}
+
+static int try_inkling_local_qkv(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    static constexpr ggml_op ops[] = {
+        GGML_OP_MUL, GGML_OP_L2_NORM, GGML_OP_SCALE,
+        GGML_OP_RESHAPE, GGML_OP_L2_NORM, GGML_OP_SCALE,
+        GGML_OP_RESHAPE, GGML_OP_RMS_NORM,
+        GGML_OP_VIEW, GGML_OP_SET_ROWS, GGML_OP_VIEW, GGML_OP_SET_ROWS,
+    };
+    constexpr int n = sizeof(ops)/sizeof(ops[0]);
+    auto ** a = graph->nodes + i;
+    if (i + n > graph->n_nodes || a[0]->ne[0] != 128 || a[0]->ne[1] != 24 ||
+            !ggml_is_matrix(a[0]) || ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X ||
+            !ctx->stream_context().concurrent_events.empty()) {
+        return 0;
+    }
+    // The two reshapes alias external inputs and remain valid after this launch.
+    const int outputs[] = {i+2, i+3, i+6, i+9, i+11};
+    if (!ggml_can_fuse_subgraph(graph, i, n, ops, outputs, 5)) {
+        return 0;
+    }
+    for (int j = 0; j < n; ++j) {
+        if (a[j]->type != (j == 9 || j == 11 ? GGML_TYPE_F16 : GGML_TYPE_F32) || !ggml_is_contiguous(a[j])) {
+            return 0;
+        }
+    }
+    for (int j : {3, 6}) {
+        for (int b = 0; b < j; ++b) {
+            if (a[j]->src[0] == a[b]) { return 0; }
+        }
+    }
+    inkling_clip q, k;
+    if (!inkling_clip_params(a, 128, 24, true, q) || !inkling_clip_params(a+4, 128, 8, false, k) ||
+            a[4]->src[0] != a[3] || a[7]->src[0] != a[6] || !ggml_are_same_shape(a[3], a[6]) ||
+            !ggml_cuda_is_aligned(a[6], 16) || (uintptr_t(a[7]->data) % 16)) {
+        return 0;
+    }
+    for (int j : {9, 11}) {
+        auto * src = a[j == 9 ? 5 : 7];
+        auto * flat = a[j-1];
+        auto * idx = a[j]->src[1];
+        if (flat->src[0] != src || flat->data != src->data || !ggml_is_vector(flat) || flat->ne[0] != 1024 ||
+                a[j]->src[0] != flat || !ggml_is_matrix(a[j]) || a[j]->ne[0] != 1024 ||
+                idx->type != GGML_TYPE_I64 || !ggml_is_scalar(idx) || uintptr_t(a[j]->data) % alignof(half2)) {
+            return 0;
+        }
+    }
+    for (auto * out : {a[2], a[9], a[11]}) {
+        for (auto * src : {a[0]->src[0], a[0]->src[1], a[3], a[6], a[9]->src[1], a[11]->src[1]}) {
+            if (out == a[2] && src == a[0]->src[0] && src->data == out->data) { continue; }
+            if (ggml_cuda_tensors_overlap(out, src)) { return 0; }
+        }
+        for (auto * other : {a[2], a[9], a[11]}) {
+            if (other != out && ggml_cuda_tensors_overlap(out, other)) { return 0; }
+        }
+    }
+    const ggml_cuda_kernel_launch_params params(dim3(40), dim3(32), 0, ctx->stream());
+    ggml_cuda_kernel_launch(inkling_local_qkv, params, q, k, (const float4 *) a[6]->data,
+            ggml_get_op_params_f32(a[7], 0), (const int64_t *) a[9]->src[1]->data, (const int64_t *) a[11]->src[1]->data,
+            (float *) a[2]->data, (half *) a[9]->data, (half *) a[11]->data);
+    return n-1;
+}
+
+// For one token, compute the sixteen relative features in a warp and
+// broadcast them directly to the lanes that form the distance biases.
+static __global__ void inkling_local_bias(inkling_clip r, const float4 * weights, const float * sinks, float * dst) {
+    const int head = blockIdx.y;
+    const int col = blockIdx.x*128 + threadIdx.y*32 + threadIdx.x;
+    float data[4];
+    r.apply<16, true>(head, data);
+    float sum = 0.0f;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        const float4 w = weights[col*4 + j];
+        sum += w.x*__shfl_sync(0xffffffffu, data[0], 4*j);
+        sum += w.y*__shfl_sync(0xffffffffu, data[0], 4*j+1);
+        sum += w.z*__shfl_sync(0xffffffffu, data[0], 4*j+2);
+        sum += w.w*__shfl_sync(0xffffffffu, data[0], 4*j+3);
+    }
+    dst[head*1025 + col] = sum - sinks[head];
+    if (col == 0) { dst[head*1025 + 1024] = 0.0f - sinks[head]; }
+}
+
+static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    static constexpr ggml_op ops[] = {
+        GGML_OP_MUL, GGML_OP_L2_NORM, GGML_OP_SCALE, GGML_OP_RESHAPE, GGML_OP_PAD, GGML_OP_MUL_MAT, GGML_OP_SUB,
+    };
+    constexpr int n = sizeof(ops)/sizeof(ops[0]);
+    auto ** a = graph->nodes + i;
+    const int outputs[] = {i+3, i+6};
+    if (i+n > graph->n_nodes || a[0]->ne[0] != 16 || a[0]->ne[1] != 24 ||
+            ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X || !ctx->stream_context().concurrent_events.empty() ||
+            !ggml_can_fuse_subgraph(graph, i, n, ops, outputs, 2)) {
+        return 0;
+    }
+    inkling_clip r;
+    auto * w = a[4]->src[0];
+    auto * dst = a[6];
+    if (!inkling_clip_params(a, 16, 24, true, r) || !ggml_cuda_is_aligned(w, 16) ||
+            !ggml_is_matrix(w) || w->ne[0] != 16 || w->ne[1] != 1024 ||
+            !ggml_is_matrix(a[3]) || a[3]->ne[0] != 1 || a[3]->ne[1] != 24 ||
+            !ggml_is_matrix(dst) || dst->ne[0] != 1025 || dst->ne[1] != 24 ||
+            a[5]->src[0] != a[4] || a[5]->src[1] != a[2] || dst->src[0] != a[5] || dst->src[1] != a[3] ||
+            ggml_get_src_scale(a[5], 0) || ggml_get_src_scale(a[5], 1)) {
+        return 0;
+    }
+    for (int j = 0; j < 9; ++j) {
+        if (ggml_get_op_params_i32(a[4], j) != (j == 3 ? 1 : 0)) { return 0; }
+    }
+    for (auto * t : {w, a[0]->src[0], a[0]->src[1], a[3], dst}) {
+        if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) ||
+                (t != dst && ggml_cuda_tensors_overlap(dst, t))) { return 0; }
+    }
+    const ggml_cuda_kernel_launch_params params(dim3(8,24), dim3(32,4), 0, ctx->stream());
+    ggml_cuda_kernel_launch(inkling_local_bias, params, r, (const float4 *) w->data,
+            (const float *) a[3]->data, (float *) dst->data);
+    return n-1;
+}
+
+// Preserve the two GEMMs and the graph allocator's reuse of the first
+// gate buffer. Fuse the elementwise operations immediately after each GEMM.
+template<bool forget>
+static __global__ void inkling_ctrl_prefill(const float * gate, const float * x, const float * prior,
+        float * dst, const int64_t stride) {
+    const int col = blockIdx.x*256 + threadIdx.x;
+    const int64_t row = blockIdx.y;
+    const int64_t i = row*2304 + col;
+    const float v = x[row*stride + col];
+    const float change = __fmul_rn(tanhf(gate[i]), v);
+    dst[i] = forget ? __fsub_rn(v, change) : __fadd_rn(prior[i], change);
+}
+
+static int try_inkling_ctrl_prefill(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    auto ** a = graph->nodes + i;
+    if (i + 3 > graph->n_nodes || a[0]->ne[0] != 2304 || a[0]->ne[1] <= 9 || a[0]->ne[1] > 65535 ||
+            !ggml_is_matrix(a[0]) || ggml_get_unary_op(a[0]) != GGML_UNARY_OP_TANH ||
+            ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X || !ctx->stream_context().concurrent_events.empty()) {
+        return 0;
+    }
+    const bool forget = a[2]->op == GGML_OP_SUB;
+    const ggml_op ops[] = {GGML_OP_UNARY, GGML_OP_MUL, forget ? GGML_OP_SUB : GGML_OP_ADD};
+    const int out = i+2;
+    if (!ggml_can_fuse_subgraph(graph, i, 3, ops, &out, 1)) { return 0; }
+    const auto * gate = a[0]->src[0];
+    const auto * x = a[1]->src[1];
+    const auto * prior = a[2]->src[0];
+    auto * dst = a[2];
+    if (a[1]->src[0] != a[0] || dst->src[1] != a[1] || (forget && prior != x) ||
+            !ggml_is_contiguous(dst) || !ggml_is_contiguous(gate) || (!forget && !ggml_is_contiguous(prior)) ||
+            dst->type != GGML_TYPE_F32 || a[1]->type != GGML_TYPE_F32 || a[0]->type != GGML_TYPE_F32 ||
+            !ggml_are_same_shape(dst, a[0]) || !ggml_are_same_shape(dst, a[1])) {
+        return 0;
+    }
+    for (const auto * t : {gate, x, prior}) {
+        if (t == a[0] || t == a[1] || t->type != GGML_TYPE_F32 || !ggml_are_same_shape(dst, t) ||
+                t->nb[0] != sizeof(float) || t->nb[1] % sizeof(float) ||
+                (ggml_cuda_tensors_overlap(dst, t) && (dst->data != t->data || !ggml_is_contiguous(t)))) {
+            return 0;
+        }
+    }
+    const ggml_cuda_kernel_launch_params params(dim3(9, dst->ne[1]), dim3(256), 0, ctx->stream());
+    auto kernel = forget ? inkling_ctrl_prefill<true> : inkling_ctrl_prefill<false>;
+    ggml_cuda_kernel_launch(kernel, params, (const float *) gate->data, (const float *) x->data,
+            (const float *) prior->data, (float *) dst->data, x->nb[1]/sizeof(float));
+    return 2;
+}
+
 struct inkling_projection {
     const nv_bfloat162 * weights;
     const float2 * input;
@@ -1288,7 +1535,7 @@ static __global__ void inkling_projections(
 static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
     constexpr int rows[] = {3072, 3072, 1024, 1024, 384, 24};
     if (graph->nodes[i]->ne[0] != rows[0] || i + 6 > graph->n_nodes ||
-            ggml_cuda_info().devices[ctx->device].cc != 860 || !ctx->stream_context().concurrent_events.empty()) {
+            ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X || !ctx->stream_context().concurrent_events.empty()) {
         return 0;
     }
     inkling_projection p[6];
@@ -1328,6 +1575,8 @@ static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph 
 int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
     switch (cgraph->nodes[i]->op) {
 #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+        case GGML_OP_UNARY:
+            return try_inkling_ctrl_prefill(cuda_ctx, cgraph, i);
         case GGML_OP_MUL_MAT:
             return try_inkling_projections(cuda_ctx, cgraph, i);
 #endif
@@ -1342,6 +1591,11 @@ int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgrap
         case GGML_OP_RMS_NORM:
             return ggml_cuda_try_fuse_depth_mix(cuda_ctx, cgraph, i);
         case GGML_OP_MUL:
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            if (int n = try_inkling_local_qkv(cuda_ctx, cgraph, i)) { return n; }
+            if (int n = try_inkling_local_bias(cuda_ctx, cgraph, i)) { return n; }
+#endif
+            return ggml_cuda_try_fuse_l2_clip(cuda_ctx, cgraph, i);
         case GGML_OP_L2_NORM:
             return ggml_cuda_try_fuse_l2_clip(cuda_ctx, cgraph, i);
         case GGML_OP_SCALE:

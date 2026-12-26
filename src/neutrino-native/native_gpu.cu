@@ -26,6 +26,7 @@ extern "C" int native_trellis_dot_lut(const void*,const void*,const void*,const 
 extern "C" int native_trellis_grouped_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 
+extern "C" int n2_rotate_int8(const void*,const void*,const void*,void*,int,int,bool,void*);
 extern "C" int n2_activate_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_compact_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_aligned_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,void*,void*);
@@ -321,10 +322,13 @@ struct GpuExperts::Impl {
  void rotate(Scratch& s,GpuRotation& r,Buffer& in,Buffer& out,int n,bool compact){
   int rc=(compact?n2_compact_rotate:original_trellis_rotate)(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)s.stream);ck((cudaError_t)rc,"packed rotation");
  }
+ bool integer_batch(int routes) const {
+  return decode_mode == n2_decode_mode::int8 && (routes == 8 || (serial_router && routes <= 72));
+ }
  void dot(Scratch& s,GpuBank& b,Buffer& in,Buffer& out,int n){
   int rc;
   if ((decode_mode == n2_decode_mode::exact && n <= 72) ||
-      (decode_mode == n2_decode_mode::int8 && (n == 8 || (serial_router && n <= 72)))) {
+      integer_batch(n)) {
       rc = n2_int_expert(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, decode_codes.p, decode_dict.p, in.p,
                          s.ids.p, out.p, b.C, n, decode_mode, s.group_work.p, (void *)s.stream);
   } else if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
@@ -359,10 +363,17 @@ struct GpuExperts::Impl {
       l.router.as<float>(),C,s.a.as<float>()+off*C,C,&zero,s.score.as<float>()+off*128,128),"router GEMM");
   }
   top_routes<<<(n+3)/4,128,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
-  rotate(s,l.gur,s.a,s.b,n,aligned && R>=128);
+  if (integer_batch(R)) {
+   if (size_t(R)*sizeof(n2_quant_input) > s.b.bytes) { throw std::runtime_error("Neutrino integer input too large"); }
+   ck((cudaError_t)n2_rotate_int8(s.a.p,l.gur.sign.p,l.gur.q.p,s.b.p,l.gur.H,n,false,(void*)stream),"integer gate rotation");
+  } else {
+   rotate(s,l.gur,s.a,s.b,n,aligned && R>=128);
+  }
   if(!aligned){gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.b.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");}
   dot(s,l.gu,aligned?s.b:s.route,s.a,R);
-  if(aligned){
+  if (integer_batch(R)) {
+   ck((cudaError_t)n2_rotate_int8(s.a.p,l.dnr.sign.p,l.dnr.q.p,s.b.p,l.dnr.H,R,true,(void*)stream),"integer activation rotation");
+  } else if(aligned){
    ck((cudaError_t)n2_activate_rotate(s.a.p,l.dnr.sign.p,l.dnr.q.p,s.b.p,l.dnr.H,R,(void*)stream),"fused SITU rotation");
   } else {
    situ<<<(R*I+block-1)/block,block,0,stream>>>(s.a.as<float>(),s.act.as<float>(),R,I);ck(cudaGetLastError(),"SITU");

@@ -13,3 +13,10 @@ __host__ __device__ static inline uint32_t n2_index(uint32_t state) {
 // Nine verified tokens with eight independent down-projection inputs each.
 constexpr size_t n2_decode_workspace = 328 * 1024;
 enum class n2_decode_mode { legacy, exact, int8 };
+
+// One rotated expert input with its residual. At most 2304 values per row.
+struct n2_quant_input {
+    int high[576];
+    int low[576];
+    float scale;
+};

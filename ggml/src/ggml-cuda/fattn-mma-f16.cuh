@@ -2823,8 +2823,8 @@ static void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context
     float logit_softcap;
     memcpy(&logit_softcap, (const float *) KQV->op_params + 2, sizeof(float));
 
-    // Two stages need complete, contiguous K/V tiles. Keep the existing
-    // path for row lists, tail tiles and other devices.
+    // Prefetch needs complete K/V tiles. A partial query tile wraps mask reads
+    // and guards Q loads, bias lookups and output stores separately.
     constexpr bool can_prefetch_indexed = bias_indexed && DKQ == 128 && DV == 128 && ncols1 == 64 && ncols2 == 1 &&
         type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16;
     if constexpr (can_prefetch_indexed) {
@@ -2837,7 +2837,7 @@ static void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context
         };
         if (cc == GGML_CUDA_CC_AMPERE_GA10X && cp_async_available(cc) && !dst->src[5] && logit_softcap == 0.0f &&
                 aligned(k) && aligned(dst->src[2]) && aligned(mask) &&
-                q->ne[2] == 24 && k->ne[2] == 8 && q->ne[3] == 1 && q->ne[1] % ncols1 == 0 &&
+                q->ne[2] == 24 && k->ne[2] == 8 && q->ne[3] == 1 && q->ne[1] >= ncols1 &&
                 k->ne[1] >= 2048 && k->ne[1] % FATTN_KQ_STRIDE == 0 && mask->ne[0] == k->ne[1]) {
             fattn_kernel_t kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, false, false, false,
                     type_K, type_V, false, -1, -1, false, true, true>;
