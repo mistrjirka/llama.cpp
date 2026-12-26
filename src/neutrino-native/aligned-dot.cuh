@@ -371,8 +371,12 @@ extern "C" int n2_aligned_dot(const void * packed,
 #define N2_BANK_ARGS                                                                                     \
     (const uint8_t *) packed, (const int64_t *) offsets, (const int8_t *) rates, (const __half *) alpha, \
         (const uint32_t *) codes, (const float *) table
-    if (routes == 8) {
-        decode_rows<<<dim3(2304 / (6 * 16), 8), 512, 0, s>>>(N2_BANK_ARGS, (const float *) x, idx, (float *) y, cols);
+    // Two to five tokens can share weights across repeated routes.
+    // Above five the shared kernel processes a single row per warp with
+    // no reuse. Process six rows together until tensor-core dispatch.
+    // Both paths retain the same per-lane FMAs and warp reduction order.
+    if (routes == 8 || (routes > 40 && routes < 128)) {
+        decode_rows<<<dim3(2304 / (6 * 16), routes), 512, 0, s>>>(N2_BANK_ARGS, (const float *) x, idx, (float *) y, cols);
     } else if (routes < 128) {
         auto list = routes > 8 && routes <= 40 ? static_cast<List *>(workspace) : nullptr;
         if (gate && list) {

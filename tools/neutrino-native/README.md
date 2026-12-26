@@ -1322,3 +1322,54 @@ take less than 35.44 ms to beat serial generation. It took 38.96 ms,
 including 33.07 ms for target evaluation, 3.10 ms for drafting and
 2.79 ms for other work. Removing the last 2.79 ms alone would still
 leave the draft path slower.
+
+### Short prompt batches on the RTX 3060
+
+A checkpoint can split a large prompt into short batches. For example,
+the 2,059-token test ran as 11, 19, 2,025, 2 and 2 tokens. Each token
+selects eight experts. At two to five tokens, the existing kernel
+shares weights across tokens that selected the same expert. At six
+to fifteen tokens, it used one warp per row without sharing. Reuse
+the single-token kernel there to evaluate six rows per warp. Keep
+both the sequence of multiply-adds and the reduction order. The
+tensor-core path still starts at sixteen tokens.
+
+The 3060 ran with the 4-bit cache, integer single-token experts,
+2,048-token batches, one slot and no drafting. A separate CUDA
+module selected the test kernels in the running server. Checkpoint
+boundaries stayed fixed. The following times cover only the two
+expert products summed across the model for the 11-token batch.
+
+| Batch | Original | Six rows per warp |
+|---|---:|---:|
+| 11 tokens in a 2,059-token request, traced | about 315 ms | about 282 ms |
+
+A two-token batch loses weight sharing if forced through the six-row
+kernel. The two final batches together then took about 103 ms instead
+of 91 ms. This is why the selection uses both a lower and upper bound.
+Other prompt lengths may have no eligible batch. Single-token
+generation is unchanged.
+
+For kernel comparisons, rotate through real layers and both distinct
+and repeated routes. Check each timed interval in the CUDA trace.
+Changing a dispatcher setting between HTTP requests can leave a
+previously captured CUDA graph in use. Alternate prompt lengths on
+opposite sides of a cache size boundary, then verify the actual kernel
+names and launch counts. Use an untraced run for user-visible timing.
+Compare replay with identical request histories and cached token counts.
+
+In a matched traced sequence, the first token arrived in 2,779.0 ms
+before the change and 2,746.5 ms afterward. The next four requests
+reused 2,057, 30, 199 and 2,057 tokens respectively in both runs.
+The five pairs of 32-token responses matched. The expanded
+test-neutrino-experts check matched all 148 complete outputs.
+
+A separate experiment used six rows and sixteen warps for the
+1,152-column integer product. It saved about 0.05 ms of GPU work per
+token but the median traced client rate was 42.624 versus 42.626
+tokens/s across four runs per configuration. Fetching the next group
+of coefficients ahead of time measured 42.195 tokens/s. Neither
+change is enabled. Reusing the GPU buffers for checkpoint snapshots
+reduced the median large allocation from 0.164 to 0.005 ms while
+retaining GPU memory. The normal allocation and release policy stays
+in place.
