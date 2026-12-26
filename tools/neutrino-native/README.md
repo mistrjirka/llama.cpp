@@ -337,6 +337,28 @@ difference, the cache codecs differ, and the explanations can diverge.
 All 2,183 reference positions retained identical native top 20 IDs and
 log probabilities, including 1,028 positions from full batches.
 
+For short contexts on this card, use a 2048-token expert batch with the
+previous-state checkpoint option. At 16k context this reached a mean
+11.93 s to first token, 691 prompt tokens/s and 21.5 generation tokens/s.
+Both 8k answers were correct. The second request shared 30 template
+tokens in llama.cpp, while the reference service reported zero cached
+tokens for both requests. Peak total GPU memory in this run was 8887 MiB.
+A 4096-token experiment took 12.28 s and used more memory, so the largest
+expert batch supported here is 2048. The 512 default leaves more space for
+longer contexts. Changing microbatch and checkpoint boundaries can affect
+rounding outside the expert kernels.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_EXPERT_BATCH=2048 \
+  build-neutrino/bin/llama-server -m /path/to/data/neutrino-2-server.weights \
+  -ngl 99 -c 16384 -b 2048 -ub 2048 -np 1 --checkpoint-recurrent-prev \
+  --jinja --fit off --no-warmup --host 127.0.0.1 --port 18490
+```
+
+All 78 full-layer comparisons passed across three layers and 26 batch
+sizes up to 2048 tokens. Compute Sanitizer memcheck reported zero errors
+on the selected five-token and 768-token gate/up and down product tests.
+
 A separate CUPTI trace of the 8k request attributed about 59% of GPU
 kernel time during prompt processing to the packed expert products and
 12% to attention. In a 50-token generation window, expert products took
