@@ -4093,7 +4093,12 @@ struct llama_local_snapshot {
         if (save) {
             size_t available, total;
             ggml_backend_dev_memory(dev, &available, &total);
-            if (available < size + (size_t(1024) << 20)) { return false; }
+            // On a dedicated 12 GiB card the full context may leave less
+            // than 1 GiB after capture. Keep a floor for graph workspaces
+            // even when the operator explicitly selects a tighter reserve.
+            const char * mode = std::getenv("LLAMA_NEUTRINO_GPU_CHECKPOINTS");
+            const size_t reserve_mib = mode && std::strcmp(mode, "compact") == 0 ? 512 : 1024;
+            if (available < size + (reserve_mib << 20)) { return false; }
             buffer.reset(ggml_backend_buft_alloc_buffer(buft, size));
             if (!buffer) { return false; }
             spans = std::move(ranges);
