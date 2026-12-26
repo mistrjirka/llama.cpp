@@ -1487,9 +1487,53 @@ struct inkling_clip {
     }
 };
 
+// For one token, compute the sixteen relative features in a warp and
+// broadcast them directly to the lanes that form the distance biases.
+static __device__ __forceinline__ void inkling_bias_tile(int head, int stripe, inkling_clip r,
+        const float4 * weights, const float * sinks, float * dst) {
+    const int col = stripe*128 + threadIdx.y*32 + threadIdx.x;
+    float data[4];
+    r.apply<16, true>(head, data);
+    float sum = 0.0f;
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        const float4 w = weights[col*4 + j];
+        sum += w.x*__shfl_sync(0xffffffffu, data[0], 4*j);
+        sum += w.y*__shfl_sync(0xffffffffu, data[0], 4*j+1);
+        sum += w.z*__shfl_sync(0xffffffffu, data[0], 4*j+2);
+        sum += w.w*__shfl_sync(0xffffffffu, data[0], 4*j+3);
+    }
+    dst[head*1025 + col] = sum - sinks[head];
+    if (col == 0) { dst[head*1025 + 1024] = 0.0f - sinks[head]; }
+}
+
+static __global__ void inkling_local_bias(inkling_clip r, const float4 * weights, const float * sinks, float * dst) {
+    inkling_bias_tile(blockIdx.y, blockIdx.x, r, weights, sinks, dst);
+}
+
+struct inkling_bias_args {
+    inkling_clip clip;
+    const ggml_tensor * weights;
+    const ggml_tensor * features;
+    const ggml_tensor * scale;
+    const ggml_tensor * sinks;
+    const ggml_tensor * dst;
+};
+
+// Query, key and value rows each need one warp. Independent distance
+// tiles can occupy the remaining blocks without changing the reductions.
+template<bool with_bias>
 static __global__ void inkling_local_qkv(inkling_clip q, inkling_clip k, const float4 * v, const float eps,
-        const int64_t * ki, const int64_t * vi, float * dst, half * keys, half * values) {
-    const int row = blockIdx.x;
+        const int64_t * ki, const int64_t * vi, float * dst, half * keys, half * values,
+        inkling_clip r, const float4 * weights, const float * sinks, float * bias) {
+    if constexpr (with_bias) {
+        if (blockIdx.x >= 10) {
+            const int tile = blockIdx.x - 10;
+            inkling_bias_tile(tile / 8, tile % 8, r, weights, sinks, bias);
+            return;
+        }
+    }
+    const int row = blockIdx.x*blockDim.y + threadIdx.y;
     const int lane = threadIdx.x;
     float data[4];
     if (row < 24) {
@@ -1535,7 +1579,8 @@ static bool inkling_clip_params(ggml_tensor * const * a, int width, int heads, b
     return true;
 }
 
-static int try_inkling_local_qkv(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+static int try_inkling_local_qkv(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i,
+        const inkling_bias_args * bias = nullptr) {
     static constexpr ggml_op ops[] = {
         GGML_OP_MUL, GGML_OP_L2_NORM, GGML_OP_SCALE,
         GGML_OP_RESHAPE, GGML_OP_L2_NORM, GGML_OP_SCALE,
@@ -1589,31 +1634,29 @@ static int try_inkling_local_qkv(ggml_backend_cuda_context * ctx, ggml_cgraph * 
             if (other != out && ggml_cuda_tensors_overlap(out, other)) { return 0; }
         }
     }
-    const ggml_cuda_kernel_launch_params params(dim3(40), dim3(32), 0, ctx->stream());
-    ggml_cuda_kernel_launch(inkling_local_qkv, params, q, k, (const float4 *) a[6]->data,
-            ggml_get_op_params_f32(a[7], 0), (const int64_t *) a[9]->src[1]->data, (const int64_t *) a[11]->src[1]->data,
-            (float *) a[2]->data, (half *) a[9]->data, (half *) a[11]->data);
-    return n-1;
-}
-
-// For one token, compute the sixteen relative features in a warp and
-// broadcast them directly to the lanes that form the distance biases.
-static __global__ void inkling_local_bias(inkling_clip r, const float4 * weights, const float * sinks, float * dst) {
-    const int head = blockIdx.y;
-    const int col = blockIdx.x*128 + threadIdx.y*32 + threadIdx.x;
-    float data[4];
-    r.apply<16, true>(head, data);
-    float sum = 0.0f;
-#pragma unroll
-    for (int j = 0; j < 4; ++j) {
-        const float4 w = weights[col*4 + j];
-        sum += w.x*__shfl_sync(0xffffffffu, data[0], 4*j);
-        sum += w.y*__shfl_sync(0xffffffffu, data[0], 4*j+1);
-        sum += w.z*__shfl_sync(0xffffffffu, data[0], 4*j+2);
-        sum += w.w*__shfl_sync(0xffffffffu, data[0], 4*j+3);
+    if (bias) {
+        // The graph allocator can recycle bias inputs for Q or cache writes.
+        // Fall back to ordered launches for any cross-group dependency.
+        for (auto * t : {a[0]->src[0], a[0]->src[1], a[3], a[6], a[9]->src[1], a[11]->src[1], a[2], a[9], a[11]}) {
+            if (ggml_cuda_tensors_overlap(bias->dst, t)) { return 0; }
+        }
+        for (auto * t : {bias->features, bias->scale, bias->weights, bias->sinks}) {
+            for (auto * out : {a[2], a[9], a[11]}) {
+                if (ggml_cuda_tensors_overlap(out, t)) { return 0; }
+            }
+        }
     }
-    dst[head*1025 + col] = sum - sinks[head];
-    if (col == 0) { dst[head*1025 + 1024] = 0.0f - sinks[head]; }
+    // Four warps per block handle 40 Q/K/V rows in ten blocks. Each
+    // of the 24 heads has eight 128-column bias tiles.
+    const dim3 grid(bias ? 10 + 24*8 : 40);
+    const ggml_cuda_kernel_launch_params params(grid, dim3(32, bias ? 4 : 1), 0, ctx->stream());
+    auto kernel = bias ? inkling_local_qkv<true> : inkling_local_qkv<false>;
+    ggml_cuda_kernel_launch(kernel, params, q, k, (const float4 *) a[6]->data,
+            ggml_get_op_params_f32(a[7], 0), (const int64_t *) a[9]->src[1]->data, (const int64_t *) a[11]->src[1]->data,
+            (float *) a[2]->data, (half *) a[9]->data, (half *) a[11]->data,
+            bias ? bias->clip : inkling_clip{}, bias ? (const float4 *) bias->weights->data : nullptr,
+            bias ? (const float *) bias->sinks->data : nullptr, bias ? (float *) bias->dst->data : nullptr);
+    return n-1;
 }
 
 static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
@@ -1645,6 +1688,15 @@ static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph *
     for (auto * t : {w, a[0]->src[0], a[0]->src[1], a[3], dst}) {
         if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t) ||
                 (t != dst && ggml_cuda_tensors_overlap(dst, t))) { return 0; }
+    }
+    const int j = i + n;
+    if (j + 1 < graph->n_nodes && graph->nodes[j]->op == GGML_OP_RESHAPE &&
+            (graph->nodes[j+1]->flags & GGML_TENSOR_FLAG_COMPUTE) &&
+            graph->nodes[j+1]->op == GGML_OP_MUL && graph->nodes[j+1]->src[0] == graph->nodes[j]) {
+        const inkling_bias_args bias = {r, w, a[0]->src[0], a[0]->src[1], a[3], dst};
+        if (const int extra = try_inkling_local_qkv(ctx, graph, j+1, &bias)) {
+            return n + 1 + extra;
+        }
     }
     const ggml_cuda_kernel_launch_params params(dim3(8,24), dim3(32,4), 0, ctx->stream());
     ggml_cuda_kernel_launch(inkling_local_bias, params, r, (const float4 *) w->data,

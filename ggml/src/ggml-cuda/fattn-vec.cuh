@@ -116,10 +116,18 @@ static __global__ void flash_attn_ext_vec(
     // Interleave the three query heads reading each K/V stripe. Adjacent
     // blocks can reuse the same cache lines without changing the reduction.
     if constexpr (bias_indexed && D == 128 && ncols == 1 && type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
-        if (ne02 == 24 && ne12 == 8 && ne11 >= 8192) {
+        if (ne02 == 24 && ne12 == 8) {
             const int work = head*gridDim.y + split;
-            head = work % 24;
-            split = work / 24;
+            if (ne11 <= 4096) {
+                // In the short rolling cache, schedule four groups of three
+                // heads together. Each group reads the same K/V stripe.
+                const int group = work / (12*gridDim.y);
+                head = 12*group + work%12;
+                split = (work/12)%gridDim.y;
+            } else if (ne11 >= 8192) {
+                head = work % 24;
+                split = work / 24;
+            }
         }
     }
 #endif

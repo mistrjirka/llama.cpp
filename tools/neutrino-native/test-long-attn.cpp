@@ -9,18 +9,25 @@
 #include <cstdio>
 #include <vector>
 
-static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output, bool window = false) {
+static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output, bool window = false, bool dense = false) {
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     constexpr int bins = 1025;
     auto * q = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, nq, 24);
     auto * k = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, 128, 8, nk);
     auto * v = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, 128, 8, nk);
     auto * mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, nk, nq);
-    auto * idx = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, nk + nq);
+    auto * idx = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, dense ? nk : nk + nq);
     auto * bias = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, bins, 24, nq);
     auto * dst = ggml_flash_attn_ext(ctx, q, ggml_permute(ctx, k, 0, 2, 1, 3),
             ggml_permute(ctx, v, 0, 2, 1, 3), mask, 1.f/std::sqrt(128.f), 0.f, 0.f);
     ggml_flash_attn_ext_set_bias(dst, bias, idx);
+    // Single-token server graphs use a precomputed distance row and sinks.
+    ggml_tensor * sink = nullptr;
+    if (dense) {
+        GGML_ASSERT(nq == 1);
+        sink = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 24);
+        ggml_flash_attn_ext_set_sinks(dst, sink);
+    }
     auto * gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, dst);
     auto buf = ggml_backend_alloc_ctx_tensors(ctx, gpu);
@@ -34,6 +41,10 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
         std::vector<float> f(ggml_nelements(t));
         for (auto & x : f) { x = next(); }
         ggml_backend_tensor_set(t, f.data(), 0, ggml_nbytes(t));
+    }
+    if (dense) {
+        std::vector<float> sinks(24, 0.0f);
+        ggml_backend_tensor_set(sink, sinks.data(), 0, sinks.size()*sizeof(float));
     }
     for (auto * t : {k, v, mask}) {
         std::vector<ggml_fp16_t> h(ggml_nelements(t));
@@ -57,6 +68,12 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
     }
     for (int i = 0; i < nq; ++i) {
         pos[nk + i] = nk - nq + (shuffled ? (i*17)%nq : i);
+    }
+    if (dense) {
+        for (int i = 0; i < nk; ++i) {
+            const int d = pos[nk] - pos[i];
+            pos[i] = pos[i] >= 0 && d >= 0 && d < bins ? d : bins-1;
+        }
     }
     ggml_backend_tensor_set(idx, pos.data(), 0, ggml_nbytes(idx));
     auto compute = [&]() { GGML_ASSERT(ggml_backend_graph_compute(gpu, gf) == GGML_STATUS_SUCCESS); };
@@ -84,6 +101,9 @@ int main(int argc, char ** argv) {
         // Vary the number of attention splits and cross the 8192-key scheduling boundary.
         for (int n : { 512, 1024, 1536, 2048, 3072, 4096, 8192, 8448 }) {
             run(gpu, n, 1, shuffled, f, true);
+        }
+        for (int n : { 512, 2048, 3072, 4096 }) {
+            run(gpu, n, 1, shuffled, f, true, true);
         }
         run(gpu, 100096, 1, shuffled, f);
         // The checkpoint cuts leave partial query tiles, even with aligned K/V.

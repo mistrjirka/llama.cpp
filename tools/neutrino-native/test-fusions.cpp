@@ -68,16 +68,9 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
     ggml_build_forward_expand(graph, sinks);
     save(ggml_sub(ctx, ggml_mul_mat(ctx, weights, features), sinks));
 
-    // Include a full prompt tile and an odd length on the fallback path.
-    const int columns = 24*(dependent_v ? 65 : 64);
-    auto * prompt = input(16, columns);
-    auto * offsets = ggml_reshape_2d(ctx, input(columns), 1, columns);
-    auto * padded = ggml_pad(ctx, input(16, 1024), 0, 1, 0, 0);
-    ggml_build_forward_expand(graph, prompt);
-    ggml_build_forward_expand(graph, offsets);
-    save(ggml_sub(ctx, ggml_mul_mat(ctx, padded, prompt), offsets));
-
-    save(clip(ggml_mul(ctx, input(128, 24), input(128, 24))));
+    // Match the decode graph with independent bias and Q/K/V rows.
+    auto * q = ggml_reshape_2d(ctx, input(3072), 128, 24);
+    save(clip(ggml_mul(ctx, q, input(128, 24))));
     auto * k = clip(ggml_reshape_2d(ctx, input(1024), 128, 8));
     // A dependent reshape must read the computed key, so it cannot use
     // the kernel that prepares all three inputs in parallel.
@@ -90,6 +83,15 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
     auto * vals = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, 1024, 4);
     save(ggml_set_rows(ctx, keys, ggml_view_1d(ctx, k, 1024, 0), ki));
     save(ggml_set_rows(ctx, vals, ggml_view_1d(ctx, v, 1024, 0), vi));
+
+    // Include a full prompt tile and an odd length on the fallback path.
+    const int columns = 24*(dependent_v ? 65 : 64);
+    auto * prompt = input(16, columns);
+    auto * offsets = ggml_reshape_2d(ctx, input(columns), 1, columns);
+    auto * padded = ggml_pad(ctx, input(16, 1024), 0, 1, 0, 0);
+    ggml_build_forward_expand(graph, prompt);
+    ggml_build_forward_expand(graph, offsets);
+    save(ggml_sub(ctx, ggml_mul_mat(ctx, padded, prompt), offsets));
 
     auto * x = ggml_view_2d(ctx, input(4608, rows), 2304, rows, 4608*sizeof(float), 2304*sizeof(float));
     auto * forget = ggml_mul(ctx, ggml_tanh(ctx, input(2304, rows)), x);

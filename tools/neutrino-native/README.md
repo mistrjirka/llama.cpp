@@ -1744,3 +1744,67 @@ Peak sampled memory for the repeated sequence was 10,859 MiB versus
 processed 1,052 and four, and took 1.952 and 0.269 s to first token.
 All saved responses matched and the rollback verifier passed 384
 full score comparisons.
+
+### Local attention scheduling and preparation on SM86
+
+A single-token trace at 8,066 prompt tokens localized two costs. The
+main local attention kernel took 0.903 ms per token against 0.654 ms
+in the earlier Fermion compact trace. Combining partial results was
+already faster here (0.087 versus 0.113 ms). Before attention, short
+convolution, relative bias and Q/K/V preparation together took 0.260
+ms. Fermion's post-QKV kernel took 0.092 ms. Its operation boundaries
+can differ, so the latter comparison is approximate.
+
+The previous short-cache order scheduled all splits of a query head
+before the next head. Three query heads read the same keys and values.
+Scheduling the same stripe across twelve heads at a time puts these
+reads close together. This preserves the split count and the reduction
+order. A separate experiment limiting unrolling in the value loop
+reduced register use from 151 to 144 but changed 12,352 of 64,512
+output values in a window probe even with fixed split counts. It was
+discarded. The selected schedule uses 151 registers as before.
+
+Distance bias and Q/K/V preparation can run independently when their
+inputs and outputs do not overlap across groups. Ten four-warp blocks
+prepare 40 rows and 192 additional blocks compute the bias. The
+combined kernel uses 33 registers, matching the larger separate kernel.
+Neither changed kernel spilled. The graph took this path for 34 of
+40 local layers and retained separate launches for six. Convolutions
+still complete before this step.
+
+| GPU ms per generated token at 8k | 92fe33e | Reordered | Reordered and fused |
+|---|---:|---:|---:|
+| Short K/V convolution | 0.0644 | 0.0644 | 0.0642 |
+| Relative bias and Q/K/V preparation | 0.1957 | 0.1970 | 0.1477 |
+| Local attention dot products and weighted sums | 0.9026 | 0.8352 | 0.8431 |
+| Combine partial results | 0.0869 | 0.0871 | 0.0872 |
+| Total for these operations | 1.2496 | 1.1837 | 1.1422 |
+
+The server launched 1,446 kernels per generated token instead of
+1,480. PCIe copy volumes matched at 257, 2,059 and 8,066 tokens.
+The extended tests matched 237,084,672 attention bytes and 22,160,864
+fusion bytes, including precomputed distance indices, attention sinks
+and a dependent value row that requires the fallback.
+
+Untraced RTX 3060 server rates in tokens/s, staged CUDA modules, one
+slot, 2,048-token batches, KV4 and integer decode. Drafting and the host
+prompt store were disabled. In-slot checkpoints stayed enabled.
+The 8k results are medians of three fresh requests with 128-token
+completions. Other sizes are single runs. The 100k baseline comes
+from the preceding experiment.
+
+| Tokens | Previous prompt | Updated prompt | Previous generation | Updated generation |
+|---|---:|---:|---:|---:|
+| 257 | 334.86 | 334.53 | 48.60 | 48.66 |
+| 2,059 | 974.75 | 964.06 | 47.19 | 47.37 |
+| 8,066 | 1,163.81 | 1,162.63 | 46.01 | 46.25 |
+| 99,613 | 951.49 | 950.84 | 35.62 | 35.65 |
+
+At 8k the median full request fell from 9.708 to 9.693 seconds.
+At 2k the request took 4.822 versus 4.807 seconds. At 100k it took
+108.454 versus 108.365 seconds, so there is no demonstrated gain
+for the complete long request. Peak sampled GPU use remained
+10,859 MiB. The edit and replay reused 99,609 tokens, processing
+1,052 and four respectively with first-token times of 1.954 and
+0.274 seconds. All saved answers matched. The verifier matched all
+384 full score vectors including partial rollbacks.
