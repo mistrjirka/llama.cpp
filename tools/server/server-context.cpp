@@ -498,6 +498,7 @@ struct server_slot {
     std::unique_ptr<server_realtime_slot> rt;
 
     server_slot_stats stats;
+    std::weak_ptr<const common_prompt_checkpoint> restored_system;
 
     // accepted tokens per draft position
     // not in server_slot_stats to avoid copying to every task result
@@ -513,6 +514,7 @@ struct server_slot {
     void reset() {
         SLT_DBG(*this, "%s", "\n");
 
+        restored_system.reset();
         spec_is_replay = false;
 
         last_nl_pos    = 0;
@@ -3167,6 +3169,21 @@ private:
                 ? slot.task->params.message_spans.first_user_message_pos() : -1;
         is_replay_boundary = is_replay_boundary || checkpoint_n_tokens == system_boundary;
 
+        // A restored system boundary is immutable. Keep its exact snapshot
+        // when no new tokens have been evaluated instead of copying SWA state
+        // to the host again. Never infer identity from token counts alone.
+        if (system_boundary >= 0 && checkpoint_n_tokens == system_boundary &&
+                uint64_t(checkpoint_n_tokens) == slot.stats.n_prompt_cached &&
+                !target_only && !tgt_extra_flags && !ctx_dft && !spec) {
+            const auto prior = slot.restored_system.lock();
+            const auto & saved = slot.prompt.checkpoints;
+            if (prior && prior->n_tokens == checkpoint_n_tokens && prior->pos_max == pos_max &&
+                    !prior->data_tgt_on_device && std::find(saved.begin(), saved.end(), prior) != saved.end()) {
+                SLT_DBG(slot, "keeping restored system checkpoint at %" PRId64 "\n", checkpoint_n_tokens);
+                return;
+            }
+        }
+
         const auto host_bytes = [](const common_prompt_checkpoint & c) {
             return c.data_tgt.capacity() + c.data_dft.capacity() + c.data_spec.capacity();
         };
@@ -5010,6 +5027,11 @@ private:
                                         common_speculative_set_state(spec.get(), slot.id, cur.data_spec);
 
                                         cur.replay_hits++;
+                                        if (params_base.cache_system_prefix && !spec && !ctx_dft &&
+                                                cur.n_tokens == reuse.n_past && cur.is_replay_boundary &&
+                                                cur.n_tokens == slot.task->params.message_spans.first_user_message_pos()) {
+                                            slot.restored_system = reuse.ckpt;
+                                        }
                                         SLT_TRC(slot, "restored context checkpoint (pos_min = %d, pos_max = %d, n_tokens = %" PRId64 ", n_past = %d, size = %.3f MiB)\n", cur.pos_min, cur.pos_max, cur.n_tokens, reuse.n_past, (float) cur.size() / 1024 / 1024);
                                     }
                                 }
