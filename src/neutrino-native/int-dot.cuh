@@ -88,8 +88,18 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
         for (int j = 0; j < F; ++j) {
             const uint32_t state = aligned_state<true>(rp + (tile + j*tiles)*words, local, rate);
             const int v = n2_coefficients(codes, state);
+#if __CUDA_ARCH__ >= 610
             hi[j] = __dp4a(v, x, hi[j]);
             lo[j] = __dp4a(v, r, lo[j]);
+#else
+            // A mixed build can contain PTX targeting pre-DP4A devices.
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                const int w = int8_t(uint32_t(v) >> (8*k));
+                hi[j] += w * int8_t(uint32_t(x) >> (8*k));
+                lo[j] += w * int8_t(uint32_t(r) >> (8*k));
+            }
+#endif
         }
     }
 #pragma unroll
