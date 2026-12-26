@@ -28,8 +28,8 @@ int main(int argc, char ** argv) try {
     const std::string dir = argv[1];
     n2::ModelData     data(dir + "/neutrino-2-server.weights", dir + "/native-numeric-data.pack");
     data.release_backbone();
-    const int          sizes[] = { 1,   2,   3,   4,   5,   6,   15,  16,  63,  64,   191,  192,  383,
-                                   384, 511, 512, 513, 527, 528, 767, 768, 815, 1024, 1025, 1536, 2048 };
+    const int          sizes[] = { 1,   2,   3,   4,   5,   6,   15,  16,  63,   64,   191,  192,  383,  384,
+                                   511, 512, 513, 527, 528, 767, 768, 815, 1024, 1025, 1535, 1536, 1537, 2048 };
     constexpr size_t   width   = 2304;
     std::vector<float> x(2048 * width), y(x.size());
     std::mt19937       rng(1701);
@@ -43,33 +43,47 @@ int main(int argc, char ** argv) try {
         check(cudaMalloc(&p, x.size() * sizeof(float)));
         return std::unique_ptr<float, decltype(&cudaFree)>(p, &cudaFree);
     };
-    auto in = allocate(), out = allocate();
-    check(cudaMemcpy(in.get(), x.data(), x.size() * sizeof(float), cudaMemcpyHostToDevice));
+    auto                     in = allocate(), out = allocate();
     std::vector<std::string> hashes;
     for (bool aligned : { false, true }) {
         if (setenv("LLAMA_NEUTRINO_ALIGNED", aligned ? "1" : "0", 1)) {
             return 2;
         }
         n2::GpuExperts experts(data);
-        size_t         index = 0;
+        size_t         index   = 0;
+        auto           compare = [&](int layer, int n) {
+            const size_t bytes = n * width * sizeof(float);
+            check(cudaMemset(out.get(), 255, bytes));
+            experts.forward(layer, n, in.get(), out.get());
+            check(cudaMemcpy(y.data(), out.get(), bytes, cudaMemcpyDeviceToHost));
+            if (!std::all_of(y.begin(), y.begin() + n * width, [](float a) { return std::isfinite(a); })) {
+                throw std::runtime_error("nonfinite expert output");
+            }
+            auto hash = n2::sha256(y.data(), bytes);
+            if (!aligned) {
+                hashes.push_back(hash);
+            } else if (hashes.at(index) != hash) {
+                std::fprintf(stderr, "output mismatch at layer %d, batch %d\n", layer, n);
+                throw std::runtime_error("expert comparison failed");
+            }
+            ++index;
+        };
+        check(cudaMemcpy(in.get(), x.data(), x.size() * sizeof(float), cudaMemcpyHostToDevice));
         for (int layer : { 0, 7, 23 }) {
             for (int n : sizes) {
-                const size_t bytes = n * width * sizeof(float);
-                check(cudaMemset(out.get(), 255, bytes));
-                experts.forward(layer, n, in.get(), out.get());
-                check(cudaMemcpy(y.data(), out.get(), bytes, cudaMemcpyDeviceToHost));
-                if (!std::all_of(y.begin(), y.begin() + n * width, [](float a) { return std::isfinite(a); })) {
-                    throw std::runtime_error("nonfinite expert output");
-                }
-                auto hash = n2::sha256(y.data(), bytes);
-                if (!aligned) {
-                    hashes.push_back(hash);
-                } else if (hashes.at(index) != hash) {
-                    std::fprintf(stderr, "output mismatch at layer %d, batch %d\n", layer, n);
-                    return 1;
-                }
-                ++index;
+                compare(layer, n);
             }
+        }
+        // Identical tokens choose the same eight experts. With a 2048-token
+        // expert batch, force eight complete 192-route tiles and test each
+        // smaller kernel at the precise upper and lower boundaries.
+        std::vector<float> repeated(x.size());
+        for (size_t offset = 0; offset < repeated.size(); offset += width) {
+            std::copy_n(x.data(), width, repeated.data() + offset);
+        }
+        check(cudaMemcpy(in.get(), repeated.data(), repeated.size() * sizeof(float), cudaMemcpyHostToDevice));
+        for (int extra : { 0, 64, 65, 128, 129, 191, 192, 193 }) {
+            compare(0, 1536 + extra);
         }
     }
     std::printf("Matched %zu complete expert outputs\n", hashes.size());

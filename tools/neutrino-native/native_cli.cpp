@@ -75,7 +75,7 @@ int main(int argc,char** argv){
   auto next=[&](){if(i+1>=argc)throw std::runtime_error("missing option value");return std::string(argv[++i]);};std::string k=argv[i];
   if(k=="--data-dir")dir=next();else if(k=="--prompt")prompt=next();else if(k=="--max-tokens")max_tokens=std::stoi(next());else if(k=="--ctx")ctx_size=std::stoi(next());else if(k=="--threads")threads=std::stoi(next());else if(k=="--logits-out")logits_file=next();else if(k=="--cases")cases_file=next();else if(k=="--results")results_file=next();else if(k=="--round-mask")round_mask=std::stoul(next());else if(k=="--kv-type")kv_type=next();else if(k=="--batch")batch=std::stoi(next());else if(k=="--legacy-stream")legacy_stream=true;else if(k=="--no-capture")no_capture=true;else if(k=="--teacher-batch")teacher_batch=true;else if(k=="--gpu")use_gpu=true;else if(k=="--cpu")use_gpu=false;else{std::cerr<<"Unknown option "<<k<<"\n";return 2;}
  }
- if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072||batch<1||batch>1024){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
+ if(dir.empty()||(prompt.empty()&&cases_file.empty())||(!cases_file.empty()&&results_file.empty())||max_tokens<1||threads<1||ctx_size<32||ctx_size>131072||batch<1||batch>2048){std::cerr<<"usage: native-neutrino2 --data-dir DIR --prompt TEXT [--batch 1..2048 --max-tokens N --threads N --ctx N --logits-out PATH]\n";return 2;}
 #ifndef N2_WITH_CUDA
  if(use_gpu){std::cerr<<"This binary has only CPU expert support\n";return 2;}
 #endif
