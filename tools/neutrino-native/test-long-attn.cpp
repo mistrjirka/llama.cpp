@@ -1,0 +1,84 @@
+// Standalone A/B probe. Link against the same ggml API for both builds.
+#include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml-cuda.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output) {
+    auto * ctx = ggml_init({16u << 20, nullptr, true});
+    constexpr int bins = 1025;
+    auto * q = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, nq, 24);
+    auto * k = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, 128, 8, nk);
+    auto * v = ggml_new_tensor_3d(ctx, GGML_TYPE_F16, 128, 8, nk);
+    auto * mask = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, nk, nq);
+    auto * idx = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, nk + nq);
+    auto * bias = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, bins, 24, nq);
+    auto * dst = ggml_flash_attn_ext(ctx, q, ggml_permute(ctx, k, 0, 2, 1, 3),
+            ggml_permute(ctx, v, 0, 2, 1, 3), mask, 1.f/std::sqrt(128.f), 0.f, 0.f);
+    ggml_flash_attn_ext_set_bias(dst, bias, idx);
+    auto * gf = ggml_new_graph(ctx);
+    ggml_build_forward_expand(gf, dst);
+    auto buf = ggml_backend_alloc_ctx_tensors(ctx, gpu);
+    GGML_ASSERT(buf && ggml_backend_supports_op(gpu, dst));
+    uint32_t state = 398;
+    auto next = [&]() {
+        state = state*1664525u + 1013904223u;
+        return float(int(state >> 16) - 32768)/32768.f;
+    };
+    for (auto * t : {q, bias}) {
+        std::vector<float> f(ggml_nelements(t));
+        for (auto & x : f) { x = next(); }
+        ggml_backend_tensor_set(t, f.data(), 0, ggml_nbytes(t));
+    }
+    for (auto * t : {k, v, mask}) {
+        std::vector<ggml_fp16_t> h(ggml_nelements(t));
+        for (size_t i = 0; i < h.size(); i++) {
+            h[i] = t == mask ? (i%nk > nk - nq + i/nk || i%157 == 11 ? 0xfc00 : 0)
+                             : ggml_fp32_to_fp16(next());
+        }
+        ggml_backend_tensor_set(t, h.data(), 0, ggml_nbytes(t));
+    }
+    std::vector<int32_t> pos(nk + nq);
+    for (int i = 0; i < nk; ++i) {
+        pos[i] = shuffled ? (i%31 == 0 ? -1 : (i*37)%nk) : i;
+    }
+    for (int i = 0; i < nq; ++i) {
+        pos[nk + i] = nk - nq + (shuffled ? (i*17)%nq : i);
+    }
+    ggml_backend_tensor_set(idx, pos.data(), 0, ggml_nbytes(idx));
+    auto compute = [&]() { GGML_ASSERT(ggml_backend_graph_compute(gpu, gf) == GGML_STATUS_SUCCESS); };
+    compute();
+    const int count = nq == 1 ? 64 : 5;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < count; ++i) { compute(); }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()/count;
+    printf("keys=%d queries=%d shuffled=%d %.4f ms\n", nk, nq, shuffled, ms);
+    std::vector<float> out(ggml_nelements(dst));
+    ggml_backend_tensor_get(dst, out.data(), 0, ggml_nbytes(dst));
+    for (float x : out) { GGML_ASSERT(std::isfinite(x)); }
+    GGML_ASSERT(fwrite(out.data(), sizeof(float), out.size(), output) == out.size());
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+}
+
+int main(int argc, char ** argv) {
+    if (argc != 2) { return 1; }
+    FILE * f = fopen(argv[1], "wb");
+    GGML_ASSERT(f);
+    auto gpu = ggml_backend_cuda_init(0);
+    GGML_ASSERT(gpu);
+    for (bool shuffled : {false, true}) {
+        run(gpu, 100096, 1, shuffled, f);
+        run(gpu, 16384, 131, shuffled, f);
+        run(gpu, 100096, 1024, shuffled, f);
+        run(gpu, 2048, 1024, shuffled, f);
+        run(gpu, 3072, 2048, shuffled, f);
+    }
+    ggml_backend_free(gpu);
+    return fclose(f);
+}
