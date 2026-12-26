@@ -521,6 +521,199 @@ and asynchronous paths with the shared CUDA build.
 python3 tools/neutrino-native/test_mask_upload.py build-neutrino/bin
 ```
 
+### RTX 3060 at 100k
+
+The test sends one inventory of 3,700 randomized records with a hidden
+identifier, extends that user message by 1,048 tokens with a replacement
+identifier, then returns to the original. Each answer requests 128 tokens
+at temperature zero with thinking disabled. The two servers use their
+own chat templates. Fermion counts 99,612 tokens and llama.cpp counts
+99,613. The local Fermion server reports a 4-bit GPU cache and chain
+drafting. The native server uses FP16 throughout the attention cache
+and serial generation. Both read the original model weights.
+
+The SM86 full-tile path starts copying values while computing attention
+scores, then stages the next keys during value accumulation. Each warp
+checks the smallest query position and largest real key position before
+reusing the last distance bin for that query. It still applies every mask
+entry. Physical slot order can change during reuse. The check never
+assumes sorted positions. Generation assigns adjacent blocks to heads
+reading the same K/V stripe. The output indexing and reduction order
+are unchanged.
+
+For one dedicated card, `LLAMA_NEUTRINO_GPU_CHECKPOINTS=compact` lowers
+the free-space reserve after each snapshot from 1,024 to 512 MiB.
+The checkpoint budget and fallback to host memory remain unchanged.
+Leave the default reserve when sharing the GPU.
+
+Build the standalone probe with a shared CUDA build and
+`GGML_BACKEND_DL=OFF`. Run the same executable with each set of shared
+libraries. The test covers monotonic and permuted positions, gaps,
+masked keys, partial query tiles, short windows and 100,096 keys.
+
+```sh
+cmake --build build-neutrino --target test-neutrino-long-attn
+probe=build-neutrino/bin/test-neutrino-long-attn
+LD_LIBRARY_PATH=baseline/bin:$LD_LIBRARY_PATH "$probe" baseline.bin
+LD_LIBRARY_PATH=build-neutrino/bin:$LD_LIBRARY_PATH "$probe" current.bin
+cmp baseline.bin current.bin
+```
+
+Measured with CUDA activity tracing, one local HTTP slot, `-c 102400
+-b 1024 -ub 1024`, `--checkpoint-recurrent-prev --backend-sampling`,
+`LLAMA_NEUTRINO_EXPERT_BATCH=1024` and `GGML_CUDA_PACK_KQ_MASK=1`.
+The first experiment used indexed prefetch for at least 8,192 keys,
+the interleaved generation grid, and the compact checkpoint reserve.
+
+| 100k trace | Fermion | d6e2a0900 | First experiment |
+|---|---:|---:|---:|
+| Seconds to first token | 127.06 | 175.03 | 144.02 |
+| Prompt tokens/s | 785 | 570 | 692 |
+| Prompt attention and KV kernels, s | 38.86 | 66.11 | 34.41 |
+| Prompt expert products, s | 53.35 | 63.29 | 64.13 |
+| Generation tokens/s | 34.55 | 16.53 | 17.82 |
+| Generation attention and KV kernels, s | 1.00 | 2.10 | 1.52 |
+| Generation expert products, s | 0.74 | 3.30 | 3.32 |
+
+These groups use kernel names and include different fused operations.
+They indicate where time goes. They cannot establish equality of
+internal work, weights accessed per step or arithmetic. The independent
+Fermion run without tracing took 126.65 seconds to first token and
+generated 37.16 tokens/s. Its extension and return took 128.63 and
+126.97 seconds with no cached tokens reported. This observation applies
+to the tested requests and server configuration.
+
+Both native 1024 runs reused 98,589 tokens for the extension and return.
+The extension evaluated 2,072 tokens, 1,024 more than the added text.
+The first experiment reduced extension time from 6.32 to 5.23 seconds
+and return time from 3.42 to 2.71 seconds. Extension traffic across
+PCIe fell from 555 MB to 219 MB. The fresh prompt still uploaded 1.60 GB
+in 2.04 seconds. Each of the three 128-token answers matched the same
+native baseline response byte for byte. All identifiers matched the
+expected values. The continuation text differs between runtimes.
+
+For the faster 100k configuration, use a dedicated RTX 3060 with
+12 GiB free of other workloads. The measured peak was about 11.4 GiB
+in the device monitor (11,705 MiB sampled every second on the
+untraced run). Allow additional space for other server options.
+The 512 MiB reserve option is unnecessary here because the remaining
+space is already too small for device checkpoints.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_EXPERT_BATCH=2048 GGML_CUDA_PACK_KQ_MASK=1 \\
+  build-neutrino/bin/llama-server -m /path/to/data/neutrino-2-server.weights \\
+  -ngl 99 -np 1 -c 101376 -b 2048 -ub 2048 --no-checkpoint-recurrent-prev \\
+  --backend-sampling --jinja --fit off --no-warmup --host 127.0.0.1 --port 18490
+# In another terminal, with an empty slot
+python3 tools/neutrino-native/bench_long.py http://127.0.0.1:18490
+```
+
+With the attention threshold lowered to 2,048 keys, the untraced
+2048 run reached 790.79 prompt tokens/s and 17.76 generated tokens/s.
+First token times were 126.07, 4.02 and 1.03 seconds. Both follow-ups
+reused 99,609 tokens. The extension processed 1,052 tokens and the
+return processed four. The fresh request including all 128 output
+tokens took 133.22 seconds versus 130.09 seconds on Fermion. The small
+difference in fresh prefill is within plausible run variation.
+
+With tracing, the 2048 run reached 789.22 prompt tokens/s and 17.67
+generated tokens/s. First token time was 126.32 seconds. Prompt
+attention took 35.33 seconds and expert products took 44.25 seconds.
+Generation attention took 1.60 seconds and expert products took 3.32
+seconds. Dense matrix products took 1.45 seconds. Both traces show
+under 10 ms of overlapping operations in the first generation, and
+essentially none during prompt processing. This measures overlap of
+kernel and copy intervals, not overlap inside a kernel. The CUDA
+activity trace measures transfer sizes and times, not L2 hit rates.
+
+The standalone probe matched 25,976,832 FP32 outputs bit for bit
+against d6e2a0900. On ordered keys, the 100,096-key attention call
+took 56.7 ms instead of 137.1 ms for 1,024 queries and 1.32 ms instead
+of 1.93 ms for one query. On the separate four-batch test (up to 2,048
+tokens), all top-20 IDs and log probabilities matched the reference
+native build at 4,035 positions. Changing prompt batch size changes
+numerical rounding and can change generated text. No test establishes
+score equality with Fermion.
+
+#### Where generation time goes
+
+The table sums kernel durations between the first streamed content and
+the end of the first response. Activity tracing adds overhead, especially
+to the faster server. Classifications come from kernel names. Each row
+includes only the named operations. The two runtimes fuse different
+work, and their token sequences and draft decisions differ.
+
+| Traced generation, 128 tokens | Fermion | Native, batch 2048 |
+|---|---:|---:|
+| Elapsed time, seconds | 3.705 | 7.192 |
+| Expert products, seconds | 0.744 | 3.319 |
+| Attention and KV, seconds | 0.998 | 1.599 |
+| Dense products, seconds | 1.367 | 1.453 |
+| PCIe copy time, seconds | 0.0003 | 0.102 |
+| Expert kernel launches | 11,904 | 12,192 |
+
+The difference in expert kernel time accounts for 74% of the elapsed
+gap in this trace. The common Fermion gate/up and down kernels averaged
+76.9 and 40.4 microseconds each (5,712 calls apiece). They launched
+72 by 8 blocks of 384 and 192 threads, respectively, and used 40
+registers per thread. The other 480 expert calls took 74.7 ms combined.
+The native kernel uses 24 by 8 blocks of 512 threads, 42 registers and
+272.2 microseconds on average across both products. These measurements
+favor testing separate work partitions for the two input widths before
+reducing register counts. Launch counts alone cannot explain the gap.
+The timing does not establish equivalence of numerical precision.
+
+A native experiment that prefetched the next group of expert codes was
+over 5% slower on 96 routing patterns and was dropped. Keep speculative
+verification separate until it consistently beats serial decoding.
+The native 2048 run still moved 2.12 GB over PCIe during the fresh prompt
+(2.67 seconds). Two uploads of 399,360 and 199,680 bytes per generated
+step accounted for 76.1 of 79.6 MB during generation.
+
+#### Replay correctness
+
+A single-slot native Neutrino restore places live sliding-window entries
+back at their original positions modulo the ring size. After wrap it
+keeps the original padded attention extent. Packing the rows at the
+start of the cache changed floating-point reduction order. Before the
+fix, the first 218 characters matched and then the text diverged.
+After the fix the untraced 100k run reproduced all 128 generated tokens
+on return, and the fresh text still matched the run before the fix.
+It reached 791.98 prompt tokens/s and 17.75 generation tokens/s,
+125.89 seconds to first token and 133.04 seconds total. Use
+`--check-replay` with the benchmark above on the native server to
+require reported cache hits and identical fresh and replayed text.
+
+A single sliding-window slot can also keep the exact saved host snapshot
+when the next checkpoint falls on the same restored replay boundary.
+The server checks object identity, current slot membership, token count
+and position before skipping an export. The change excludes speculative,
+draft and device snapshots. This saves one 163.67 MiB GPU-to-host copy
+on each of these follow-ups. No new cache format is required.
+
+| Traced native batch 2048 | Fresh | Extension | Return |
+|---|---:|---:|---:|
+| Input tokens | 99,613 | 100,661 | 99,613 |
+| Reused tokens | 0 | 99,609 | 99,609 |
+| Earlier time to first token, s | 126.320 | 4.055 | 1.039 |
+| Final time to first token, s | 126.307 | 3.820 | 0.781 |
+| Earlier PCIe traffic to first token, MB | 2,123 | 712 | 516 |
+| Final PCIe traffic to first token, MB | 2,123 | 540 | 345 |
+
+All three final responses matched the corrected row-order run byte for
+byte. The final trace measured 44.33 seconds of expert products and
+35.30 seconds of attention during prefill. Generation spent 3.318
+seconds on expert products and 1.601 seconds on attention. All three
+identifiers were correct on both servers.
+
+A separate 16k-context check with the same final batch settings and
+GPU embeddings also reproduced the full 128-token answer on return
+to an 8,066-token prompt (8,062 reused). A changed question after
+a 2,546-token request reused 2,538 tokens. Repeating the question
+reused 2,544 tokens. Changing the system identifier reused only 498
+tokens and returned the new value. These tests check API behavior.
+They do not require a particular checkpoint storage device.
+
 ### Draft verification experiment
 
 The server keeps normal decoding. A separate benchmark uses the installed
