@@ -1381,6 +1381,14 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
             head_cur = 0;
         }
 
+        // In single-slot Neutrino the sliding window is a ring. Retain the
+        // physical reduction order when a checkpoint omitted masked cells.
+        // The ordinary availability checks below still apply to every row.
+        if (model.neutrino_native_owner && n_swa && n_seq_max == 1 && !cont &&
+                ubatch.pos && n_tokens && ubatch.pos[0] >= 0) {
+            head_cur = uint32_t(ubatch.pos[0]) % cells.size();
+        }
+
         if (n_tokens > cells.size()) {
             LLAMA_LOG_ERROR("%s: n_tokens = %d > size = %u\n", __func__, n_tokens, cells.size());
             return { };
@@ -1661,6 +1669,12 @@ uint32_t llama_kv_cache::get_n_kv(const slot_info & sinfo) const {
     for (uint32_t s = 0; s < sinfo.n_stream(); ++s) {
         const auto & cells = v_cells[sinfo.strm[s]];
 
+        // A restored ring omits masked rows. Keep the same padded attention
+        // extent after wrap so the split reduction matches fresh evaluation.
+        if (model.neutrino_native_owner && n_swa && n_seq_max == 1 &&
+                cells.seq_pos_max(0) >= int64_t(cells.size()) - 1) {
+            return cells.size();
+        }
         result = std::max(std::min(cells.size(), std::max(n_pad, GGML_PAD(cells.used_max_p1(), n_pad))), result);
     }
 
@@ -3320,7 +3334,30 @@ bool llama_kv_cache::state_read_meta(llama_io_read_i & io, uint32_t strm, uint32
                 }
             }
         } else {
-            sinfo = find_slot(ubatch, false);
+            // Saved rows follow physical order. The oldest position may
+            // occur in the middle when the live window crosses the wrap.
+            // Scatter by position only for an unambiguous single-slot ring.
+            bool ring = model.neutrino_native_owner && n_swa && n_seq_max == 1 &&
+                        !cells.get_used() && cell_count <= n_swa && cell_count <= cells.size();
+            if (ring) {
+                sinfo.resize(1);
+                sinfo.s0 = sinfo.s1 = strm;
+                sinfo.strm[0] = strm;
+                auto & rows = sinfo.idxs[0];
+                rows.reserve(cell_count);
+                for (uint32_t i = 0; i < cell_count; ++i) {
+                    const auto pos = ubatch.pos[i];
+                    const uint32_t idx = uint32_t(pos) % cells.size();
+                    if (pos < 0 || (!rows.empty() && idx <= rows.back())) {
+                        ring = false;
+                        break;
+                    }
+                    rows.push_back(idx);
+                }
+            }
+            if (!ring) {
+                sinfo = find_slot(ubatch, false);
+            }
             if (sinfo.empty()) {
                 LLAMA_LOG_ERROR("%s: failed to find %d available cells in kv cache\n", __func__,  cell_count);
                 return false;

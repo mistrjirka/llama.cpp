@@ -81,19 +81,34 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", help="Server root URL, without /v1")
     parser.add_argument("--model", help="Default is the first model listed by the server")
+    parser.add_argument("--check-replay", action="store_true",
+                        help="Require a cache hit on both follow-ups and an identical 128-token return")
     args = parser.parse_args()
     url = args.url.rstrip("/")
     model = args.model
     if not model:
         with urllib.request.urlopen(url + "/v1/models", timeout=30) as response:
             model = json.load(response)["data"][0]["id"]
-    ok = True
+    failures = []
+    fresh = None
     for case, prompt, expected in inventory():
         result = run(url, model, prompt, expected)
         print(json.dumps({"case": case, **result}), flush=True)
-        ok &= result["match"]
-    if not ok:
-        raise SystemExit("Identifier retrieval failed")
+        if not result["match"]:
+            failures.append(f"{case} identifier retrieval failed")
+        if args.check_replay:
+            if result["usage"].get("completion_tokens") != 128:
+                failures.append(f"{case} did not generate 128 tokens")
+            if case == "fresh":
+                fresh = result["answer"]
+            else:
+                stats = result["server"]
+                if not (stats.get("cache_n") or stats.get("cached_tokens")):
+                    failures.append(f"{case} did not report a cache hit")
+                if case == "return" and result["answer"] != fresh:
+                    failures.append("fresh and cached answers differ")
+    if failures:
+        raise SystemExit(", ".join(failures))
 
 
 if __name__ == "__main__":
