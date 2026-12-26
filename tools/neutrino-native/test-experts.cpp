@@ -86,7 +86,7 @@ int main(int argc, char ** argv) try {
         }
         check(cudaMemcpy(in.get(), repeated.data(), repeated.size() * sizeof(float), cudaMemcpyHostToDevice));
         for (int n = 2; n <= 15; ++n) { compare(0, n); }
-        for (int extra : { 0, 64, 65, 128, 129, 191, 192, 193 }) {
+        for (int extra : { 0, 31, 32, 33, 64, 65, 128, 129, 191, 192, 193 }) {
             compare(0, 1536 + extra);
         }
     }

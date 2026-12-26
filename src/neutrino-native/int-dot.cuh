@@ -231,7 +231,7 @@ extern "C" int n2_int_expert(const void * packed, const void * offsets, const vo
         auto * groups = static_cast<n2_group *>(workspace);
         auto s = (cudaStream_t) stream;
         if (routes > 8 && cols == 2304) {
-            group_drafts<<<1, 96, 0, s>>>((const int *) ids, routes, groups);
+            group_drafts<<<1, 128, 0, s>>>((const int *) ids, routes, groups);
             auto rc = cudaGetLastError();
             if (rc != cudaSuccess) { return int(rc); }
         }

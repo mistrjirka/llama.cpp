@@ -175,7 +175,7 @@ __global__ void decode_rows(const uint8_t * __restrict__ packed,
     }
 }
 
-template <int N, int M, int K, int RM, int RN, int Low = 0>
+template <int N, int M, int K, int RM, int RN, int Low, bool compact>
 __global__ void prefill_dot(const uint8_t *    packed,
                             const int64_t *    offsets,
                             const int8_t *     rates,
@@ -214,6 +214,12 @@ __global__ void prefill_dot(const uint8_t *    packed,
     };
 
     __shared__ TileStorage scratch;
+    // Fetch the unrotated tuples once, alongside the scalar dictionary.
+    // The existing barrier below protects both tables.
+    __shared__ uint32_t tuples[1024];
+    if constexpr (compact) {
+        for (int q = tid; q < 1024; q += blockDim.x) { tuples[q] = codes[q]; }
+    }
     __shared__ float       dict[256];
     __shared__ int         ids[N];
     for (int i = tid; i < 256; i += blockDim.x) {
@@ -280,7 +286,14 @@ __global__ void prefill_dot(const uint8_t *    packed,
             for (int i = 0; i < Areg; i++) {
                 auto     p     = cache + ((tid + threads * i) / 4) * words + word;
                 unsigned state = __funnelshift_l(p[1], p[0], bit & 31) >> 16;
-                code[i]        = codes[state];
+                if constexpr (compact) {
+                    const unsigned idx = n2_index(state);
+                    const unsigned raw = tuples[idx & 1023];
+                    const unsigned mask = (((idx >> 10) & 15u) * 0x10204080u) & 0x80808080u;
+                    code[i] = __funnelshift_r(raw, raw, (idx >> 14)*8) ^ mask;
+                } else {
+                    code[i] = codes[state];
+                }
             }
         };
         // Stage each compressed row once instead of rereading overlapping
@@ -364,7 +377,8 @@ extern "C" int n2_aligned_dot(const void * packed,
                               int          cols,
                               int          routes,
                               void *       workspace,
-                              void *       stream) {
+                              void *       stream,
+                              bool         compact) {
     auto s    = (cudaStream_t) stream;
     auto idx  = static_cast<const int *>(ids);
     bool gate = cols == 2304;
@@ -397,22 +411,37 @@ extern "C" int n2_aligned_dot(const void * packed,
             }
             group_routes_warp<<<32, 128, 0, s>>>(idx, routes, lists, groups, count, width);
         }
-#define N2_PREFILL(N, M, K, RM, RN, L)                                                         \
-    prefill_dot<N, M, K, RM, RN, L>                                                            \
+#define N2_PREFILL(N, M, K, RM, RN, L, C)                                                         \
+    prefill_dot<N, M, K, RM, RN, L, C>                                                            \
         <<<dim3(2304 / M, 128 + (routes + width - 1) / width), M * N / (8 * RM * RN), 0, s>>>( \
             N2_BANK_ARGS, (const uint4 *) x, (float *) y, lists, groups, count, cols, routes)
         // Every group is evaluated by exactly one kernel. The last group
         // for an expert can be much smaller than the selected maximum.
-        if (width == 192) {
-            N2_PREFILL(192, 64, 16, 2, 6, 128);
-        }
-        if (width >= 128) {
-            N2_PREFILL(128, 64, 16, 2, 4, 64);
-        }
-        if (width >= 64) {
-            N2_PREFILL(64, 64, 16, 2, 2, 0);
+        if (compact) {
+            if (width == 192) {
+                N2_PREFILL(192, 64, 16, 2, 6, 128, true);
+            }
+            if (width >= 128) {
+                N2_PREFILL(128, 64, 16, 2, 4, 64, true);
+            }
+            if (width >= 64) {
+                N2_PREFILL(64, 64, 16, 2, 2, 32, true);
+                N2_PREFILL(32, 32, 16, 2, 1, 0, true);
+            } else {
+                N2_PREFILL(16, 32, 16, 2, 1, 0, true);
+            }
         } else {
-            N2_PREFILL(16, 32, 16, 2, 1, 0);
+            if (width == 192) {
+                N2_PREFILL(192, 64, 16, 2, 6, 128, false);
+            }
+            if (width >= 128) {
+                N2_PREFILL(128, 64, 16, 2, 4, 64, false);
+            }
+            if (width >= 64) {
+                N2_PREFILL(64, 64, 16, 2, 2, 0, false);
+            } else {
+                N2_PREFILL(16, 32, 16, 2, 1, 0, false);
+            }
         }
 #undef N2_PREFILL
     }

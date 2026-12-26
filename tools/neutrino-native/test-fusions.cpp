@@ -35,6 +35,15 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
     ggml_build_forward_expand(graph, sinks);
     save(ggml_sub(ctx, ggml_mul_mat(ctx, weights, features), sinks));
 
+    // Include a full prompt tile and an odd length on the fallback path.
+    const int columns = 24*(dependent_v ? 65 : 64);
+    auto * prompt = input(16, columns);
+    auto * offsets = ggml_reshape_2d(ctx, input(columns), 1, columns);
+    auto * padded = ggml_pad(ctx, input(16, 1024), 0, 1, 0, 0);
+    ggml_build_forward_expand(graph, prompt);
+    ggml_build_forward_expand(graph, offsets);
+    save(ggml_sub(ctx, ggml_mul_mat(ctx, padded, prompt), offsets));
+
     save(clip(ggml_mul(ctx, input(128, 24), input(128, 24))));
     auto * k = clip(ggml_reshape_2d(ctx, input(1024), 128, 8));
     // A dependent reshape must read the computed key, so it cannot use

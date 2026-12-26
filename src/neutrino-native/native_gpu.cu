@@ -29,7 +29,7 @@ extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,
 extern "C" int n2_rotate_int8(const void*,const void*,const void*,void*,int,int,bool,void*);
 extern "C" int n2_activate_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_compact_rotate(const void*,const void*,const void*,void*,int,int,void*);
-extern "C" int n2_aligned_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,void*,void*);
+extern "C" int n2_aligned_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,void*,void*,bool);
 
 extern "C" int n2_int_expert(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,n2_decode_mode,void*,void*);
 
@@ -224,6 +224,9 @@ static bool make_decode_tables(const std::vector<float> & model, bool fast,
         }
     }
     if (fast) {
+        // Keep rotation zero in sign-magnitude form for exact prompt
+        // products. The integer representation loses the sign of zero.
+        const std::vector<uint32_t> exact(bytes.begin(), bytes.begin() + 1024);
         for (uint32_t & word : bytes) {
             uint32_t biased = 0;
             for (int j = 0; j < 4; ++j) {
@@ -232,6 +235,7 @@ static bool make_decode_tables(const std::vector<float> & model, bool fast,
             }
             word = biased;
         }
+        bytes.insert(bytes.end(), exact.begin(), exact.end());
     }
     return true;
 }
@@ -331,7 +335,22 @@ struct GpuExperts::Impl {
       integer_batch(n)) {
       rc = n2_int_expert(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, decode_codes.p, decode_dict.p, in.p,
                          s.ids.p, out.p, b.C, n, decode_mode, s.group_work.p, (void *)s.stream);
-  } else if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
+  } else if (aligned) {
+      // Only the validated SM86 codebook supports the 1024-tuple layout.
+      const bool compact = decode_mode != n2_decode_mode::legacy;
+      const auto * raw = compact ? decode_codes.as<uint32_t>() + (decode_mode == n2_decode_mode::int8 ? 4096 : 0)
+                                 : codes.as<uint32_t>();
+      const void * values = compact ? decode_dict.p : dict.p;
+      if (compact && n < 128) {
+          // Reuse coefficients across up to three routes without changing
+          // the per-lane FMA order for batches below the tensor-core cutoff.
+          rc = n2_int_expert(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, raw, values, in.p,
+                             s.ids.p, out.p, b.C, n, n2_decode_mode::exact, s.group_work.p, (void *)s.stream);
+      } else {
+          rc = n2_aligned_dot(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, raw, values, in.p,
+                              s.ids.p, out.p, b.C, n, s.group_work.p, (void *)s.stream, compact);
+      }
+  }
   else if(n>=128){
    if(lossless_lut&&n>=512)rc=native_trellis_grouped_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
    else rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);

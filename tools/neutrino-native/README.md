@@ -1508,3 +1508,78 @@ builds evicted the checkpoint at 100,657 for the one at 100,659.
 Peak sampled GPU use was 10,861 MiB in both runs. All six responses
 matched the previous build, and the verification test matched all
 384 serial score vectors after partial rollback.
+
+### Prompt expert lookup and relative bias on SM86
+
+Use the verified 1,024 tuples for prompt products too. Each GPU block
+loads one 4 KiB copy into shared memory. The original state selects a
+tuple, a byte rotation and four sign bits. Keep the signs on zero and
+the original BF16 conversion. Integer decode now retains an extra
+4 KiB of sign-magnitude data on the GPU, uploaded once at model load.
+The default exact path already has this table. The legacy path keeps
+the full lookup. Rebuild both native_gpu.cu and packed_dot.cu together
+because the internal n2_aligned_dot call now passes the layout flag.
+
+For fewer than 16 prompt tokens, the exact kernel shares coefficients
+across up to three routes. The group builder now handles up to 120
+routes. This leaves integer single-token decoding and serial verification
+dispatch in place. Larger prompts keep the tensor-core accumulation
+order. A group of 32 routes or fewer now uses a smaller tile when
+the maximum is 64 or more. At 8k this added 384 launches during
+prompt evaluation. Generation stayed at 1,480 launches per token.
+
+For 2,048 input tokens the original expert test took 120.5 ms for
+six layers. Staging the table took 105.1 ms. Reducing the largest
+kernel from 163 registers to 119 or 94 by halving the tile height
+took 114.8 and 117.8 ms respectively. The selected kernel uses 163
+registers per thread, up from 154, and 23,584 bytes of shared memory
+per block. The 128-route kernel dropped from 122 to 116 registers.
+The new specializations had zero spill loads and stores.
+
+For the 1,025 relative-position bias rows, 128 threads process 16
+columns at a time. The first block writes the padded row. The original
+kernel handles incomplete tiles and other shapes. The new path uses
+54 registers per thread versus 46. The extended fusion test compared
+15,560,160 bytes, including both paths. The expert test matched 151
+full outputs including repeated routes around the 32-route boundary.
+
+| Traced prompt work, ms | Previous | Compact lookup | With updated bias |
+|---|---:|---:|---:|
+| 257 tokens, expert products | 784 | 482 | 481 |
+| 2,059 tokens, expert products | 1,512 | 1,000 | 1,002 |
+| 8,066 tokens, expert products | 3,990 | 3,194 | 3,193 |
+| 8,066 tokens, relative bias | 262 | 259 | 138 |
+| 8,066 tokens, client time to first token | 8,372 | 7,546 | 7,426 |
+
+With the new build the 8k trace still spent 327 ms on conversion,
+copies and concatenation kernels. FP32 to BF16 casts cost 124 ms and
+two noncontiguous concatenation kernels cost 153 ms together. The
+trace recorded 167 ms in gaps longer than 1 ms. Gaps near GPU copies
+include host scheduling and dependencies. They do not measure the
+time that asynchronous checkpointing could save. Request PCIe byte
+counts matched the previous traces at all three prompt lengths.
+
+The same RTX 3060 served the untraced sequence with the rebuilt
+native GPU, packed product, normalization and Inkling CUDA modules
+loaded over the existing server libraries. The 101,376-token context,
+2,048-token batches, GPU embeddings, integer decode, 4-bit global cache,
+one slot and checkpoint settings were unchanged. Drafting and the RAM
+prompt store were off. The table uses tokens per second. Each result
+is one fresh request. The earlier Fermion compact run used the same
+text and one fewer token. First requests include runtime setup, so the
+short result does not establish a steady-state lead.
+
+| Prompt length | Previous prompt | New prompt | Fermion prompt | New generation | Fermion generation |
+|---:|---:|---:|---:|---:|---:|
+| 257 | 235.80 | 327.58 | 268.63 | 48.12 | 51.64 |
+| 2,059 | 740.55 | 914.30 | 1,039.92 | 46.56 | 50.27 |
+| 8,066 | 966.82 | 1,091.15 | 1,161.60 | 45.56 | 49.14 |
+| 99,613 | 834.49 | 908.48 | 931.67 | 34.94 | 37.78 |
+
+At 100k the first token arrived at 109.745 s, down from 119.474 s.
+Fermion took 107.117 s. Editing the end reused 99,609 tokens and
+evaluated 1,052 with 2.034 s to first token. Returning to the original
+evaluated four with 0.284 s to first token. Both builds replaced the
+same checkpoint at 100,657. The six completions matched byte for byte.
+All 384 rollback score vectors matched serial execution. Peak sampled
+VRAM stayed at 10,861 MiB.

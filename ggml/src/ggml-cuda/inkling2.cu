@@ -609,6 +609,37 @@ static __global__ void rel_bias_f32(const float * w, const float * r, const floa
     }
 }
 
+// A full block handles 128 bias rows and 16 columns. The padded
+// row has zero weights, so store its sink directly from the first
+// block. Keep each dot in the same k order as rel_bias_f32.
+static __global__ void inkling_prompt_bias(const float * w, const float * r, const float * s,
+                                          float * dst, const int64_t ncols) {
+    const int tid = threadIdx.x;
+    const int row = blockIdx.x*128 + tid;
+    __shared__ float features[16][16];
+    __shared__ float sinks[16];
+    float weight[16];
+#pragma unroll
+    for (int k = 0; k < 16; ++k) { weight[k] = w[row*16 + k]; }
+    for (int64_t col = blockIdx.y*16; col < ncols; col += gridDim.y*16) {
+        __syncthreads();
+        features[tid/16][tid%16] = r[col*16 + tid];
+        features[8 + tid/16][tid%16] = r[col*16 + 128 + tid];
+        if (tid < 16) { sinks[tid] = s[col + tid]; }
+        __syncthreads();
+#pragma unroll
+        for (int c = 0; c < 16; ++c) {
+            float sum = 0.0f;
+#pragma unroll
+            for (int k = 0; k < 16; ++k) { sum += weight[k]*features[c][k]; }
+            dst[(col + c)*1025 + row] = sum - sinks[c];
+        }
+        if (blockIdx.x == 0 && tid < 16) {
+            dst[(col + tid)*1025 + 1024] = 0.0f - sinks[tid];
+        }
+    }
+}
+
 void ggml_cuda_op_rel_bias(ggml_backend_cuda_context & ctx, const ggml_tensor * w, const ggml_tensor * r, const ggml_tensor * s,
         ggml_tensor * dst) {
     GGML_ASSERT(w->type == GGML_TYPE_F32 && r->type == GGML_TYPE_F32 && s->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
@@ -622,6 +653,13 @@ void ggml_cuda_op_rel_bias(ggml_backend_cuda_context & ctx, const ggml_tensor * 
     const int  block_size = 64;
     // grid.y at most the SM count, so with more column tiles than SMs a block reuses the weights in its registers across tiles
     const int  nsm        = ggml_cuda_info().devices[ctx.device].nsm;
+    if (K == 16 && nrows == 1025 && w->ne[1] == 1024 && ncols >= 1024 && ncols % 16 == 0 &&
+            ggml_cuda_info().devices[ctx.device].cc == GGML_CUDA_CC_AMPERE_GA10X) {
+        const ggml_cuda_kernel_launch_params params(dim3(8, nsm*2), dim3(128), 0, ctx.stream());
+        ggml_cuda_kernel_launch(inkling_prompt_bias, params, (const float *) w->data,
+                (const float *) r->data, (const float *) s->data, (float *) dst->data, ncols);
+        return;
+    }
     const dim3 grid((nrows + block_size - 1)/block_size, (unsigned) std::min<int64_t>((ncols + REL_BIAS_COLS - 1)/REL_BIAS_COLS, nsm), 1);
 
     const ggml_cuda_kernel_launch_params params(grid, dim3(block_size, 1, 1), 0, ctx.stream());
