@@ -579,6 +579,31 @@ public:
         return pos[i];
     }
 
+    // Each sequence indexes at most one entry per occupied cell. Equal counts
+    // prove membership for every key, including cells shared by sequences.
+    template<typename T>
+    bool try_fill_causal_mask(T * dst, uint32_t n, llama_seq_id seq_id, llama_pos lower, llama_pos query,
+                              T keep, T drop) const {
+        assert(n <= pos.size());
+        assert(lower >= 0 && lower <= query);
+        const uint32_t count = get_used();
+        if (seq_n_cells(seq_id) != count) {
+            return false;
+        }
+        // A dense prefix ending at or before the query needs only two fills.
+        if (lower == 0 && used_max_p1() == count && seq_pos_max(seq_id) <= query) {
+            const uint32_t valid = std::min(n, count);
+            std::fill_n(dst, valid, keep);
+            std::fill(dst + valid, dst + n, drop);
+        } else {
+            // Empty slots have position -1 and remain masked after edits or wrap.
+            for (uint32_t j = 0; j < n; ++j) {
+                dst[j] = pos[j] >= lower && pos[j] <= query ? keep : drop;
+            }
+        }
+        return true;
+    }
+
     // Fill a contiguous row of clipped relative distances. For a nonnegative
     // query and cell position, unsigned subtraction maps future cells above
     // INT32_MAX. This avoids signed overflow and permits 32-bit SIMD.

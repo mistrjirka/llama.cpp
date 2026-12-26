@@ -493,7 +493,14 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
 
     const auto * compact = static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(ip);
     if (compact) {
-        cur = ggml_cont(ctx0, ggml_cast(ctx0, cur, GGML_TYPE_F32));
+        // Compact experts read contiguous F32. Keep an existing compatible input
+        // in place, including the reference rounding above.
+        if (cur->type != GGML_TYPE_F32) {
+            cur = ggml_cast(ctx0, cur, GGML_TYPE_F32);
+        }
+        if (!ggml_is_contiguous(cur)) {
+            cur = ggml_cont(ctx0, cur);
+        }
         const auto cpu_fun = [](ggml_tensor * dst, const ggml_tensor * src, int ith, int nth, void * ud) {
             const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
             // CPU custom op receives the full threadpool count; only worker 0 writes the result.

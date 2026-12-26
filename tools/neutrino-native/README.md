@@ -1692,3 +1692,55 @@ At 100k the first token arrived in 105.294 s. The edit and replay
 both reused 99,609 tokens and processed 1,052 and four respectively
 (1.962 and 0.278 s to first token). All six distinct saved responses
 matched the previous build. All 384 rollback comparisons passed.
+
+### Expert inputs and single-token mask preparation on RTX 3060
+
+The compact expert callback needs contiguous F32 input. The original
+graph converted F32 to F32 and made the contiguous result contiguous
+again. Passing compatible rows directly removed two 9,216-byte GPU
+copies per layer. At 8k the trace went from 97 to one device copy per
+generated token (0.096 to 0.003 ms). The remaining copy contains the
+unpadded vocabulary. The trace with the direct input and position scan
+matched the previous PCIe counts for both stages at 257, 2,059 and
+8,066 tokens. No rounding boundary was removed.
+
+For a single causal query, the number of cells belonging to the
+sequence can prove that all occupied slots belong to it. This lets
+the CPU skip each slot's sequence bitset. If a global prefix has no
+holes and no future keys, fill the visible prefix and masked suffix
+directly. Otherwise compare positions, including empty slots and the
+lower bound of a standard sliding window. Indirect rows, mixed cache
+ownership, 2D positions and ALiBi retain the previous path. This mask
+optimization is in the shared KV cache. Only Neutrino was benchmarked.
+The extended test-kv-indexed-remove covers holes, shared cells, wrap,
+future positions and fallback. A differential test of 15,360 F16/F32
+masks matched the previous implementation.
+
+With the direct input and position scan, setting GGML_CUDA_GRAPH_CHUNK_SIZE
+to zero reduced CPU graph launch time at 8k from about 54 to 11 us per
+generated token. Server generation medians over three fresh requests
+were 46.01 tokens/s at the default and 45.97 for one graph. The default
+was retained. CUDA activity profiling increased measured launch time
+substantially, so these CPU times use only host timing around calls.
+
+Final staged server test against 36a42e6, integer decode and KV4,
+drafting and the host prompt store off, in-slot checkpoints retained.
+The table reports server tokens/s for 128-token completions. The 8k
+row uses the median of three uncached requests. Others are single runs.
+
+| Tokens | Previous prompt | Updated prompt | Previous generation | Updated generation |
+|---:|---:|---:|---:|---:|
+| 257 | 331.48 | 333.92 | 48.20 | 48.58 |
+| 2,059 | 956.01 | 965.73 | 46.76 | 47.17 |
+| 8,066 | 1,150.77 | 1,158.42 | 45.68 | 45.96 |
+| 99,613 | 947.02 | 951.49 | 35.06 | 35.62 |
+
+Median complete 8k request time fell from 9.799 to 9.739 s. At 100k
+the first token arrived in 104.797 s and the request took 108.365 s.
+A separate baseline with the same CPU timers measured 35.06 tokens/s
+at 100k. Mask preparation fell from 329 to 15 us per token there.
+Peak sampled memory for the repeated sequence was 10,859 MiB versus
+10,877 MiB previously. The edit and replay reused 99,609 tokens,
+processed 1,052 and four, and took 1.952 and 0.269 s to first token.
+All saved responses matched and the rollback verifier passed 384
+full score comparisons.

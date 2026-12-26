@@ -19,7 +19,46 @@ static void equal(const llama_kv_cells&a,const llama_kv_cells&b){
  for(int s=0;s<8;++s){check(a.seq_pos_min(s)==b.seq_pos_min(s));check(a.seq_pos_max(s)==b.seq_pos_max(s));
  for(int p:{0,1,17,31,63,100}){check(a.seq_pos_idx(s,p)==b.seq_pos_idx(s,p));check(a.seq_pos_tok_le(s,p)==b.seq_pos_tok_le(s,p));}}
 }
+static void check_masks() {
+    llama_kv_cells cells;
+    cells.resize(64);
+    auto verify = [&](uint32_t n, llama_pos lower, llama_pos query, bool expected) {
+        uint16_t mask[64];
+        std::fill_n(mask, 64, 42);
+        const bool filled = cells.try_fill_causal_mask<uint16_t>(mask, n, 0, lower, query, 0, 0xfc00);
+        if (filled != expected) {
+            throw std::runtime_error("incorrect single-sequence mask selection");
+        }
+        for (uint32_t i = 0; i < 64; ++i) {
+            const bool visible = !cells.is_empty(i) && cells.seq_has(i, 0) &&
+                                 cells.pos_get(i) >= lower && cells.pos_get(i) <= query;
+            const uint16_t want = !filled || i >= n ? 42 : visible ? 0 : 0xfc00;
+            if (mask[i] != want) {
+                throw std::runtime_error("single-sequence mask differs from cell scan");
+            }
+        }
+    };
+    verify(64, 0, 0, true);
+    for (uint32_t i = 0; i < 48; ++i) {
+        cells.pos_set(i, i);
+        cells.seq_add(i, 0);
+        if (i < 16) { cells.seq_add(i, 1); }
+    }
+    verify(64, 0, 47, true);
+    verify(16, 0, 47, true);
+    verify(64, 0, 34, true);
+    verify(64, 20, 35, true);
+    cells.rm(22);
+    verify(64, 0, 47, true);
+    cells.pos_set(22, 48);
+    cells.seq_add(22, 1);
+    verify(64, 0, 48, false);
+    cells.seq_add(22, 0);
+    verify(64, 41, 48, true);
+}
+
 int main(){try{
+ check_masks();
  std::mt19937 rng(617314);uint64_t removes=0;
  for(int trial=0;trial<100;++trial){llama_kv_cells a,b;const unsigned N=32+rng()%225;a.resize(N);b.resize(N);
  for(int step=0;step<1000;++step){unsigned i=rng()%N;int s=rng()%8;unsigned op=rng()%8;

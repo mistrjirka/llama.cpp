@@ -2171,6 +2171,19 @@ static void set_input_attn_mask_impl(const args_set_input_attn_mask & args, T * 
     const T mask_keep = llama_cast<T>(0.0f);
     const T mask_drop = llama_cast<T>(-INFINITY);
 
+    if constexpr (causal && !is_2d && !alibi) {
+        if (ubatch->n_tokens == 1 && !rows_all && ubatch->pos[0] >= 0 &&
+                (!swa || (swa_type == LLAMA_SWA_TYPE_STANDARD && n_swa > 0 && n_swa <= INT32_MAX))) {
+            const llama_seq_id seq_id = ubatch->seq_id[0][0];
+            const auto & cells = v_cells.at(seq_to_stream[seq_id]);
+            const llama_pos query = ubatch->pos[0];
+            const llama_pos lower = swa ? std::max(0, query - int32_t(n_swa) + 1) : 0;
+            if (cells.try_fill_causal_mask(data, n_kv, seq_id, lower, query, mask_keep, mask_drop)) {
+                return;
+            }
+        }
+    }
+
     // the min position in the batch for each sequence
     llama_pos seq_pos_min[LLAMA_MAX_SEQ];
     std::fill(seq_pos_min, seq_pos_min + LLAMA_MAX_SEQ, INT32_MAX);
