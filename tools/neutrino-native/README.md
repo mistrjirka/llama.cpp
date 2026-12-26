@@ -1583,3 +1583,61 @@ evaluated four with 0.284 s to first token. Both builds replaced the
 same checkpoint at 100,657. The six completions matched byte for byte.
 All 384 rollback score vectors matched serial execution. Peak sampled
 VRAM stayed at 10,861 MiB.
+
+### Avoiding full prompt copies on the RTX 3060
+
+The four-tap convolution can read the original token rows directly.
+Before any block overwrites its input or the recurrent state, a separate
+launch saves the preceding three inputs per 16-token tile. These use
+part of the existing concatenation buffer. Its allocation is unchanged.
+The second launch computes the convolution, adds the input, applies the
+scale and optionally adds the residual. Only the last tile updates
+state. The fast path checks buffer overlap and handles one sequence,
+one state slot and 1,024 or 2,304 channels with static weights. Other
+cases retain the previous dispatch.
+
+The controller now reads two strided rows and normalizes them directly
+into the input to the matrix multiplication. The SM86 test exposed a
+rounding difference when the compiler chose the first square to round.
+The reference rounds y first and accumulates x, z and w with fused
+multiply-adds. The new kernel explicitly uses that order. The extended
+fusion probe checks the strided rows, in-place outputs, complete and
+partial tiles and saved recurrent state. All 22,050,272 bytes matched.
+
+| 8,066-token prompt, traced | Before | Updated |
+|---|---:|---:|
+| Client time to first token, seconds | 7.396 | 7.034 |
+| GPU busy time, seconds | 7.184 | 6.805 |
+| Kernel launches | 25,533 | 22,589 |
+| Conversion and concatenation kernels, ms | 327 | 175 |
+| GPU gaps, ms | 180 | 196 |
+
+Of 768 long convolutions, 704 took the tiled path. Saving edges used
+22 registers per thread and the convolutions used 28 or 32. The
+controller normalization used 18 and the four-row depth mix used 56
+instead of 72. No compiler spills were reported for these paths.
+The 257, 2,059 and 8,066-token traces matched the earlier PCIe byte
+counts for both prompt processing and generation. No asynchronous
+checkpoint transfer or extra persistent conversion cache was added.
+
+The untraced sequence used the same staged server setup as the previous
+prompt experiment, replacing the Inkling CUDA module. Each row is a
+single uncached prompt and a 128-token completion. The earlier Fermion
+compact measurements used one fewer prompt token. Rates are tokens/s.
+
+| Prompt length | Previous prompt | New prompt | Fermion prompt | New generation | Fermion generation |
+|---:|---:|---:|---:|---:|---:|
+| 257 | 327.58 | 334.05 | 268.63 | 48.06 | 51.64 |
+| 2,059 | 914.30 | 963.22 | 1,039.92 | 46.56 | 50.27 |
+| 8,066 | 1,091.15 | 1,152.01 | 1,161.60 | 45.46 | 49.14 |
+| 99,613 | 908.48 | 946.52 | 931.67 | 34.90 | 37.78 |
+
+At 100k the first token arrived at 105.340 s versus 109.745 s before
+and 107.117 s in the earlier Fermion run. Repeat paired runs before
+assuming the small differences at 8k or 100k will persist. The shortest
+request includes setup. Generation changed by less than 0.1 token/s
+at every size. A prompt edit reused 99,609 tokens and processed 1,052
+with 1.957 s to first token. Returning to the original reused 99,609
+and processed four in 0.268 s to first token. All six answers matched
+the previous build. The rollback test matched 384 full score vectors.
+Peak sampled GPU use remained 10,861 MiB.

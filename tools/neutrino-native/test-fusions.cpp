@@ -28,6 +28,29 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
         return ggml_scale(ctx, ggml_l2_norm(ctx, x, 1.5f), 1.5f);
     };
 
+    // Two differently strided rows feed the controller normalization.
+    // Probe a partial tile and exact tile boundaries, including the state
+    // stored for use by the next batch.
+    const int tokens = dependent_v ? 129 : 128;
+    const int channels = dependent_v ? 2304 : 1024;
+    auto * left = ggml_view_3d(ctx, input(4608, tokens), 2304, 1, tokens, 2304*4, 4608*4, 2304*4);
+    auto * right = ggml_view_3d(ctx, input(6912, tokens), 2304, 1, tokens, 2304*4, 6912*4, 0);
+    save(ggml_rms_norm(ctx, ggml_concat(ctx, left, right, 1), 1e-6f));
+
+    auto * history = input(3*channels);
+    auto * current = input(channels, tokens);
+    auto * taps = input(4, channels);
+    auto * past = ggml_view_3d(ctx, history, 3, channels, 1, 3*4, 3*channels*4, 0);
+    auto * seq = ggml_transpose(ctx, ggml_reshape_3d(ctx, current, channels, tokens, 1));
+    auto * joined = ggml_concat(ctx, past, seq, 0);
+    auto * tail = ggml_view_3d(ctx, joined, 3, channels, 1, joined->nb[1], joined->nb[2], tokens*4);
+    auto * cell = ggml_view_1d(ctx, history, 3*channels, 0);
+    save(ggml_cpy(ctx, tail, cell));
+    auto * conv = ggml_reshape_2d(ctx, ggml_ssm_conv(ctx, joined, taps), channels, tokens);
+    auto * scaled = ggml_scale(ctx, ggml_add(ctx, current, conv), 0.4472136f);
+    auto * result = dependent_v ? ggml_add(ctx, input(channels, tokens), scaled) : scaled;
+    save(result);
+
     auto * features = clip(ggml_mul(ctx, input(16, 24), input(16)));
     auto * sinks = ggml_reshape_2d(ctx, input(24), 1, 24);
     auto * weights = ggml_pad(ctx, input(16, 1024), 0, 1, 0, 0);
@@ -100,6 +123,8 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
         }
         ggml_backend_tensor_set(w, data.data(), 0, ggml_nbytes(w));
     }
+    void * conv_storage = result->data;
+    result->data = dependent_v ? result->src[0]->data : current->data;
     void * original = value->data;
     if (dependent_v) { value->data = key_input->data; }
     const int64_t key_row = 3, val_row = 1;
@@ -113,6 +138,7 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
         ggml_backend_tensor_get(t, data.data(), 0, data.size());
         GGML_ASSERT(fwrite(data.data(), 1, data.size(), output) == data.size());
     }
+    result->data = conv_storage;
     value->data = original;
     ggml_backend_buffer_free(buffer);
     ggml_free(ctx);

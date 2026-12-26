@@ -389,7 +389,7 @@ void ggml_cuda_op_depth_mix(ggml_backend_cuda_context & ctx, const ggml_tensor *
         ((uintptr_t) stack->data | (uintptr_t) cur->data | (uintptr_t) query->data | (uintptr_t) dst->data) % 16 == 0;
     auto kernel = use_vec4 ? depth_mix_f32<block_size, 4> : depth_mix_f32<block_size, 1>;
 
-    if (T == 1 && use_vec4 && ggml_cuda_info().devices[ctx.device].cc == GGML_CUDA_CC_AMPERE_GA10X) {
+    if (use_vec4 && ggml_cuda_info().devices[ctx.device].cc == GGML_CUDA_CC_AMPERE_GA10X) {
         if (B <= 4) { kernel = depth_mix_f32<block_size, 4, 4>; }
     }
     const ggml_cuda_kernel_launch_params params(grid, dim3(block_size, 1, 1), 0, ctx.stream());
@@ -1000,7 +1000,7 @@ static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * cuda_ctx, gg
 
 // short conv: CONCAT(past, cur^T) -> the state store -> SSM_CONV -> RESHAPE -> [taps] -> ADD(cur) -> SCALE [-> ADD]
 // each tap: VIEW(x) -> TRANSPOSE -> CONT -> RESHAPE, [RESHAPE(dyn)], VIEW(dyn) -> MUL -> RESHAPE -> ADD
-static int inkling_match_short_conv(ggml_cgraph * cgraph, int i, ggml_cuda_short_conv_args & args) {
+static int inkling_match_short_conv(ggml_cgraph * cgraph, int i, ggml_cuda_short_conv_args & args, float ** edges = nullptr) {
     // the subgraph nodes: 5 for the concat, state store and conv, 7 per tap, 3 for the adds and the scale
     constexpr int MAX_NODES = 8 + 7*GGML_CUDA_SHORT_CONV_MAX_K;
 
@@ -1225,18 +1225,27 @@ static int inkling_match_short_conv(ggml_cgraph * cgraph, int i, ggml_cuda_short
         return 0;
     }
 
-    // the kernel reads past, cur, w, the taps and the residual and writes the state and dst. a thread reads the residual
-    // and cur at a token right before it writes dst there, so dst may be either of them in place when one thread has
-    // the whole sequence; any other overlap is rejected
+    // A residual may be overwritten at the same index after its read.
+    // Overwriting the input also requires preserving the earlier samples.
     const bool cur_in_place = cur->data == dst->data;
-    // one thread runs the whole sequence of a channel, so it reads all its inputs before it writes any output
-    const bool one_run      = cur_in_place || Ts <= 8;
-    // with the recurrent states read in place from the cache, past is the cell itself: a thread reads the K - 1 past
-    // values of its channel into registers before it stores the new ones at the same addresses, so the exact alias is
-    // safe when one thread has the whole sequence
-    const bool past_is_cell = one_run && kw == 1 && past->data == cell->data &&
+    const bool one_run = cur_in_place || Ts <= 8;
+    // The full input and its three preceding samples may both be
+    // overwritten. Snapshot all tile boundaries on the same stream
+    // before starting any output stores. Only use the concat buffer
+    // if it is disjoint from all live inputs and both outputs.
+    bool tiled = edges && Ts > 64 && Ts <= 8192 && K == 4 && S == 1 && kw == 1 && !dyn &&
+                 (C == 1024 || C == 2304) && ch_s == 3 && past->nb[1] == 3*sizeof(float);
+    if (tiled) {
+        for (const ggml_tensor * src : { past, cur, w, resid, cell, (const ggml_tensor *) dst }) {
+            if (src && ggml_cuda_tensors_overlap(cc, src)) { tiled = false; break; }
+        }
+    }
+    if (cur_in_place && Ts > 64 && !tiled) { return 0; }
+    // With one run the thread reads the old cell before updating it.
+    // With multiple tiles the first launch saves the old cell instead.
+    const bool past_is_cell = (one_run || tiled) && kw == 1 && past->data == cell->data &&
         past->nb[1] == (size_t) ch_s*sizeof(float) && past->nb[2] == (size_t) seq_s*sizeof(float);
-    if ((cur_in_place && Ts > 64) || (!cur_in_place && ggml_cuda_tensors_overlap(cur, dst)) ||
+    if ((!cur_in_place && ggml_cuda_tensors_overlap(cur, dst)) ||
         (resid && resid->data != dst->data && ggml_cuda_tensors_overlap(resid, dst)) ||
         ggml_cuda_tensors_overlap(cell, dst) || (resid && ggml_cuda_tensors_overlap(resid, cell))) {
         return 0;
@@ -1255,6 +1264,7 @@ static int inkling_match_short_conv(ggml_cgraph * cgraph, int i, ggml_cuda_short
         return 0;
     }
 
+    if (tiled) { *edges = (float *) cc->data; }
     args.past         = (const float *) past->data;
     args.past_s1      = past->nb[1]/sizeof(float);
     args.past_s2      = past->nb[2]/sizeof(float);
@@ -1307,10 +1317,65 @@ static bool inkling_conv_independent(const ggml_cuda_short_conv_args & a, const 
     return !touches(a.dst, 1024) && !touches(a.state, 3072);
 }
 
+// Adjacent tiles share three input samples. Save only these boundaries
+// before overwriting either the input vector or its recurrent state.
+static constexpr int prompt_tile = 16;
+
+static __global__ void inkling_save_edges(ggml_cuda_short_conv_args a, float * edges) {
+    const int c = blockIdx.x*blockDim.x + threadIdx.x;
+    const int t = blockIdx.y*prompt_tile;
+#pragma unroll
+    for (int j = 0; j < 3; ++j) {
+        edges[(blockIdx.y*3+j)*a.C+c] = t ? a.cur[(t-3+j)*a.C+c] : a.past[3*c+j];
+    }
+}
+
+template<bool residual>
+static __global__ void inkling_prompt_conv(ggml_cuda_short_conv_args a, const float * edges) {
+    const int c = blockIdx.x*blockDim.x + threadIdx.x;
+    const int t = blockIdx.y*prompt_tile;
+    const float * edge = edges + blockIdx.y*3*a.C+c;
+    float x0 = edge[0], x1 = edge[a.C], x2 = edge[2*a.C];
+    const float * w = a.w + 4*c;
+#pragma unroll 4
+    for (int j = 0; j < prompt_tile; ++j) {
+        if (t+j >= a.Ts) { break; }
+        const int i = (t+j)*a.C+c;
+        const float x3 = a.cur[i];
+        float y = 0.0f;
+        y += x0*w[0];
+        y += x1*w[1];
+        y += x2*w[2];
+        y += x3*w[3];
+        float o = a.scale*__fadd_rn(x3, y) + a.bias;
+        if constexpr (residual) { o = __fadd_rn(a.res[i], o); }
+        a.dst[i] = o;
+        x0 = x1;
+        x1 = x2;
+        x2 = x3;
+    }
+    if (blockIdx.y + 1 == gridDim.y) {
+        a.state[3*c] = x0;
+        a.state[3*c+1] = x1;
+        a.state[3*c+2] = x2;
+    }
+}
+
 static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
     ggml_cuda_short_conv_args a = {};
-    const int n = inkling_match_short_conv(graph, i, a);
+    const bool tiled = ggml_cuda_info().devices[ctx->device].cc == GGML_CUDA_CC_AMPERE_GA10X &&
+                       ctx->stream_context().concurrent_events.empty();
+    float * edges = nullptr;
+    const int n = inkling_match_short_conv(graph, i, a, tiled ? &edges : nullptr);
     if (!n) { return 0; }
+    if (edges) {
+        const dim3 grid(a.C/128, (a.Ts + prompt_tile-1)/prompt_tile);
+        const ggml_cuda_kernel_launch_params params(grid, dim3(128), 0, ctx->stream());
+        ggml_cuda_kernel_launch(inkling_save_edges, params, a, edges);
+        auto kernel = a.res ? inkling_prompt_conv<true> : inkling_prompt_conv<false>;
+        ggml_cuda_kernel_launch(kernel, params, a, (const float *) edges);
+        return n;
+    }
     const int j = i + n + 4;
     if (inkling_pair_input(a) && j < graph->n_nodes &&
             graph->nodes[j-3]->op == GGML_OP_VIEW && graph->nodes[j-2]->op == GGML_OP_RESHAPE &&
@@ -1714,6 +1779,52 @@ static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph 
 }
 #endif
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// The controller normalizes each half independently. Read its strided
+// views directly and store the normalized rows in the GEMM input.
+static __global__ void inkling_prompt_norm(const float4 * a, const float4 * b, float4 * out,
+                                          int64_t sa, int64_t sb, int ncols, float eps) {
+    const int t = blockIdx.x/2;
+    const int i = threadIdx.x;
+    const float4 v = (blockIdx.x & 1) ? b[t*sb+i] : a[t*sa+i];
+    // Match the SM86 vector RMS kernel: y rounds first, then x, z
+    // and w accumulate with fused multiply-adds.
+    float sum = __fmul_rn(v.y, v.y);
+    sum = __fmaf_rn(v.x, v.x, sum);
+    sum = __fmaf_rn(v.z, v.z, sum);
+    sum = __fmaf_rn(v.w, v.w, sum);
+    __shared__ float partial[32];
+    sum = block_reduce<block_reduce_method::SUM, 576>(sum, partial);
+    const float scale = rsqrtf(sum / ncols + eps);
+    out[blockIdx.x*576+i] = make_float4(v.x*scale, v.y*scale, v.z*scale, v.w*scale);
+}
+
+static bool try_inkling_prompt_norm(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    const ggml_tensor * cc = graph->nodes[i];
+    if (cc->ne[0] != 2304 || cc->ne[1] != 2 || cc->ne[2] < 16 || cc->ne[2] > 65535 ||
+            cc->ne[3] != 1 || ggml_get_op_params_i32(cc, 0) != 1 || i+1 >= graph->n_nodes ||
+            cc->type != GGML_TYPE_F32 || !ggml_is_contiguous(cc) ||
+            ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X ||
+            !ctx->stream_context().concurrent_events.empty()) { return false; }
+    ggml_tensor * dst = graph->nodes[i+1];
+    if (dst->op != GGML_OP_RMS_NORM || dst->src[0] != cc || dst->type != GGML_TYPE_F32 ||
+            !ggml_is_contiguous(dst) || !ggml_are_same_shape(cc, dst) || uintptr_t(dst->data)%16) { return false; }
+    for (const ggml_tensor * v : {cc->src[0], cc->src[1]}) {
+        if (v->type != GGML_TYPE_F32 || v->ne[0] != 2304 || v->ne[1] != 1 || v->ne[2] != cc->ne[2] ||
+                v->ne[3] != 1 || v->nb[0] != sizeof(float) || v->nb[2]%16 || uintptr_t(v->data)%16 ||
+                ggml_cuda_tensors_overlap(v, dst)) { return false; }
+    }
+    const ggml_op ops[] = {GGML_OP_CONCAT, GGML_OP_RMS_NORM};
+    const int out = i+1;
+    if (!ggml_can_fuse_subgraph(graph, i, 2, ops, &out, 1)) { return false; }
+    const ggml_cuda_kernel_launch_params params(dim3(2*cc->ne[2]), dim3(576), 0, ctx->stream());
+    ggml_cuda_kernel_launch(inkling_prompt_norm, params, (const float4 *) cc->src[0]->data,
+            (const float4 *) cc->src[1]->data, (float4 *) dst->data, int64_t(cc->src[0]->nb[2]/16),
+            int64_t(cc->src[1]->nb[2]/16), int(cc->ne[0]), ggml_get_op_params_f32(dst, 0));
+    return true;
+}
+#endif
+
 int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
     switch (cgraph->nodes[i]->op) {
 #if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
@@ -1723,6 +1834,9 @@ int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgrap
             return try_inkling_projections(cuda_ctx, cgraph, i);
 #endif
         case GGML_OP_CONCAT:
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            if (try_inkling_prompt_norm(cuda_ctx, cgraph, i)) { return 1; }
+#endif
             if (int n = ggml_cuda_try_fuse_short_conv(cuda_ctx, cgraph, i)) {
                 return n;
             }
