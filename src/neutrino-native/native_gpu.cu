@@ -26,10 +26,11 @@ extern "C" int native_trellis_dot_lut(const void*,const void*,const void*,const 
 extern "C" int native_trellis_grouped_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 
+extern "C" int n2_activate_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_compact_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_aligned_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,void*,void*);
 
-extern "C" int n2_int_expert(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,n2_decode_mode,void*,void*);
+extern "C" int n2_int_expert(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,n2_decode_mode,void*,void*);
 
 namespace n2 {
 static void ck(cudaError_t v,const char* s){if(v!=cudaSuccess)throw std::runtime_error(std::string(s)+": "+cudaGetErrorString(v));}
@@ -139,13 +140,19 @@ static int expert_chunk_size() {
     static const int limit = [] {
         const char * value = std::getenv("LLAMA_NEUTRINO_EXPERT_BATCH");
         if (value && std::strcmp(value,"2048")==0) return 2048;
-        return value && std::strcmp(value, "1024") == 0 ? 1024 : 512;
+        if (value && std::strcmp(value, "1024")==0) return 1024;
+        if (value && std::strcmp(value, "512")!=0) throw std::runtime_error("invalid LLAMA_NEUTRINO_EXPERT_BATCH");
+        return 512;
     }();
     return limit;
 }
 struct Scratch {
  cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;
- Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work,cublas_work;
+ // All stages execute in order on one stream. Reuse the two buffers
+ // after each consumer instead of keeping all intermediates live.
+ // A: rounded input -> gate/up output -> down output
+ // B: rotated input -> rotated activation
+ Buffer a,b,score,ids,weights,route,act,group_work,cublas_work;
  bool compact;
  Scratch(cudaStream_t s,bool fixed,bool packed_inputs):stream(s),compact(packed_inputs){
   cb(cublasCreate(&handle),"create");
@@ -163,9 +170,15 @@ struct Scratch {
  void set_stream(cudaStream_t s){if(s!=stream){stream=s;cb(cublasSetStream(handle,s),"set backend stream");}}
  void reserve(int n,int C,int I){
   int R=n*8;
-  x.reserve(size_t(n)*C*4);xr.reserve(size_t(n)*C*4);score.reserve(size_t(n)*128*4);
-  ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);if(!compact)route.reserve(size_t(R)*C*4);
-  gu.reserve(size_t(R)*2*I*4);act.reserve(size_t(R)*I*4);ar.reserve(size_t(compact?std::max(2*R,4*15*8):4*R)*I);dn.reserve(size_t(R)*C*4);
+  a.reserve(size_t(R)*std::max(C,2*I)*sizeof(float));
+  const size_t rotated_bytes = size_t(compact ? std::max(2*R,4*15*8) : 4*R)*I;
+  b.reserve(std::max(size_t(n)*C*sizeof(float),rotated_bytes));
+  score.reserve(size_t(n)*128*4);
+  ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);
+  if(!compact){
+   route.reserve(size_t(R)*C*4);
+   act.reserve(size_t(R)*I*4);
+  }
   group_work.reserve(std::max(n2_decode_workspace, original_trellis_group_workspace(R)));
  }
 };
@@ -242,8 +255,7 @@ struct GpuExperts::Impl {
    ck(cudaEventCreateWithFlags(&completion,cudaEventDisableTiming),"completion event");
 
    codebook.upload(m.expert_codebook);
-   // Exact bit-pattern dictionary, not a second quantization. Fall back to the
-   // original F32 table if a future checkpoint exceeds the byte-index alphabet.
+   // The aligned path requires an exact byte-index dictionary.
    std::map<uint32_t,uint32_t> index;std::vector<uint32_t> packed(m.expert_codebook.size()/4,0);std::vector<float> table(256,0.f);
    bool valid=m.expert_codebook.size()==65536*4;
    for(size_t i=0;valid&&i<m.expert_codebook.size();++i){
@@ -257,11 +269,25 @@ struct GpuExperts::Impl {
    }
    if(valid){codes.upload(packed);dict.upload(table);lossless_lut=true;}
    const char* setting=std::getenv("LLAMA_NEUTRINO_ALIGNED");
+   if (setting && std::strcmp(setting, "0") && std::strcmp(setting, "1")) {
+       throw std::runtime_error("LLAMA_NEUTRINO_ALIGNED must be 0 or 1");
+   }
    aligned=lossless_lut && (setting ? std::strcmp(setting,"1")==0 : prop.major==8 && prop.minor==6);
    for(const auto& l:m.layers){
     if(l.gu.R!=2304 || l.dn.R!=2304 || l.gu.C!=2304 || l.dn.C!=1152 || l.gu.E!=128 || l.dn.E!=128)aligned=false;
    }
    const char * mode = std::getenv("LLAMA_NEUTRINO_DECODE");
+   if (mode && std::strcmp(mode,"legacy") && std::strcmp(mode,"exact") && std::strcmp(mode,"int8")) {
+       throw std::runtime_error("unknown LLAMA_NEUTRINO_DECODE mode");
+   }
+   const bool sm86 = prop.major == 8 && prop.minor == 6;
+   if (!aligned && ((setting && std::strcmp(setting, "1") == 0) || (!setting && sm86) ||
+                    (mode && std::strcmp(mode,"legacy")))) {
+       throw std::runtime_error("requested Neutrino aligned expert layout is unavailable");
+   }
+   if (!sm86 && mode && std::strcmp(mode,"legacy")) {
+       throw std::runtime_error("requested Neutrino decode mode requires SM86");
+   }
    if (aligned && prop.major == 8 && prop.minor == 6 && !(mode && std::strcmp(mode, "legacy") == 0)) {
        const bool fast = mode && std::strcmp(mode, "int8") == 0;
        std::vector<uint32_t> bytes;
@@ -270,6 +296,8 @@ struct GpuExperts::Impl {
            decode_codes.upload(bytes);
            decode_dict.upload(lookup);
            decode_mode = fast ? n2_decode_mode::int8 : n2_decode_mode::exact;
+       } else {
+           throw std::runtime_error("Neutrino coefficient table did not match the model");
        }
    }
    shared=std::make_unique<Scratch>(owned_stream,false,aligned);
@@ -295,9 +323,10 @@ struct GpuExperts::Impl {
  }
  void dot(Scratch& s,GpuBank& b,Buffer& in,Buffer& out,int n){
   int rc;
-  if (decode_mode != n2_decode_mode::legacy && n == 8 && !serial_router) {
+  if ((decode_mode == n2_decode_mode::exact && n <= 72) ||
+      (decode_mode == n2_decode_mode::int8 && n == 8)) {
       rc = n2_int_expert(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, decode_codes.p, decode_dict.p, in.p,
-                         s.ids.p, out.p, b.C, decode_mode, s.group_work.p, (void *)s.stream);
+                         s.ids.p, out.p, b.C, n, decode_mode, s.group_work.p, (void *)s.stream);
   } else if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
   else if(n>=128){
    if(lossless_lut&&n>=512)rc=native_trellis_grouped_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
@@ -318,7 +347,7 @@ struct GpuExperts::Impl {
   auto& l=layers[li];int C=l.gu.C,I=l.dn.C,R=n*8;const int block=256;
   s.reserve(n,C,I);
   auto stream=s.stream;
-  round_input<<<(n*C+block-1)/block,block,0,stream>>>(input,s.x.as<float>(),n*C);ck(cudaGetLastError(),"BF16 input round");
+  round_input<<<(n*C+block-1)/block,block,0,stream>>>(input,s.a.as<float>(),n*C);ck(cudaGetLastError(),"BF16 input round");
   float one=1,zero=0;
   // Keep the 512-token router tiling. Different GEMM sizes can change a
   // near-tie and send a token to a different expert.
@@ -327,16 +356,20 @@ struct GpuExperts::Impl {
   const int tile = serial_router && n <= 9 ? 1 : 512;
   for(int off=0;off<n;off+=tile){
    cb(cublasSgemm(s.handle,CUBLAS_OP_T,CUBLAS_OP_N,128,std::min(tile,n-off),C,&one,
-      l.router.as<float>(),C,s.x.as<float>()+off*C,C,&zero,s.score.as<float>()+off*128,128),"router GEMM");
+      l.router.as<float>(),C,s.a.as<float>()+off*C,C,&zero,s.score.as<float>()+off*128,128),"router GEMM");
   }
   top_routes<<<(n+3)/4,128,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
-  rotate(s,l.gur,s.x,s.xr,n,aligned && R>=128);
-  if(!aligned){gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.xr.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");}
-  dot(s,l.gu,aligned?s.xr:s.route,s.gu,R);
-  situ<<<(R*I+block-1)/block,block,0,stream>>>(s.gu.as<float>(),s.act.as<float>(),R,I);ck(cudaGetLastError(),"SITU");
-  rotate(s,l.dnr,s.act,s.ar,R,aligned && R>=128);
-  dot(s,l.dn,s.ar,s.dn,R);
-  sum_route<<<(n*C+block-1)/block,block,0,stream>>>(s.dn.as<float>(),s.weights.as<float>(),output,n,C);ck(cudaGetLastError(),"route sum");
+  rotate(s,l.gur,s.a,s.b,n,aligned && R>=128);
+  if(!aligned){gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.b.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");}
+  dot(s,l.gu,aligned?s.b:s.route,s.a,R);
+  if(aligned){
+   ck((cudaError_t)n2_activate_rotate(s.a.p,l.dnr.sign.p,l.dnr.q.p,s.b.p,l.dnr.H,R,(void*)stream),"fused SITU rotation");
+  } else {
+   situ<<<(R*I+block-1)/block,block,0,stream>>>(s.a.as<float>(),s.act.as<float>(),R,I);ck(cudaGetLastError(),"SITU");
+   rotate(s,l.dnr,s.act,s.b,R,false);
+  }
+  dot(s,l.dn,s.b,s.a,R);
+  sum_route<<<(n*C+block-1)/block,block,0,stream>>>(s.a.as<float>(),s.weights.as<float>(),output,n,C);ck(cudaGetLastError(),"route sum");
  }
  Scratch& graph_scratch(cudaStream_t stream){
   auto it=graphs.find(stream);
@@ -351,7 +384,11 @@ struct GpuExperts::Impl {
 };
 GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
 GpuExperts::~GpuExperts()=default;
-void GpuExperts::enable_serial_router(){p->serial_router=true;}
+bool GpuExperts::enable_serial_router(){
+ if (p->decode_mode != n2_decode_mode::exact) { return false; }
+ p->serial_router=true;
+ return true;
+}
 int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
  if(tokens<=0)throw std::runtime_error("invalid token count");
  // A model may own multiple contexts; the CUDA stream, cuBLAS handle, and

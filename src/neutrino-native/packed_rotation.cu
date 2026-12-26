@@ -7,7 +7,7 @@ static __device__ __forceinline__ float bf16_rne(float f) {
  unsigned v=__float_as_uint(f);
  return __uint_as_float((v+0x7fffu+((v>>16)&1u))&0xffff0000u);
 }
-template<int H, bool compact>
+template<int H, bool compact, bool activate = false>
 __global__ void rotate_kernel(const float * __restrict__ input,const float * __restrict__ signs,
  const float * __restrict__ q,float * __restrict__ output,int nt) {
  const int lane=threadIdx.x, row=blockIdx.x;
@@ -15,7 +15,21 @@ __global__ void rotate_kernel(const float * __restrict__ input,const float * __r
  __shared__ float cross[9][H];
  float x[9];
  #pragma unroll
- for(int g=0;g<9;++g)x[g]=input[row*9*H+g*H+lane]*signs[g*H+lane];
+ for(int g=0;g<9;++g){
+  const int j=g*H+lane;
+  float v;
+  if constexpr(activate){
+   // Feed the rounded gate directly into the transform. Preserve the
+   // original order, including both intermediate BF16 roundings.
+   const float gate=bf16_rne(input[row*18*H+j]);
+   const float up=bf16_rne(input[row*18*H+9*H+j]);
+   const float sig=1.0f/(1.0f+expf(-gate));
+   v=bf16_rne(4.0f*tanhf(gate/4.0f)*sig*25.0f*tanhf(up/25.0f));
+  } else {
+   v=input[row*9*H+j];
+  }
+  x[g]=v*signs[j];
+ }
  #pragma unroll
  for(int s=1;s<32;s*=2){
   #pragma unroll
@@ -62,5 +76,12 @@ extern "C" int n2_compact_rotate(const void *src,const void *sign,const void *q,
  if(h==128)rotate_kernel<128,true><<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
  else if(h==256)rotate_kernel<256,true><<<nt,256,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
  else return -1;
+ return int(cudaGetLastError());
+}
+
+extern "C" int n2_activate_rotate(const void *src,const void *sign,const void *q,void *dst,int h,int nt,void *stream){
+ if(!src||!sign||!q||!dst||nt<=0||h!=128)return -1;
+ const auto kernel=nt>=128?rotate_kernel<128,true,true>:rotate_kernel<128,false,true>;
+ kernel<<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
  return int(cudaGetLastError());
 }

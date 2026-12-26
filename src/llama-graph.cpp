@@ -3429,22 +3429,26 @@ ggml_tensor * llm_graph_context::build_attn_mha(
     const bool use_flash_attn = cparams.flash_attn && (!bias || bias_idxs);
     GGML_ASSERT(use_flash_attn || kv_rows == nullptr);
 
-    // The compressed global cache normally expands into two F16 tensors.
-    // For single-token decoding the CUDA kernel can consume both directly.
-    if (model.arch == LLM_ARCH_INKLING2_LOOP && q->ne[2] == 1 && n_stream == 1 && use_flash_attn &&
-            k->op == GGML_OP_CUSTOM && v->op == GGML_OP_CUSTOM && k->src[0] && v->src[0] &&
-            k->src[0]->type == GGML_TYPE_I8 && v->src[0]->type == GGML_TYPE_I8 &&
-            !kv_rows && !k_scale && !v_scale && !v_mla && !hparams.attn_soft_cap &&
-            bias && bias_idxs && kq_mask && sinks && !std::getenv("LLAMA_NEUTRINO_KV4_EXPAND")) {
+    // Explicit algorithms for prefill (MMA) and decode (packed attention).
+    // Draft verification must use the same reduction tree as serial decode.
+    const bool verifying = model.neutrino_draft_taps && n_tokens <= 9 && n_outputs == n_tokens;
+    if (model.arch == LLM_ARCH_INKLING2_LOOP && (q->ne[2] == 1 || verifying) &&
+            k->op == GGML_OP_CUSTOM && k->src[0] && k->src[0]->type == GGML_TYPE_I8) {
+        if (n_stream != 1 || !use_flash_attn || v->op != GGML_OP_CUSTOM || !v->src[0] ||
+                v->src[0]->type != GGML_TYPE_I8 || kv_rows || k_scale || v_scale || v_mla ||
+                hparams.attn_soft_cap || !bias || !bias_idxs || !kq_mask || !sinks) {
+            throw std::runtime_error("Neutrino KV4: unsupported packed decode graph");
+        }
         ggml_tensor * args[] = { k->src[0], v->src[0], q, kq_mask, bias, bias_idxs, sinks };
-        auto * out = ggml_custom_4d(ctx0, GGML_TYPE_F32, 3072, 1, 1, 1, args, 7, nullptr, 1,
+        auto * out = ggml_custom_4d(ctx0, GGML_TYPE_F32, 3072, q->ne[2], 1, 1, args, 7, nullptr, 1,
                                     const_cast<char *>("ggml_internal_n2kv_attention"));
         out->op_params[GGML_INTERNAL_OP_PARAMS] = k->op_params[GGML_INTERNAL_OP_PARAMS];
         out->op_params[GGML_INTERNAL_OP_PARAMS+1] = k->ne[2];
         std::memcpy(&out->op_params[GGML_INTERNAL_OP_PARAMS+2], &kq_scale, sizeof(kq_scale));
-        if (ggml_backend_dev_supports_op(model.dev_layer(il), out)) {
-            return out;
+        if (!ggml_backend_dev_supports_op(model.dev_layer(il), out)) {
+            throw std::runtime_error("Neutrino KV4: backend does not support requested packed attention");
         }
+        return out;
     }
 
     if (use_flash_attn && !v_trans) {

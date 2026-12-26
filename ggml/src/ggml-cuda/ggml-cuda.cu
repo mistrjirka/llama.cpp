@@ -1264,9 +1264,47 @@ static void CUDART_CB release_binary_mask(void * ptr) {
     delete static_cast<std::vector<uint16_t> *>(ptr);
 }
 
+// Encode a prefix of repeated or consecutive 32-bit words and the remaining literal bytes.
+// Decode masks usually start with valid keys, and their relative positions
+// saturate at the last bias bin. Test raw bits so holes and non-binary
+// values are preserved. No allocation, no host readback or graph changes.
+static __global__ void fill_attention_words(uint32_t * out, uint32_t word, size_t count, bool consecutive) {
+    const size_t i = size_t(blockIdx.x)*blockDim.x + threadIdx.x;
+    if (i < count) { out[i] = word + (consecutive ? uint32_t(i) : 0); }
+}
+
+static void upload_attention_row(cudaStream_t stream, uint8_t * dst, const uint8_t * src, size_t size, bool consecutive) {
+    uint32_t word;
+    memcpy(&word, src, sizeof(word));
+    // Compact rows store absolute positions. Stop before any hole,
+    // permutation, or repeated position and preserve the tail literally.
+    auto pack = _mm_set1_epi32(int32_t(word));
+    if (consecutive) { pack = _mm_add_epi32(pack, _mm_set_epi32(3, 2, 1, 0)); }
+    const auto step = _mm_set1_epi32(consecutive ? 4 : 0);
+    size_t i = 0;
+    for (; i+16 <= size; i += 16) {
+        const auto v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src+i));
+        if (_mm_movemask_epi8(_mm_cmpeq_epi32(v, pack)) != 0xffff) { break; }
+        pack = _mm_add_epi32(pack, step);
+    }
+    if (i) {
+        fill_attention_words<<<(i/4+255)/256, 256, 0, stream>>>((uint32_t *)dst, word, i/4, consecutive);
+        CUDA_CHECK(cudaGetLastError());
+    }
+    if (i < size) {
+        CUDA_CHECK(cudaMemcpyAsync(dst+i, src+i, size-i, cudaMemcpyHostToDevice, stream));
+    }
+}
+
 static bool upload_binary_mask(int device, cudaStream_t stream, ggml_tensor * tensor, const void * data, size_t size) {
-    if (tensor->type != GGML_TYPE_F16 || size < (1u << 20) || size % 32 ||
-            !strstr(tensor->name, "kq_mask") ||
+    const bool mask = tensor->type == GGML_TYPE_F16 && strstr(tensor->name, "kq_mask");
+    const bool bins = tensor->type == GGML_TYPE_I32 && strstr(tensor->name, "attn_inp_rel_pos");
+    const bool compact = bins && strstr(tensor->name, "compact");
+    const int64_t rows = ggml_nrows(tensor);
+    const bool row = (mask || bins) && rows > 0 && rows <= 9 && size/rows >= 16384 &&
+                     size == ggml_nbytes(tensor) && ggml_is_contiguous(tensor) &&
+                     (size/rows)%4 == 0 && (uintptr_t(tensor->data) & 3) == 0;
+    if ((!row && (!mask || size < (1u << 20) || size % 32)) ||
             ggml_cuda_info().devices[device].cc != GGML_CUDA_CC_AMPERE_GA10X) {
         return false;
     }
@@ -1279,6 +1317,15 @@ static bool upload_binary_mask(int device, cudaStream_t stream, ggml_tensor * te
     cudaStreamCaptureStatus capture;
     CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
     if (capture != cudaStreamCaptureStatusNone) { return false; }
+    if (row) {
+        const size_t stride = size/rows;
+        for (int64_t r = 0; r < rows; ++r) {
+            upload_attention_row(stream, static_cast<uint8_t *>(tensor->data) + r*stride,
+                                 static_cast<const uint8_t *>(data) + r*stride, stride, compact);
+        }
+        if (stream == cudaStreamPerThread) { CUDA_CHECK(cudaStreamSynchronize(stream)); }
+        return true;
+    }
     const auto * src = static_cast<const uint8_t *>(data);
     const auto zero = _mm_setzero_si128();
     const auto neg_inf = _mm_set1_epi16(-1024);

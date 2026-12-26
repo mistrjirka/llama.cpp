@@ -723,14 +723,17 @@ of them, including the sign of zero. The compact table stores four
 rotations to keep the lookup to one word and one sign adjustment.
 This reduces the active index table from 256 KiB to 16 KiB, plus a
 1 KiB table of exact FP32 values. The previous table remains allocated
-for prompt processing and batched verification.
+for prompt processing. For exact decode and verification, each block
+loads one 4 KiB rotation and the 1 KiB scalar table into shared memory.
+The kernel rotates words in registers and reuses the coefficients for
+up to three routes to the same expert.
 
 The index calculation in `n2-index.cuh` comes from grouping equal
 absolute tuples in the numeric model data and looking for an ordering
 where the low 10 bits identify the group. The next four bits encode
 sign changes and the top two bits select a rotation. At load, compare
 every one of the 262,144 reconstructed FP32 coefficients to the model
-bit for bit. Fall back to the original lookup on any mismatch.
+bit for bit. A mismatch fails initialization for the selected compact mode.
 
 The default SM86 single-token path keeps the original per-element
 BF16 rounding, FP32 accumulation order and warp reduction. Set
@@ -738,8 +741,7 @@ BF16 rounding, FP32 accumulation order and warp reduction. Set
 The optional `LLAMA_NEUTRINO_DECODE=int8` mode uses signed byte
 products with separate contributions from the rounded activation
 and its residual. It scales the dot product after the integer sums,
-so it does change rounding. Both modes leave the prompt kernels and
-the serial verification context alone.
+so it does change rounding. Draft verification requires exact mode.
 
 On the same 243 teacher-forced positions, the exact version retained
 all top-20 token IDs and log probabilities from the previous native
@@ -797,34 +799,40 @@ be compared directly with the isolated benchmark.
 
 ### Draft verification experiment
 
-The server keeps normal decoding. A separate benchmark uses the installed
-Fermion draft head, PyTorch and a shared CUDA build. It reads four target
-states on the GPU and verifies draft tokens in batches. The JSON input is
-a list of objects with an `ids` array of prompt token IDs.
+The native HTTP server uses ordinary decoding. The separate greedy
+verifier requires the installed Fermion draft head, PyTorch, a shared
+CUDA build and one SM86 GPU. It aliases the target embedding and
+output matrices on the GPU and reads four layers of hidden states.
+For each step it checks the last emitted token and one to eight guesses
+together. Only the matching prefix enters the draft history. Rejected
+target states are rolled back. CUDA selects the lowest ID among ties
+and returns one integer per prediction instead of all 200,058 scores.
+The diagnostic interface still exposes all scores for tests.
+
+The input JSON contains a list of objects with an `ids` array of prompt
+token IDs. For one drafted pass with no benchmark checkpoint or serial
+replay, use the following command.
 
 ```sh
 cmake --build build-neutrino --target neutrino-verify
+export LLAMA_NEUTRINO_KV4=1 GGML_CUDA_PACK_KQ_MASK=1
+export LLAMA_NEUTRINO_EXPERT_BATCH=1024
 CUDA_VISIBLE_DEVICES=0 python3 tools/neutrino-native/draft_verify.py \
   --lib build-neutrino/bin/libneutrino-verify.so \
   --model /path/to/data/neutrino-2-server.weights \
   --draft /path/to/neutrino-2-draft-server.weights \
-  --inputs inputs.json --steps 2 4 --tokens 32 --fault-test
+  --inputs inputs.json --steps 1 --tokens 128 --capacity 101376 \
+  --batch-size 1024 --warmup --draft-only
 ```
 
-Timings cover each decoder separately and exclude prefill. The benchmark
-still executes a serial reference, substitutes it on a mismatch and exits
-with an error. In the native verification context only, use the same
-input precision and summation order for dense projections, indexed
-attention and router scores as in one-token decode. Small batches share
-dense and expert weights when the reduction order permits it. Changing
-projection dispatch alone left a difference of 0.00000191 in one first
-layer expert output that grew into a different token at position 14.
-
-On three 32-token RTX 3060 tests, both two- and four-guess runs and all
-three forced-rejection runs matched serial generation. Four guesses
-yielded 20.4, 23.8 and 14.4 tokens/s, versus 21.6, 21.7 and 21.5 with
-serial decoding. These timings include the installed draft head and
-verification. Keep normal decoding for the server.
+For validation, replace `--draft-only` with `--shared-prompt`. This
+prefills once, saves a host snapshot, generates with drafting first and
+restores the prompt for a serial check. The comparison reports both
+outputs and fails on a mismatch. Snapshot and restore time are excluded
+from both throughput figures. Use `--fault-test` instead for deliberate
+rejection tests with separate prefills. Use `--steps 1 2 3` to compare
+widths. The optional `--draft-shortlist` restricts guesses to 16,384
+token IDs. The target always considers the full vocabulary.
 
 For a separate check without a draft model, run the target with a
 partially rejected batch and compare the raw float scores for all
@@ -839,8 +847,8 @@ CUDA_VISIBLE_DEVICES=0 python3 tools/neutrino-native/test_verify.py \
 Three prompts, 16 positions each and verification widths 2 through 9
 gave 384 bit-identical score vectors on the RTX 3060. The nine-token
 case requires the fused loop controller to include the starting token
-alongside eight guesses. This check covers the tested FP16 cache and
-prompts. It does not imply equality with another runtime or all inputs.
+alongside eight guesses. Separate FP16 and packed KV4 runs passed this check. It does not
+imply equality with another runtime or all inputs.
 
 ### Experimental 4-bit context cache on CUDA
 
@@ -869,12 +877,13 @@ The packed rows use opaque I8 tensors for state I/O. Context shifting
 is disabled. Multi-stream, CPU and file-backed caches are unsupported.
 
 Prefill expands the packed history on the GPU for the existing matrix
-attention kernel. Single-token decode transforms three query heads
-together, reads each shared key and value once, and applies the inverse
+attention kernel. Decode and verification transform three query heads
+together, read each shared key and value once per query token and apply the inverse
 transform to the accumulated result. This avoids intermediate BF16
-rounding, so the two paths can differ. Set `LLAMA_NEUTRINO_KV4_EXPAND=1`
-to measure the expanded path for both phases. The FP16 speculative
-verification checks above do not cover the 4-bit path.
+rounding, so the two paths can differ. Verification uses the same
+reduction order as single-token decoding. Unsupported packed decode
+graphs raise an error. Historical expanded-path results below predate
+the removal of the expansion switch.
 
 ```sh
 cmake --build build-neutrino --target test-neutrino-kv4
@@ -928,3 +937,64 @@ Powered by Neutrino, Fermion Research; derived from Inkling-2-Mini by Thinking
 Machines Lab. Original model and derivative model data: Fermion Community
 License 1.1. See https://huggingface.co/FermionResearch/Neutrino-2.
 No proprietary runtime source or binaries are included.
+
+
+### RTX 3060 verification and memory measurements
+
+The native expert kernels combine activation and rotation, preserving
+both BF16 rounding points. The rounded input, gate/up results and down
+results reuse one buffer. The two rotated inputs reuse another. All
+consumers finish on the same stream before the next write. At 1,024
+tokens this saves 90 MiB of temporary space per workspace. The test
+suite compared 109 expert outputs, including repeated expert routes.
+
+With `GGML_CUDA_PACK_KQ_MASK=1`, decode sends the literal tail after
+the first irregular position or mask value. The GPU reconstructs the
+leading repeated mask words, clipped bins or consecutive positions.
+The row tests included 18 large matrices, 24 individual rows and 16
+multi-row cases, using both synchronous and asynchronous uploads.
+
+In two traced server runs at 99,613 tokens, the original direct KV4
+server and the optimized version both used GPU embeddings, batch 2,048
+and no draft model. The first 128 generated tokens were identical.
+The optimized run predates the final multi-row and attention changes.
+
+| Traced native HTTP run | Before | After |
+|---|---:|---:|
+| Prompt tokens/s | 790.74 | 800.32 |
+| Generated tokens/s | 23.93 | 25.54 |
+| CPU to GPU during 127 decode intervals, MB | 78.425 | 2.993 |
+| Expert projections, ms per generated token | 12.07 | 10.24 |
+| First token after returning to the earlier 100k prompt, s | 0.790 | 0.502 |
+
+The server reused 99,609 tokens on return and reproduced the response.
+The system prompt test reused 2,538 of 2,546 tokens after a question
+change and returned the updated value after the system text changed.
+
+The separate verifier reserves at most nine output rows, even during
+prefill. This reduced the 1,024-token compute reservation from 2,354
+to 914 MiB and allowed the draft weights to fit. Prompt throughput
+includes updating the draft history. Decode throughput counts tokens
+after the first, including draft generation, checks and rejections.
+
+| Single request, greedy, 128 tokens | Prompt tokens/s | Generated tokens/s | Accepted / proposed |
+|---|---:|---:|---:|
+| 99,613 tokens, draft only, one guess, batch 1,024 | 707.01 | 24.17 | 47 / 79 |
+| 8,066 tokens, draft only, one guess, batch 1,024 | 812.74 | 33.74 | 49 / 78 |
+| 99,613 tokens, validation run, one guess, batch 1,024 | 705.48 | 24.21 | 47 / 79 |
+| Same validation prompt restored for serial | shared | 26.87 | none |
+| 99,613 tokens, earlier 16k draft shortlist, batch 512 | 519.76 | 24.73 | 46 / 80 |
+| Same earlier prompt restored for serial | shared | 26.78 | none |
+
+Both validation runs matched all 128 serial token IDs. The final
+100k draft-only run also matched the independent batch 1,024 serial
+output. Different prefill batches produced different continuations
+starting at token 16. All extracted the correct identifier. The
+shortlist and full-vocabulary rows also differ in kernel revision and
+batch size, so they cannot isolate a vocabulary effect.
+
+The draft-only process used 10,711 MiB during 100k prefill and 10,729
+MiB during generation. The observed startup peak was 11,277 MiB.
+These are whole-device samples every 200 ms at 101,376 context
+capacity, including PyTorch and CUDA overhead. The verifier exits
+after the last request, so there is no idle server measurement for it.

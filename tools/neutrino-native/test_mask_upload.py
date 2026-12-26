@@ -40,6 +40,15 @@ def main():
             raise RuntimeError("Cannot initialize ggml")
         tensor = bind("new_tensor_2d", p, p, C.c_int, C.c_int64, C.c_int64)(ctx, 1, 4096, 1024)
         bind("set_name", p, p, C.c_char_p)(tensor, b"CUDA0#attn_inp_kq_mask#0")
+        new = bind("new_tensor_2d", p, p, C.c_int, C.c_int64, C.c_int64)
+        row = new(ctx, 1, 100096, 1)
+        bins = new(ctx, 26, 100096, 1)
+        bind("set_name", p, p, C.c_char_p)(row, b"CUDA0#attn_inp_kq_mask#0")
+        bind("set_name", p, p, C.c_char_p)(bins, b"CUDA0#attn_inp_rel_pos#0")
+        multi = new(ctx, 1, 100096, 9)
+        positions = new(ctx, 26, 100098, 2)
+        bind("set_name", p, p, C.c_char_p)(multi, b"CUDA0#attn_inp_kq_mask#1")
+        bind("set_name", p, p, C.c_char_p)(positions, b"CUDA0#attn_inp_rel_pos_compact#0")
         buffer = bind("backend_alloc_ctx_tensors", p, p, p)(ctx, device)
         if not buffer:
             raise RuntimeError("Cannot allocate mask")
@@ -64,7 +73,38 @@ def main():
                 get(tensor, out.ctypes.data + start, start, end - start)
                 if not np.array_equal(src[start//2:end//2], out[start//2:end//2]):
                     raise RuntimeError(f"Upload mismatch for {case=}, {asynchronous=}")
-        print("Matched 18 binary mask and fallback uploads")
+            for target, dtype, word in [(row, np.uint16, 0), (bins, np.int32, 1024)]:
+                for prefix in [0, 1, 43, 98079, 100095, 100096]:
+                    src = np.arange(100096, dtype=dtype)
+                    src[:prefix] = word
+                    dst = np.empty_like(src)
+                    if asynchronous:
+                        enqueue(device, target, src.ctypes.data, 0, src.nbytes)
+                        sync(device)
+                    else:
+                        put(target, src.ctypes.data, 0, src.nbytes)
+                    get(target, dst.ctypes.data, 0, dst.nbytes)
+                    if not np.array_equal(src, dst):
+                        raise RuntimeError(f"Incorrect attention row for {prefix=} and {dtype=}")
+            for target, width, n, dtype in [(multi, 100096, 9, np.uint16), (positions, 100098, 2, np.int32)]:
+                for cut in (0, 100, width - 11, width):
+                    src = np.arange(n * width, dtype=dtype).reshape(n, width)
+                    for i, line in enumerate(src):
+                        if target == multi:
+                            line[:max(0, cut-i)] = i
+                        elif cut < width:
+                            line[cut:] = -1
+                            line[-1] = 1234567
+                    dst = np.empty_like(src)
+                    if asynchronous:
+                        enqueue(device, target, src.ctypes.data, 0, src.nbytes)
+                        sync(device)
+                    else:
+                        put(target, src.ctypes.data, 0, src.nbytes)
+                    get(target, dst.ctypes.data, 0, dst.nbytes)
+                    if not np.array_equal(src, dst):
+                        raise RuntimeError(f"Incorrect attention batch for {cut=} and {dtype=}")
+        print("Matched 18 matrix, 24 single-row and 16 multi-row uploads")
     finally:
         if buffer:
             bind("backend_buffer_free", None, p)(buffer)

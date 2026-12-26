@@ -6,7 +6,7 @@ class GpuExperts {
 public:
  explicit GpuExperts(const ModelData& model);
  ~GpuExperts();
- void enable_serial_router();
+ bool enable_serial_router();
  GpuExperts(const GpuExperts&)=delete;
  GpuExperts& operator=(const GpuExperts&)=delete;
  int forward(int layer,int tokens,const float* input,float* output);

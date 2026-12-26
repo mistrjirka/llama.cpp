@@ -27,7 +27,7 @@ static __global__ void argmax_f32(
     for (int offset = WARP_SIZE/2; offset > 0; offset >>= 1) {
         const float val = ggml_cuda_shfl_xor(maxval, offset, WARP_SIZE);
         const int   col = ggml_cuda_shfl_xor(argmax, offset, WARP_SIZE);
-        if (val > maxval) {
+        if (val > maxval || (val == maxval && col >= 0 && (argmax < 0 || col < argmax))) {
             maxval = val;
             argmax = col;
         }
@@ -56,7 +56,7 @@ static __global__ void argmax_f32(
             for (int offset = WARP_SIZE/2; offset > 0; offset >>= 1) {
                 const float val = ggml_cuda_shfl_xor(maxval, offset, WARP_SIZE);
                 const int   col = ggml_cuda_shfl_xor(argmax, offset, WARP_SIZE);
-                if (val > maxval) {
+                if (val > maxval || (val == maxval && col >= 0 && (argmax < 0 || col < argmax))) {
                     maxval = val;
                     argmax = col;
                 }

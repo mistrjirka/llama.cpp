@@ -136,15 +136,121 @@ int run_int_expert(const void * packed, const void * offsets, const void * rates
         (const int *) codes, input, (const int *) ids, (float *) y);
     return int(cudaGetLastError());
 }
+// Count previous uses of each expert. Every third occurrence starts a
+// group of at most three. Keep route indices so rejected draft rows never
+// affect the reduction of an earlier token.
+struct n2_group {
+    int route[3], count;
+};
+
+__global__ void group_drafts(const int * ids, int routes, n2_group * groups) {
+    const int i = threadIdx.x;
+    if (i >= routes) { return; }
+    const int expert = ids[i];
+    int prior = 0;
+    for (int j = 0; j < i; ++j) { prior += ids[j] == expert; }
+    n2_group g = {};
+    if (prior % 3 == 0) {
+        for (int j = i; j < routes && g.count < 3; ++j) {
+            if (ids[j] == expert) { g.route[g.count++] = j; }
+        }
+    }
+    groups[i] = g;
+}
+
+// The compact dictionary contains four byte rotations of one 4 KiB
+// table. Stage just that table and the 1 KiB scalar alphabet per CTA.
+// Rotate in registers and reuse the exact same BF16 coefficients for
+// all tokens that selected this expert.
+template<int batch, int F>
+__device__ __forceinline__ void apply_group(
+        const uint8_t * packed, const int64_t * offsets, const int8_t * rates, const __half * alpha,
+        const uint32_t * words, const float * values, const float * x, const int * ids, float * y,
+        int cols, const n2_group & group) {
+    constexpr int rows = 2304;
+    const int lane = threadIdx.x & 31;
+    const int row = (blockIdx.x * (blockDim.x/32) + threadIdx.x/32)*F;
+    const int e = ids[blockIdx.y], rate = rates[e], tiles = cols/576, stride = (18*rate+5)/4;
+    const auto * rp = reinterpret_cast<const uint32_t *>(packed+offsets[e]) + row*tiles*stride;
+    float scales[F], acc[batch][F] = {};
+#pragma unroll
+    for (int j = 0; j < F; ++j) { scales[j] = __half2float(alpha[e*rows+row+j]); }
+#pragma unroll 1
+    for (int t = lane; t < tiles*144; t += 32) {
+        float4 input[batch];
+#pragma unroll
+        for (int b = 0; b < batch; ++b) {
+            const int r = group.route[b];
+            input[b] = reinterpret_cast<const float4 *>(x)[(cols == rows ? r/8 : r)*(cols/4)+t];
+        }
+#pragma unroll
+        for (int j = 0; j < F; ++j) {
+            const unsigned state = aligned_state<true>(rp + (t/144 + j*tiles)*stride, t%144, rate);
+            const unsigned index = n2_index(state), z = words[index & 1023];
+            const unsigned signs = (((index >> 10) & 15u)*0x10204080u) & 0x80808080u;
+            const unsigned v = __funnelshift_r(z, z, (index >> 14)*8) ^ signs;
+            const float s = scales[j];
+            const float2 a = __bfloat1622float2(__floats2bfloat162_rn(values[v&255u]*s, values[(v>>8)&255u]*s));
+            const float2 b = __bfloat1622float2(__floats2bfloat162_rn(values[(v>>16)&255u]*s, values[v>>24]*s));
+#pragma unroll
+            for (int k = 0; k < batch; ++k) {
+                acc[k][j] = fmaf(a.x, input[k].x, acc[k][j]);
+                acc[k][j] = fmaf(a.y, input[k].y, acc[k][j]);
+                acc[k][j] = fmaf(b.x, input[k].z, acc[k][j]);
+                acc[k][j] = fmaf(b.y, input[k].w, acc[k][j]);
+            }
+        }
+    }
+#pragma unroll
+    for (int k = 0; k < batch; ++k) {
+#pragma unroll
+        for (int j = 0; j < F; ++j) {
+            for (int d = 16; d; d >>= 1) {
+                acc[k][j] += __shfl_down_sync(0xffffffffu, acc[k][j], d);
+            }
+            if (!lane) { y[group.route[k]*rows+row+j] = acc[k][j]; }
+        }
+    }
+}
+
+template<bool multiple, int F>
+__global__ void exact_rows(const uint8_t * packed, const int64_t * offsets, const int8_t * rates,
+                           const __half * alpha, const uint32_t * codes, const float * table,
+                           const float * x, const int * ids, float * y, int cols, const n2_group * groups) {
+    const n2_group g = multiple ? groups[blockIdx.y] : n2_group{{int(blockIdx.y),0,0},1};
+    if (!g.count) { return; }
+    __shared__ float values[256];
+    __shared__ uint32_t words[1024];
+    values[threadIdx.x] = table[threadIdx.x];
+#pragma unroll
+    for (int j = 0; j < 4; ++j) { words[j*256+threadIdx.x] = codes[j*256+threadIdx.x]; }
+    __syncthreads();
+    if (g.count == 1) {
+        apply_group<1,F>(packed, offsets, rates, alpha, words, values, x, ids, y, cols, g);
+    } else if (g.count == 2) {
+        apply_group<2,F>(packed, offsets, rates, alpha, words, values, x, ids, y, cols, g);
+    } else {
+        apply_group<3,F>(packed, offsets, rates, alpha, words, values, x, ids, y, cols, g);
+    }
+}
 } // namespace
 
 extern "C" int n2_int_expert(const void * packed, const void * offsets, const void * rates,
                               const void * alpha, const void * codes, const void * dict, const void * x, const void * ids,
-                              void * y, int cols, n2_decode_mode mode, void * workspace, void * stream) {
+                              void * y, int cols, int routes, n2_decode_mode mode, void * workspace, void * stream) {
     if (mode == n2_decode_mode::exact) {
-        decode_rows<true><<<dim3(24, 8), 512, 0, (cudaStream_t) stream>>>(
+        auto * groups = static_cast<n2_group *>(workspace);
+        auto s = (cudaStream_t) stream;
+        if (routes > 8 && cols == 2304) {
+            group_drafts<<<1, 96, 0, s>>>((const int *) ids, routes, groups);
+            auto rc = cudaGetLastError();
+            if (rc != cudaSuccess) { return int(rc); }
+        }
+        // Gate/up and down have the same expert order.
+        const auto kernel = routes == 8 ? exact_rows<false,6> : exact_rows<true,4>;
+        kernel<<<dim3(routes == 8 ? 48 : 72, routes), 256, 0, s>>>(
             (const uint8_t *) packed, (const int64_t *) offsets, (const int8_t *) rates, (const __half *) alpha,
-            (const uint32_t *) codes, (const float *) dict, (const float *) x, (const int *) ids, (float *) y, cols);
+            (const uint32_t *) codes, (const float *) dict, (const float *) x, (const int *) ids, (float *) y, cols, groups);
         return int(cudaGetLastError());
     }
     const auto kernel = cols == 2304 ? run_int_expert<2304,4,12> : run_int_expert<1152,6,16>;

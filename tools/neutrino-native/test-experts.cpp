@@ -28,7 +28,7 @@ int main(int argc, char ** argv) try {
     const std::string dir = argv[1];
     n2::ModelData     data(dir + "/neutrino-2-server.weights", dir + "/native-numeric-data.pack");
     data.release_backbone();
-    const int          sizes[] = { 1,   2,   3,   4,   5,   6,   15,  16,  63,   64,   191,  192,  383,  384,
+    const int          sizes[] = { 1,   2,   3,   4,   5,   6,   7,   8,   9,   15,  16,  63,   64,   191,  192,  383,  384,
                                    511, 512, 513, 527, 528, 767, 768, 815, 1024, 1025, 1535, 1536, 1537, 2048 };
     constexpr size_t   width   = 2304;
     std::vector<float> x(2048 * width), y(x.size());
@@ -54,9 +54,11 @@ int main(int argc, char ** argv) try {
         auto           compare = [&](int layer, int n) {
             const size_t bytes = n * width * sizeof(float);
             check(cudaMemset(out.get(), 255, bytes));
+            check(cudaStreamSynchronize(nullptr));
             experts.forward(layer, n, in.get(), out.get());
             check(cudaMemcpy(y.data(), out.get(), bytes, cudaMemcpyDeviceToHost));
             if (!std::all_of(y.begin(), y.begin() + n * width, [](float a) { return std::isfinite(a); })) {
+                std::fprintf(stderr, "aligned %d layer %d batch %d test %zu\n", aligned, layer, n, index);
                 throw std::runtime_error("nonfinite expert output");
             }
             auto hash = n2::sha256(y.data(), bytes);
@@ -82,6 +84,7 @@ int main(int argc, char ** argv) try {
             std::copy_n(x.data(), width, repeated.data() + offset);
         }
         check(cudaMemcpy(in.get(), repeated.data(), repeated.size() * sizeof(float), cudaMemcpyHostToDevice));
+        for (int n = 2; n <= 9; ++n) { compare(0, n); }
         for (int extra : { 0, 64, 65, 128, 129, 191, 192, 193 }) {
             compare(0, 1536 + extra);
         }

@@ -13,6 +13,29 @@
 #include <random>
 #include <vector>
 
+// Equal scores must select the first token, including ties across warps.
+static void check_greedy(ggml_backend_t gpu) {
+    constexpr int n = 200058;
+    auto * ctx = ggml_init({16u << 20, nullptr, true});
+    auto * scores = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, n, 4);
+    auto * ids = ggml_argmax(ctx, scores);
+    auto * graph = ggml_new_graph(ctx);
+    ggml_build_forward_expand(graph, ids);
+    auto buf = ggml_backend_alloc_ctx_tensors(ctx, gpu);
+    GGML_ASSERT(buf && ggml_backend_supports_op(gpu, ids));
+    std::vector<float> data(4*n, -INFINITY);
+    data[1] = data[16] = 4;
+    data[n+63] = data[n+512] = data[n+1024] = 1;
+    data[2*n+923] = data[2*n+1024] = data[3*n-1] = -3;
+    ggml_backend_tensor_set(scores, data.data(), 0, ggml_nbytes(scores));
+    GGML_ASSERT(ggml_backend_graph_compute(gpu, graph) == GGML_STATUS_SUCCESS);
+    int32_t result[4];
+    ggml_backend_tensor_get(ids, result, 0, sizeof(result));
+    GGML_ASSERT(result[0] == 1 && result[1] == 63 && result[2] == 923 && result[3] == 0);
+    ggml_backend_buffer_free(buf);
+    ggml_free(ctx);
+}
+
 static void check_attention(ggml_backend_t gpu, int n, bool dense) {
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     auto * k = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 528, n, 1);
@@ -164,6 +187,7 @@ int main(int argc, char ** argv) {
     ggml_backend_buffer_free(buf);
     ggml_free(ctx);
     if (argc == 1) {
+        check_greedy(gpu);
         for (int n_keys : { 31, 1025, 8192, 100000 }) {
             check_attention(gpu, n_keys, false);
             check_attention(gpu, n_keys, true);

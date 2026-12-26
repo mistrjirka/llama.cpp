@@ -244,7 +244,15 @@ static constexpr int tile = 128;
 static __global__ void attend(const unsigned short * k, const unsigned short * v, const float * q,
                               const half * mask, const float * bias, const int * pos, partial * parts,
                               int n, int bins, int layer, float qscale, bool dense) {
-    const int h = blockIdx.x;
+    // Put queries from the same head next to one another for L2 reuse.
+    const int nq = gridDim.x/8;
+    const int h = blockIdx.x/nq;
+    const int token = blockIdx.x%nq;
+    q += token*3072;
+    mask += token*n;
+    bias += token*24*bins;
+    if (dense) { pos += token*n; }
+    parts += token*24*gridDim.y;
     const int lane = threadIdx.x;
     const int warp = threadIdx.y;
     const unsigned bits = signs[layer][h][lane/8] >> (4*(lane%8));
@@ -252,6 +260,22 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
     if (warp == 0 && lane < 16) {
         lut[lane] = decode(lane);
     }
+    // Each lane fetches metadata for one of this warp's 32 keys.
+    // The full warp consumes each lane's record during its iteration.
+    const int ri = blockIdx.y*tile+warp+4*lane;
+    const int rr = min(n-1, ri);
+    const float key_scale = __half2float(__ushort_as_half(k[rr*264+256+h]))*(.08838834765f*qscale);
+    const float val_scale = __half2float(__ushort_as_half(v[rr*264+256+h]));
+    const int kp = pos[rr], qp = dense ? 0 : pos[n+token];
+    const unsigned dist = unsigned(qp)-unsigned(kp);
+    const int bin = dense ? kp : (kp >= 0 && qp >= 0 && dist < unsigned(bins-1) ? int(dist) : bins-1);
+    const float mask_val = __half2float(mask[rr]);
+    float offsets[3];
+#pragma unroll
+    for (int j = 0; j < 3; ++j) {
+        offsets[j] = unsigned(bin) < unsigned(bins) ? bias[(h*3+j)*bins+bin] : 0.f;
+    }
+
     float query[3][4];
 #pragma unroll
     for (int j = 0; j < 3; ++j) {
@@ -267,12 +291,10 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
     for (int r = blockIdx.y*tile+warp; r < min(n, int(blockIdx.y+1)*tile); r += 4) {
         const int offset = r*264 + h*32 + lane;
         const unsigned kb = k[offset], vb = v[offset];
-        const float ks = __half2float(__ushort_as_half(k[r*264+256+h]))*(.08838834765f*qscale);
-        const float vs = __half2float(__ushort_as_half(v[r*264+256+h]));
-        const int kp = pos[r], qp = dense ? 0 : pos[n];
-        const unsigned dist = unsigned(qp) - unsigned(kp);
-        const int b = dense ? kp : (kp >= 0 && qp >= 0 && dist < unsigned(bins-1) ? int(dist) : bins-1);
-        const float m = __half2float(mask[r]);
+        const int it = (r - blockIdx.y*tile)/4;
+        const float ks = __shfl_sync(0xffffffffu, key_scale, it);
+        const float vs = __shfl_sync(0xffffffffu, val_scale, it);
+        const float m = __shfl_sync(0xffffffffu, mask_val, it);
         if (m == -INFINITY) {
             continue;
         }
@@ -296,7 +318,7 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
         }
 #pragma unroll
         for (int j = 0; j < 3; ++j) {
-            const float bias_val = unsigned(b) < unsigned(bins) ? bias[(h*3+j)*bins+b] : 0.f;
+            const float bias_val = __shfl_sync(0xffffffffu, offsets[j], it);
             acc[j].add(dots[j]*ks + m + bias_val, 1.f, values, vs);
         }
     }
@@ -317,6 +339,9 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
 }
 
 static __global__ void finish(const partial * parts, const float * sinks, float * result, int count, int layer) {
+    const int token = blockIdx.y;
+    parts += token*24*count;
+    result += token*3072;
     const int h = blockIdx.x;
     const int lane = threadIdx.x;
     const int warp = threadIdx.y;
@@ -355,10 +380,15 @@ static bool direct_supported(const ggml_tensor * op) {
             return false;
         }
     }
-    return n > 0 && n <= 1048576 && l >= 0 && l < 8 && a[0]->ne[0] == 528 && a[0]->ne[1] >= n &&
-           ggml_are_same_shape(a[0], a[1]) && a[2]->ne[0] == 128 && ggml_nelements(a[2]) == 3072 &&
-           ggml_nelements(a[3]) >= n && a[4]->ne[1] == 24 && (ggml_nelements(a[5]) == n+1 || ggml_nelements(a[5]) == n) &&
-           ggml_nelements(a[6]) == 24 && op->type == GGML_TYPE_F32 && ggml_nelements(op) == 3072;
+    const int nq = op->ne[1];
+    return nq >= 1 && nq <= 9 && n > 0 && n <= 1048576 && l >= 0 && l < 8 &&
+           a[0]->ne[0] == 528 && a[0]->ne[1] >= n && ggml_are_same_shape(a[0], a[1]) &&
+           a[2]->ne[0] == 128 && ggml_nelements(a[2]) == 3072*nq &&
+           a[3]->ne[0] == n && ggml_nelements(a[3]) >= n*nq &&
+           a[4]->ne[1] == 24 && a[4]->ne[2] == nq &&
+           ((a[5]->ne[0] == n+nq && ggml_nelements(a[5]) == n+nq) ||
+            (a[5]->ne[0] == n && ggml_nelements(a[5]) == n*nq)) &&
+           ggml_nelements(a[6]) == 24 && op->type == GGML_TYPE_F32 && ggml_nelements(op) == 3072*nq;
 }
 
 static void direct_run(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
@@ -368,12 +398,13 @@ static void direct_run(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     float scale;
     memcpy(&scale, &dst->op_params[GGML_INTERNAL_OP_PARAMS+2], sizeof(scale));
     const int count = (n+tile-1)/tile;
-    ggml_cuda_pool_alloc<partial> parts(ctx.pool(), 24*count);
-    attend<<<dim3(8,count), dim3(32,4), 0, ctx.stream()>>>(
+    const int nq = dst->ne[1];
+    ggml_cuda_pool_alloc<partial> parts(ctx.pool(), 24*count*nq);
+    attend<<<dim3(8*nq,count), dim3(32,4), 0, ctx.stream()>>>(
             (const unsigned short *)a[0]->data, (const unsigned short *)a[1]->data, (const float *)a[2]->data,
             (const half *)a[3]->data, (const float *)a[4]->data, (const int *)a[5]->data,
-            parts.get(), n, a[4]->ne[0], l, scale, ggml_nelements(a[5]) == n);
-    finish<<<24, dim3(32,16), 0, ctx.stream()>>>(parts.get(), (const float *)a[6]->data,
+            parts.get(), n, a[4]->ne[0], l, scale, a[5]->ne[0] == n);
+    finish<<<dim3(24,nq), dim3(32,16), 0, ctx.stream()>>>(parts.get(), (const float *)a[6]->data,
             (float *)dst->data, count, l);
 }
 } // namespace n2kv

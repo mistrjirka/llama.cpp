@@ -121,16 +121,8 @@ __global__ void fused(const uint8_t *  packed,
 #undef FUSE
 }
 
-// Replicate the four sign bits into the high bit of each byte.
-__device__ __forceinline__ uint32_t n2_exact_indices(const uint32_t * codes, uint32_t state) {
-    const uint32_t index = n2_index(state);
-    const uint32_t sign = (((index >> 10) & 15u) * 0x10204080u) & 0x80808080u;
-    return codes[(index & 1023) + ((index >> 14) << 10)] ^ sign;
-}
-
 // Each warp applies the same rotated input to six independent rows.
 // Keep the original FMA sequence and warp reduction for every row.
-template<bool compact = false>
 __global__ void decode_rows(const uint8_t * __restrict__ packed,
                             const int64_t * __restrict__ offsets,
                             const int8_t * __restrict__ rates,
@@ -160,7 +152,7 @@ __global__ void decode_rows(const uint8_t * __restrict__ packed,
 #pragma unroll
         for (int j = 0; j < F; j++) {
             const uint32_t state = aligned_state<true>(rp + (tile + j * tiles) * words, local, rate);
-            uint32_t v = compact ? n2_exact_indices(codes, state) : codes[state];
+            uint32_t v = codes[state];
             float scale = scales[j];
             float2 u = __bfloat1622float2(__floats2bfloat162_rn(
                 decode_value(lut + (v & 255u)) * scale, decode_value(lut + ((v >> 8) & 255u)) * scale));
