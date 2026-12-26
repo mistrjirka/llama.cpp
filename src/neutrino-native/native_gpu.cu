@@ -324,7 +324,7 @@ struct GpuExperts::Impl {
  void dot(Scratch& s,GpuBank& b,Buffer& in,Buffer& out,int n){
   int rc;
   if ((decode_mode == n2_decode_mode::exact && n <= 72) ||
-      (decode_mode == n2_decode_mode::int8 && n == 8)) {
+      (decode_mode == n2_decode_mode::int8 && (n == 8 || (serial_router && n <= 72)))) {
       rc = n2_int_expert(b.packed.p, b.offsets.p, b.rates.p, b.alpha.p, decode_codes.p, decode_dict.p, in.p,
                          s.ids.p, out.p, b.C, n, decode_mode, s.group_work.p, (void *)s.stream);
   } else if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
@@ -385,7 +385,7 @@ struct GpuExperts::Impl {
 GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
 GpuExperts::~GpuExperts()=default;
 bool GpuExperts::enable_serial_router(){
- if (p->decode_mode != n2_decode_mode::exact) { return false; }
+ if (p->decode_mode == n2_decode_mode::legacy) { return false; }
  p->serial_router=true;
  return true;
 }

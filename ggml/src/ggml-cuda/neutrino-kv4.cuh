@@ -241,13 +241,17 @@ struct accumulator {
 };
 
 static constexpr int tile = 128;
+template<int tokens>
 static __global__ void attend(const unsigned short * k, const unsigned short * v, const float * q,
                               const half * mask, const float * bias, const int * pos, partial * parts,
                               int n, int bins, int layer, float qscale, bool dense) {
-    // Put queries from the same head next to one another for L2 reuse.
+    // One guess verifies two tokens. Read each packed row and its
+    // scales once for both. Each token keeps its own causal mask,
+    // positional bias and softmax state for three query heads.
+    constexpr int heads = 3*tokens;
     const int nq = gridDim.x/8;
     const int h = blockIdx.x/nq;
-    const int token = blockIdx.x%nq;
+    const int token = (blockIdx.x%nq)*tokens;
     q += token*3072;
     mask += token*n;
     bias += token*24*bins;
@@ -256,85 +260,107 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
     const int lane = threadIdx.x;
     const int warp = threadIdx.y;
     const unsigned bits = signs[layer][h][lane/8] >> (4*(lane%8));
-    __shared__ float lut[16];
-    if (warp == 0 && lane < 16) {
-        lut[lane] = decode(lane);
-    }
+    // Two coefficients per byte, so a lane needs two lookups per vector.
+    __shared__ float2 lut[256];
+    const int tid = warp*32 + lane;
+    const float lo = decode(lane & 15);
+    lut[tid]     = make_float2(lo, decode(tid >> 4));
+    lut[tid+128] = make_float2(lo, decode(8 + (tid >> 4)));
     // Each lane fetches metadata for one of this warp's 32 keys.
     // The full warp consumes each lane's record during its iteration.
     const int ri = blockIdx.y*tile+warp+4*lane;
     const int rr = min(n-1, ri);
     const float key_scale = __half2float(__ushort_as_half(k[rr*264+256+h]))*(.08838834765f*qscale);
     const float val_scale = __half2float(__ushort_as_half(v[rr*264+256+h]));
-    const int kp = pos[rr], qp = dense ? 0 : pos[n+token];
-    const unsigned dist = unsigned(qp)-unsigned(kp);
-    const int bin = dense ? kp : (kp >= 0 && qp >= 0 && dist < unsigned(bins-1) ? int(dist) : bins-1);
-    const float mask_val = __half2float(mask[rr]);
-    float offsets[3];
+    float query[heads][4], offsets[heads], masks[tokens];
+    bool uniform = ri < n;
 #pragma unroll
-    for (int j = 0; j < 3; ++j) {
-        offsets[j] = unsigned(bin) < unsigned(bins) ? bias[(h*3+j)*bins+bin] : 0.f;
-    }
-
-    float query[3][4];
-#pragma unroll
-    for (int j = 0; j < 3; ++j) {
-#pragma unroll
-        for (int i = 0; i < 4; ++i) {
-            const float a = q[(h*3+j)*128+lane*4+i];
-            query[j][i] = (bits >> i & 1) ? a : -a;
-        }
-        transform(query[j]);
-    }
-    __syncthreads();
-    accumulator acc[3];
-    for (int r = blockIdx.y*tile+warp; r < min(n, int(blockIdx.y+1)*tile); r += 4) {
-        const int offset = r*264 + h*32 + lane;
-        const unsigned kb = k[offset], vb = v[offset];
-        const int it = (r - blockIdx.y*tile)/4;
-        const float ks = __shfl_sync(0xffffffffu, key_scale, it);
-        const float vs = __shfl_sync(0xffffffffu, val_scale, it);
-        const float m = __shfl_sync(0xffffffffu, mask_val, it);
-        if (m == -INFINITY) {
-            continue;
-        }
-        float dots[3] = {};
-        float values[4];
-#pragma unroll
-        for (int i = 0; i < 4; ++i) {
-            const float key = lut[(kb >> (4*i)) & 15];
-            values[i] = lut[(vb >> (4*i)) & 15];
-#pragma unroll
-            for (int j = 0; j < 3; ++j) {
-                dots[j] += key*query[j][i];
-            }
-        }
-#pragma unroll
-        for (int step = 16; step; step /= 2) {
-#pragma unroll
-            for (int j = 0; j < 3; ++j) {
-                dots[j] += __shfl_xor_sync(0xffffffff, dots[j], step);
-            }
-        }
+    for (int t = 0; t < tokens; ++t) {
+        const int kp = pos[rr+(dense ? t*n : 0)], qp = dense ? 0 : pos[n+token+t];
+        const unsigned dist = unsigned(qp)-unsigned(kp);
+        const int bin = dense ? kp : (kp >= 0 && qp >= 0 && dist < unsigned(bins-1) ? int(dist) : bins-1);
+        masks[t] = __half2float(mask[t*n+rr]);
+        uniform = uniform && bin == bins-1 && __float_as_uint(masks[t]) == 0;
 #pragma unroll
         for (int j = 0; j < 3; ++j) {
-            const float bias_val = __shfl_sync(0xffffffffu, offsets[j], it);
-            acc[j].add(dots[j]*ks + m + bias_val, 1.f, values, vs);
+            const int head = t*24 + h*3+j;
+            offsets[t*3+j] = unsigned(bin) < unsigned(bins) ? bias[head*bins+bin] : 0.f;
+#pragma unroll
+            for (int i = 0; i < 4; ++i) {
+                const float a = q[head*128+lane*4+i];
+                query[t*3+j][i] = (bits >> i & 1) ? a : -a;
+            }
+            transform(query[t*3+j]);
         }
     }
-    __shared__ partial tmp[3][4];
+    __syncthreads();
+    accumulator acc[heads];
+    // Each warp processes 32 keys. For a fully visible, distant tile
+    // all keys use the same terminal bin. Skip the mask and bias shuffles.
+    auto accumulate = [&](auto common) {
+        constexpr bool clipped = decltype(common)::value;
+        const int stop = int(blockIdx.y+1)*tile;
+        const int end = clipped ? stop : min(n, stop);
+#pragma unroll 2
+        for (int r = blockIdx.y*tile+warp; r < end; r += 4) {
+            const int offset = r*264 + h*32 + lane;
+            const unsigned kb = k[offset], vb = v[offset];
+            const int it = (r - blockIdx.y*tile)/4;
+            const float ks = __shfl_sync(0xffffffffu, key_scale, it);
+            const float vs = __shfl_sync(0xffffffffu, val_scale, it);
+            float dots[heads] = {};
+            float values[4];
 #pragma unroll
-    for (int j = 0; j < 3; ++j) {
+            for (int i = 0; i < 2; ++i) {
+                const float2 key = lut[(kb >> (8*i)) & 255];
+                const float2 val = lut[(vb >> (8*i)) & 255];
+                values[2*i] = val.x;
+                values[2*i+1] = val.y;
+#pragma unroll
+                for (int j = 0; j < heads; ++j) {
+                    dots[j] += key.x*query[j][2*i];
+                    dots[j] += key.y*query[j][2*i+1];
+                }
+            }
+#pragma unroll
+            for (int step = 16; step; step /= 2) {
+#pragma unroll
+                for (int j = 0; j < heads; ++j) {
+                    dots[j] += __shfl_xor_sync(0xffffffff, dots[j], step);
+                }
+            }
+#pragma unroll
+            for (int j = 0; j < heads; ++j) {
+                const float m = clipped ? 0.f : __shfl_sync(0xffffffffu, masks[j/3], it);
+                if (m == -INFINITY) {
+                    continue;
+                }
+                const float bias_val = clipped ? offsets[j] : __shfl_sync(0xffffffffu, offsets[j], it);
+                // Keep the multiplication rounded before adding bias, even
+                // when the compiler can eliminate the zero mask.
+                const float scaled = clipped ? __fmul_rn(dots[j], ks) : dots[j]*ks + m;
+                acc[j].add(scaled + bias_val, 1.f, values, vs);
+            }
+        }
+    };
+    if (__all_sync(0xffffffffu, uniform)) {
+        accumulate(std::true_type{});
+    } else {
+        accumulate(std::false_type{});
+    }
+    __shared__ partial tmp[heads][4];
+#pragma unroll
+    for (int j = 0; j < heads; ++j) {
         acc[j].put(&tmp[j][warp]);
     }
     __syncthreads();
-    if (warp < 3) {
+    for (int j = warp; j < heads; j += 4) {
         accumulator combined;
 #pragma unroll
         for (int i = 0; i < 4; ++i) {
-            combined.merge(&tmp[warp][i]);
+            combined.merge(&tmp[j][i]);
         }
-        combined.put(parts + (3*h+warp)*gridDim.y + blockIdx.y);
+        combined.put(parts + (24*(j/3)+3*h+j%3)*gridDim.y + blockIdx.y);
     }
 }
 
@@ -400,7 +426,9 @@ static void direct_run(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     const int count = (n+tile-1)/tile;
     const int nq = dst->ne[1];
     ggml_cuda_pool_alloc<partial> parts(ctx.pool(), 24*count*nq);
-    attend<<<dim3(8*nq,count), dim3(32,4), 0, ctx.stream()>>>(
+    const int tokens = nq%2 == 0 ? 2 : 1;
+    const auto kernel = tokens == 2 ? attend<2> : attend<1>;
+    kernel<<<dim3(8*(nq/tokens),count), dim3(32,4), 0, ctx.stream()>>>(
             (const unsigned short *)a[0]->data, (const unsigned short *)a[1]->data, (const float *)a[2]->data,
             (const half *)a[3]->data, (const float *)a[4]->data, (const int *)a[5]->data,
             parts.get(), n, a[4]->ne[0], l, scale, a[5]->ne[0] == n);

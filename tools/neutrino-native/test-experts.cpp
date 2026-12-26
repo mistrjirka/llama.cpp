@@ -28,7 +28,7 @@ int main(int argc, char ** argv) try {
     const std::string dir = argv[1];
     n2::ModelData     data(dir + "/neutrino-2-server.weights", dir + "/native-numeric-data.pack");
     data.release_backbone();
-    const int          sizes[] = { 1,   2,   3,   4,   5,   6,   7,   8,   9,   15,  16,  63,   64,   191,  192,  383,  384,
+    const int          sizes[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 30, 63, 64, 127, 128, 129, 191, 192, 223, 257, 383, 384,
                                    511, 512, 513, 527, 528, 767, 768, 815, 1024, 1025, 1535, 1536, 1537, 2048 };
     constexpr size_t   width   = 2304;
     std::vector<float> x(2048 * width), y(x.size());

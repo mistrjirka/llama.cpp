@@ -209,7 +209,7 @@ __global__ void prefill_dot(const uint8_t *    packed,
     // The last barrier ends the lifetime of packed weights before the
     // same shared memory is used to scatter the output fragments.
     union __align__(32) TileStorage {
-        uint32_t words[N >= 64 ? M * 37 + 1 : 1];
+        uint32_t words[M * 37 + 1];
         float    y[M * N / (RM * RN)];
     };
 
@@ -252,7 +252,9 @@ __global__ void prefill_dot(const uint8_t *    packed,
             }
         }
     };
-    if constexpr (N >= 64) {
+    // Stage packed weights for short prompts too. The thread count
+    // must evenly partition both packed rows and activation vectors.
+    {
         constexpr int threads = M * N / (8 * RM * RN);
         constexpr int Areg = M * 4 / threads, Breg = N * 2 / threads;
         static_assert(threads * Areg == M * 4 && threads * Breg == N * 2);
@@ -328,29 +330,6 @@ __global__ void prefill_dot(const uint8_t *    packed,
             }
         }
 
-    } else {
-        for (int k = 0; k < cols; k += K) {
-            for (int i = tid; i < M * K / 4; i += blockDim.x) {
-                int   r = row + i / (K / 4), t = k / 4 + i % (K / 4);
-                auto  p      = bank + (r * (cols / 576) + t / 144) * words;
-                auto  c      = codes[aligned_state(p, t % 144, rate)];
-                float scale  = __half2float(alpha[g.expert * 2304 + r]);
-                auto  a      = reinterpret_cast<__nv_bfloat162 *>(A);
-                a[2 * i]     = __floats2bfloat162_rn(dict[c & 255] * scale, dict[(c >> 8) & 255] * scale);
-                a[2 * i + 1] = __floats2bfloat162_rn(dict[(c >> 16) & 255] * scale, dict[c >> 24] * scale);
-            }
-            for (int i = tid; i < N * K / 8; i += blockDim.x) {
-                int r   = ids[i / (K / 8)];
-                // Gate and up share the rotated token across its eight expert routes.
-                int src = cols == 2304 ? r / 8 : r;
-                reinterpret_cast<uint4 *>(B)[i] =
-                    r < 0 ? make_uint4(0, 0, 0, 0) : input[src * (cols / 8) + k / 8 + i % (K / 8)];
-            }
-            __syncthreads();
-
-            accumulate();
-            __syncthreads();
-        }
     }
     float * y = scratch.y + warp * 256;
 #    pragma unroll
@@ -405,7 +384,7 @@ extern "C" int n2_aligned_dot(const void * packed,
         int * lists  = static_cast<int *>(workspace);
         int * count  = lists + 128 * routes;
         auto  groups = reinterpret_cast<RouteGroup *>(count + 1);
-        int   width  = routes >= 12288 ? 192 : routes >= 6144 ? 128 : routes >= 3072 ? 64 : routes >= 1536 ? 32 : 16;
+        int   width  = routes >= 12288 ? 192 : routes >= 6144 ? 128 : routes >= 1024 ? 64 : 16;
         // The down projection uses exactly the gate projection's route ordering.
         if (gate) {
             auto rc = cudaMemsetAsync(count, 0, 4, s);
@@ -428,10 +407,8 @@ extern "C" int n2_aligned_dot(const void * packed,
         }
         if (width >= 64) {
             N2_PREFILL(64, 64, 16, 2, 2, 0);
-        } else if (width == 32) {
-            N2_PREFILL(32, 32, 16, 1, 1, 0);
         } else {
-            N2_PREFILL(16, 32, 16, 1, 1, 0);
+            N2_PREFILL(16, 32, 16, 2, 1, 0);
         }
 #undef N2_PREFILL
     }

@@ -1,4 +1,4 @@
-// Single-token expert path for SM86. The model's four coefficients
+// Small-batch expert paths for SM86. The model's four coefficients
 // per state are signed multiples of 1/36. The caller verifies the
 // complete codebook round trip before selecting this path.
 namespace {
@@ -20,7 +20,7 @@ struct n2_quant_input {
     float scale;
 };
 
-static_assert(8 * sizeof(n2_quant_input) <= n2_decode_workspace);
+static_assert(9 * 8 * sizeof(n2_quant_input) <= n2_decode_workspace);
 
 // Keep the nearest signed byte plus a second byte for the residual.
 // A rounding error is at most 0.5, so a factor of 254 fits in int8.
@@ -76,7 +76,7 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
     const int row = (blockIdx.x * W + threadIdx.x / 32) * F;
     const int route = blockIdx.y, e = ids[route], rate = rates[e], words = (18*rate + 5)/4;
     const auto * rp = reinterpret_cast<const uint32_t *>(packed + offsets[e]) + row * tiles * words;
-    const auto & a = input[C == 2304 ? 0 : route];
+    const auto & a = input[C == 2304 ? route/8 : route];
     // Even the largest dot fits in int32 (2304 * 127 * 127).
     int hi[F] = {}, lo[F] = {};
 #pragma unroll 1
@@ -123,15 +123,16 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
 
 template<int C, int F, int W>
 int run_int_expert(const void * packed, const void * offsets, const void * rates, const void * alpha,
-                   const void * codes, const void * x, const void * ids, void * y, void * workspace,
+                   const void * codes, const void * x, const void * ids, void * y, int routes, void * workspace,
                    cudaStream_t stream) {
     auto input = static_cast<n2_quant_input *>(workspace);
-    pack_expert_input<C><<<C == 2304 ? 1 : 8, 192, 0, stream>>>((const float *) x, input);
+    // Gate and up share a vector per token. Down uses one per route.
+    pack_expert_input<C><<<C == 2304 ? routes/8 : routes, 192, 0, stream>>>((const float *) x, input);
     auto rc = cudaGetLastError();
     if (rc != cudaSuccess) {
         return int(rc);
     }
-    int_expert_rows<C,F,W><<<dim3(2304/(F*W), 8), 32*W, 0, stream>>>(
+    int_expert_rows<C,F,W><<<dim3(2304/(F*W), routes), 32*W, 0, stream>>>(
         (const uint8_t *) packed, (const int64_t *) offsets, (const int8_t *) rates, (const __half *) alpha,
         (const int *) codes, input, (const int *) ids, (float *) y);
     return int(cudaGetLastError());
@@ -253,6 +254,7 @@ extern "C" int n2_int_expert(const void * packed, const void * offsets, const vo
             (const uint32_t *) codes, (const float *) dict, (const float *) x, (const int *) ids, (float *) y, cols, groups);
         return int(cudaGetLastError());
     }
+    if (mode != n2_decode_mode::int8 || routes < 8 || routes > 72 || routes%8) { return int(cudaErrorInvalidValue); }
     const auto kernel = cols == 2304 ? run_int_expert<2304,4,12> : run_int_expert<1152,6,16>;
-    return kernel(packed, offsets, rates, alpha, codes, x, ids, y, workspace, (cudaStream_t) stream);
+    return kernel(packed, offsets, rates, alpha, codes, x, ids, y, routes, workspace, (cudaStream_t) stream);
 }

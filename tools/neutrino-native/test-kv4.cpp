@@ -36,17 +36,17 @@ static void check_greedy(ggml_backend_t gpu) {
     ggml_free(ctx);
 }
 
-static void check_attention(ggml_backend_t gpu, int n, bool dense) {
+static void check_attention(ggml_backend_t gpu, int n, bool dense, int nq = 1) {
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     auto * k = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 528, n, 1);
     auto * v = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 528, n, 1);
-    auto * q = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 128, 24);
-    auto * m = ggml_new_tensor_1d(ctx, GGML_TYPE_F16, n);
-    auto * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 33, 24);
-    auto * p = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, dense ? n : n+1);
+    auto * q = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, 24, nq);
+    auto * m = ggml_new_tensor_2d(ctx, GGML_TYPE_F16, n, nq);
+    auto * b = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 33, 24, nq);
+    auto * p = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, dense ? n : n+nq, dense ? nq : 1);
     auto * s = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 24);
     ggml_tensor * args[] = { k, v, q, m, b, p, s };
-    auto * out = ggml_custom_4d(ctx, GGML_TYPE_F32, 3072, 1, 1, 1, args, 7, nullptr, 1,
+    auto * out = ggml_custom_4d(ctx, GGML_TYPE_F32, 3072, nq, 1, 1, args, 7, nullptr, 1,
                                 const_cast<char *>("ggml_internal_n2kv_attention"));
     const float scale = 1.f/std::sqrt(128.f);
     out->op_params[GGML_INTERNAL_OP_PARAMS] = 4;
@@ -72,19 +72,22 @@ static void check_attention(ggml_backend_t gpu, int n, bool dense) {
         }
         ggml_backend_tensor_set(t, bytes.data(), 0, ggml_nbytes(t));
     }
-    std::vector<int> pos(n+1);
-    std::vector<ggml_fp16_t> mask(n);
+    std::vector<int> pos(n+nq), indices(n*nq);
+    std::vector<ggml_fp16_t> mask(n*nq);
     for (int i = 0; i < n; ++i) {
         pos[i] = i%37 == 0 ? -1 : (i*17)%n;
-        mask[i] = (i%7 == 0 || (i>=128 && i<256)) ? 0xfc00 : 0;
     }
-    pos[n] = n-1;
-    auto indices = pos;
-    if (dense) {
+    for (int t = 0; t < nq; ++t) {
+        pos[n+t] = n-1+t;
         for (int i = 0; i < n; ++i) {
-            indices[i] = pos[i] < 0 ? 32 : std::min(n-1-pos[i],32);
+            // Different holes per query, a masked tile, fully visible distant keys
+            // and an incomplete final warp with a different bias for each query.
+            const bool hole = (i+t)%7 == 0 && (i < 512 || i >= n-512);
+            mask[t*n+i] = (hole || (i>=128 && i<256)) ? 0xfc00 : 0;
+            indices[t*n+i] = pos[i] < 0 ? 32 : std::min(pos[n+t]-pos[i],32);
         }
     }
+    if (!dense) { indices = pos; }
     ggml_backend_tensor_set(p, indices.data(), 0, ggml_nbytes(p));
     ggml_backend_tensor_set(m, mask.data(), 0, ggml_nbytes(m));
     auto init = [&](ggml_tensor * t) {
@@ -95,22 +98,23 @@ static void check_attention(ggml_backend_t gpu, int n, bool dense) {
     };
     auto query = init(q), bias = init(b), sink = init(s);
     GGML_ASSERT(ggml_backend_graph_compute(gpu,gf) == GGML_STATUS_SUCCESS);
-    std::vector<float> y(3072);
+    std::vector<float> y(3072*nq);
     std::vector<ggml_fp16_t> keys(n*1024), values(n*1024);
     ggml_backend_tensor_get(out, y.data(), 0, ggml_nbytes(out));
     ggml_backend_tensor_get(key, keys.data(), 0, ggml_nbytes(key));
     ggml_backend_tensor_get(val, values.data(), 0, ggml_nbytes(val));
     double err = 0, norm = 0;
-    for (int h = 0; h < 24; ++h) {
-        double sum = std::exp(sink[h]), acc[128] = {};
+    for (int h = 0; h < 24*nq; ++h) {
+        const int t = h/24;
+        double sum = std::exp(sink[h%24]), acc[128] = {};
         for (int i = 0; i < n; ++i) {
-            if (mask[i]) { continue; }
-            const int index = i*1024+(h/3)*128;
+            if (mask[t*n+i]) { continue; }
+            const int index = i*1024+(h%24/3)*128;
             double dot = 0;
             for (int j = 0; j < 128; ++j) {
                 dot += query[h*128+j]*ggml_fp16_to_fp32(keys[index+j]);
             }
-            const int bin = pos[i] < 0 ? 32 : std::min(n-1-pos[i],32);
+            const int bin = pos[i] < 0 ? 32 : std::min(pos[n+t]-pos[i],32);
             const double w = std::exp(dot*scale + bias[h*33+bin]);
             sum += w;
             for (int j = 0; j < 128; ++j) { acc[j] += w*ggml_fp16_to_fp32(values[index+j]); }
@@ -122,7 +126,7 @@ static void check_attention(ggml_backend_t gpu, int n, bool dense) {
             err += diff*diff;
         }
     }
-    printf("direct attention n=%d dense=%d relative error %.6f\n", n, dense, std::sqrt(err/norm));
+    printf("direct attention n=%d dense=%d nq=%d relative error %.6f\n", n, dense, nq, std::sqrt(err/norm));
     // The direct path avoids the intermediate rounding to BF16.
     GGML_ASSERT(err < 0.000025*norm);
     ggml_backend_buffer_free(buf);
@@ -188,6 +192,10 @@ int main(int argc, char ** argv) {
     ggml_free(ctx);
     if (argc == 1) {
         check_greedy(gpu);
+        for (int nq : { 2, 3, 4, 8, 9 }) {
+            check_attention(gpu, 4099, false, nq);
+            check_attention(gpu, 4099, true, nq);
+        }
         for (int n_keys : { 31, 1025, 8192, 100000 }) {
             check_attention(gpu, n_keys, false);
             check_attention(gpu, n_keys, true);

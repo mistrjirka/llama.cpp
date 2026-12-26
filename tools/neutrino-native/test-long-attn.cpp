@@ -9,7 +9,7 @@
 #include <cstdio>
 #include <vector>
 
-static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output) {
+static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output, bool window = false) {
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     constexpr int bins = 1025;
     auto * q = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, nq, 24);
@@ -40,6 +40,14 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
         for (size_t i = 0; i < h.size(); i++) {
             h[i] = t == mask ? (i%nk > nk - nq + i/nk || i%157 == 11 ? 0xfc00 : 0)
                              : ggml_fp32_to_fp16(next());
+        }
+        if (window && t == mask) {
+            // Exercise both contiguous and wrapped windows, with partial
+            // boundary warps and a hole inside the visible region.
+            const int start = shuffled ? nk - 413 : 67;
+            for (int i = 0; i < nk; ++i) {
+                if ((i + nk - start)%nk >= 1024) { h[i] = 0xfc00; }
+            }
         }
         ggml_backend_tensor_set(t, h.data(), 0, ggml_nbytes(t));
     }
@@ -73,6 +81,9 @@ int main(int argc, char ** argv) {
     auto gpu = ggml_backend_cuda_init(0);
     GGML_ASSERT(gpu);
     for (bool shuffled : {false, true}) {
+        for (int n : { 1536, 2048, 3072 }) {
+            run(gpu, n, 1, shuffled, f, true);
+        }
         run(gpu, 100096, 1, shuffled, f);
         run(gpu, 16384, 131, shuffled, f);
         run(gpu, 100096, 1024, shuffled, f);

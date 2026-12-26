@@ -38,7 +38,7 @@ bool enable_draft_verification(llama_model * model) {
         auto owner = std::static_pointer_cast<OriginalModelOwner>(model->neutrino_native_owner);
         if (owner->gpu) {
             if (!owner->gpu->enable_serial_router()) {
-                LLAMA_LOG_ERROR("Neutrino draft verification requires exact compact expert decoding\n");
+                LLAMA_LOG_ERROR("Neutrino draft verification requires exact or int8 compact expert decoding\n");
                 return false;
             }
             model->neutrino_draft_taps = true;

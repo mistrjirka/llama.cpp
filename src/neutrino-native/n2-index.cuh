@@ -10,6 +10,6 @@ __host__ __device__ static inline uint32_t n2_index(uint32_t state) {
     return t ^ (t >> 9);
 }
 
-// Largest use is the eight independent 1152-column input vectors.
-constexpr size_t n2_decode_workspace = 40 * 1024;
+// Nine verified tokens with eight independent down-projection inputs each.
+constexpr size_t n2_decode_workspace = 328 * 1024;
 enum class n2_decode_mode { legacy, exact, int8 };

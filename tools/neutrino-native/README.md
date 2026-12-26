@@ -741,7 +741,11 @@ BF16 rounding, FP32 accumulation order and warp reduction. Set
 The optional `LLAMA_NEUTRINO_DECODE=int8` mode uses signed byte
 products with separate contributions from the rounded activation
 and its residual. It scales the dot product after the integer sums,
-so it does change rounding. Draft verification requires exact mode.
+so it does change rounding. Draft verification accepts either exact
+or integer mode on SM86. The integer path packs one input per token
+for the gate and up projections and one input per selected expert
+for the down projection. It reserves scratch for up to nine tokens
+with eight experts each. The verifier rejects legacy mode.
 
 On the same 243 teacher-forced positions, the exact version retained
 all top-20 token IDs and log probabilities from the previous native
@@ -998,3 +1002,105 @@ MiB during generation. The observed startup peak was 11,277 MiB.
 These are whole-device samples every 200 ms at 101,376 context
 capacity, including PyTorch and CUDA overhead. The verifier exits
 after the last request, so there is no idle server measurement for it.
+
+### RTX 3060 base generation profile at 100k
+
+Both servers ran with GPU activity tracing, one slot, greedy sampling,
+128 output tokens and drafting off. The same fresh inventory text gave
+99,612 tokens in Fermion compact mode and 99,613 in llama.cpp. Fermion
+used a 327,680-token capacity. The native server used 101,376, GPU
+embeddings, batch and microbatch 2,048, `LLAMA_NEUTRINO_KV4=1`,
+`LLAMA_NEUTRINO_EXPERT_BATCH=2048` and `GGML_CUDA_PACK_KQ_MASK=1`.
+These are individual measurements on the same card.
+
+| Traced HTTP run | 100k prompt tokens/s | 100k generated tokens/s | 8k generated tokens/s |
+|---|---:|---:|---:|
+| Fermion compact, `--no-spec` | 925.69 | 35.82 | 44.93 |
+| Native exact before | 798.15 | 25.65 | 33.35 |
+| Native exact with attention changes | 799.04 | 27.27 | 34.72 |
+| Native integer with attention changes | 798.54 | 29.50 | 38.29 |
+
+These runs preceded the separate two-token cache read experiment.
+The native 8k requests reused 30 template tokens. The exact build
+reproduced the six previous inventory responses byte for byte,
+including corrections and replays at both lengths. The optional
+`LLAMA_NEUTRINO_DECODE=int8` mode changed continuations. Comparing
+first choices against Fermion compact at 243 fixed input positions
+gave 238 matches with exact experts and 239 with integer experts.
+This small test does not establish equivalent model quality.
+
+| GPU time per generated token at 100k, ms | Fermion | Native before | Native exact | Native integer |
+|---|---:|---:|---:|---:|
+| Expert products including input packing | 5.65 | 10.27 | 10.28 | 7.53 |
+| Global attention and packed cache | 6.76 | 9.23 | 8.21 | 8.20 |
+| Local attention | 0.77 | 2.16 | 1.01 | 1.01 |
+| Other matrix products including output | 10.74 | 11.44 | 11.44 | 11.43 |
+
+These groups use kernel names. Fused operations can include different
+work in each runtime. The 100k native prompt took about 44 s in expert
+products and 36 s in attention kernels. Changes to single-token
+generation had little effect on that work.
+
+The packed cache decodes two coefficients per lookup. A group of 32
+visible keys in the last distance bin shares its bias. Local attention
+skips groups whose entire mask is negative infinity. For even query
+counts, each group of GPU threads reads packed keys and values once
+for two tokens. Each token keeps a separate mask, bias and softmax
+state. Odd counts use one token per group. These choices do not
+change the number of bits in the cache.
+
+With the RAM prompt cache enabled, going from 100k to an unrelated
+8k request copied 1,538 MB from the GPU to the host in 1.87 seconds
+to retain the old prompt. This is separate from the roughly 0.045 ms
+per token spent on transfers during 100k generation. Returning to the
+100k prompt immediately after an extension reused 99,609 tokens.
+The changed question test reused 2,538 of 2,546 prompt tokens. Editing
+the system value returned the new identifier.
+
+### Fresh prompts and small expert batches
+
+With the integer mode above, `--cache-ram 0` and `cache_prompt=false`,
+each length started with zero cached tokens. The short-prompt change
+stages compressed expert rows in shared memory and overlaps fetching
+the next input with multiplication. It uses 16-input tiles below 128
+tokens and 64-input tiles from 128 to 767 tokens.
+
+| Prompt tokens | Prompt tokens/s before | Prompt tokens/s after | Generated tokens/s after | Attention ms/token | Expert products ms/token | Other matrix products ms/token |
+|---:|---:|---:|---:|---:|---:|---:|
+| 257 | 182.43 | 230.85 | 40.52 | 0.66 | 7.43 | 11.42 |
+| 2,059 | 672.46 | 684.82 | 39.19 | 1.38 | 7.48 | 11.47 |
+| 8,066 | 884.55 | 891.69 | 38.22 | 1.86 | 7.48 | 11.47 |
+| 99,613 | 798.71 | 798.64 | 29.59 | 9.18 | 7.53 | 11.43 |
+
+At 257 tokens the expert products took 0.692 s, down from 0.996 s.
+Time to first token fell from 1.411 to 1.115 s. Repeating the same
+uncached request took 1.026 s. The longer runs show that increasing
+the prompt length mostly increased attention time during generation.
+At 100k the wall time per token grew by 9.14 ms compared with the
+257-token run. Attention and cache operations accounted for 8.52 ms
+of that increase. Output projection alone took 2.71 ms at every length.
+
+All five responses matched the preceding integer build byte for byte.
+The expert test matched 127 full outputs, including both sides of
+the 128-token boundary. Peak sampled GPU usage for the HTTP sweep
+was 10,893 MiB.
+
+### Draft verification by prompt length
+
+The separate verifier used `LLAMA_NEUTRINO_DECODE=int8`, batch 1,024,
+`--draft-shortlist --warmup --shared-prompt --steps 1 2` and 128
+output tokens. The serial replay is the verifier's own control. This
+run used paired cache reads and preceded the small-batch prefill change.
+
+| Prompt tokens | Serial tokens/s | One guess tokens/s | Accepted / proposed | Two guesses tokens/s |
+|---:|---:|---:|---:|---:|
+| 257 | 42.06 | 38.81 | 44 / 82 | 31.87 |
+| 2,059 | 40.69 | 36.31 | 43 / 83 | 31.41 |
+| 8,066 | 39.66 | 36.30 | 44 / 82 | 31.87 |
+| 99,613 | 30.57 | 27.89 | 45 / 81 | 21.56 |
+
+All eight drafted responses matched all 128 serial token IDs. At 100k,
+paired reads reduced target time per one-guess check from 51.24 to
+48.81 ms. The acceptance count stayed the same. Drafting and managing
+the results still cost more than the time saved. The separate score
+test matched all 384 serial vectors across verification widths 2 to 9.

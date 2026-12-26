@@ -298,6 +298,17 @@ static __global__ void flash_attn_ext_vec(
              // Increment pointers after each loop:
              K += use_kv_rows ? 0 : gridDim.y*nthreads*s11, V += use_kv_rows ? 0 : gridDim.y*nthreads*s21, maskh += gridDim.y*nthreads) {
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 860
+        // A rolling window may occupy only a third of its physical cache.
+        // Each warp owns 32 keys, its own softmax state and its own KQ
+        // scratch. Invisible groups contribute zero, even across a wrap.
+        if constexpr (bias_indexed && D == 128 && ncols == 1 && type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16) {
+            if (ne02 == 24 && ne12 == 8 && ne11 <= 4096 &&
+                    __all_sync(0xffffffffu, __half_as_ushort(maskh[tid]) == 0xfc00u)) {
+                continue;
+            }
+        }
+#endif
         // Calculate KQ tile and keep track of new maximum KQ values:
         float KQ_reg[ncols]; // KQ in registers.
 
