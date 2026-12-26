@@ -3,6 +3,7 @@
 #include "llama-impl.h"
 #include "llama-io.h"
 #include "llama-model.h"
+#include "models/models.h"
 #include "llama-context.h"
 #include "llama-layer-first-profile.h"
 
@@ -213,6 +214,35 @@ void llama_kv_cache::layer_rotation_end() {
 }
 
 
+// The model reuses physical weights. Select the transform by execution
+// order, which differs from the cache slot for the final layers.
+static int n2kv_visit(const llama_model & model, int il) {
+    const auto & m = static_cast<const llama_model_inkling2_loop &>(model);
+    int visit = il;
+    if (il >= m.n_phys) {
+        visit = m.core_end + il - m.n_phys;
+    } else if (il >= (int) m.core_end) {
+        visit += m.hparams.n_layer() - m.n_phys;
+    }
+    if (visit < 0 || visit >= 48 || visit % 6 != 5) {
+        throw std::runtime_error("Neutrino KV4: unsupported global attention layout");
+    }
+    return visit / 6;
+}
+
+static ggml_tensor * n2kv_op(ggml_context * ctx, const llama_model & model, int il, ggml_tensor * cache,
+                             int n, ggml_tensor * src = nullptr, ggml_tensor * rows = nullptr) {
+    ggml_tensor * args[] = {src, rows};
+    void * id = const_cast<char *>("ggml_internal_n2kv");
+    ggml_tensor * res = src ? ggml_custom_inplace(ctx, cache, args, 2, nullptr, 1, id)
+                            : ggml_custom_4d(ctx, GGML_TYPE_F16, 128, 8, n, 1, &cache, 1, nullptr, 1, id);
+    res->op_params[GGML_INTERNAL_OP_PARAMS] = n2kv_visit(model, il);
+    if (!ggml_backend_dev_supports_op(model.dev_layer(il), res)) {
+        throw std::runtime_error("Neutrino KV4 requires CUDA, F32 head inputs and I64 row indices");
+    }
+    return res;
+}
+
 llama_kv_cache::llama_kv_cache(
         const llama_model & model,
                      bool   no_alloc,
@@ -240,6 +270,17 @@ llama_kv_cache::llama_kv_cache(
     other(static_cast<llama_kv_cache *>(mem_other)),
     v_cells_impl(other ? other->v_cells_impl : std::make_shared<llama_kv_cells_vec>()),
     v_cells(*v_cells_impl) {
+
+    const char * kv4 = std::getenv("LLAMA_NEUTRINO_KV4");
+    const bool n2kv = model.arch == LLM_ARCH_INKLING2_LOOP && !n_swa && kv4 && std::strcmp(kv4, "1") == 0;
+    if (n2kv) {
+        if (hparams.n_layer() != 48 || !offload || v_trans || n_stream != 1 || other || mmap_dir ||
+                type_k != GGML_TYPE_F16 || type_v != GGML_TYPE_F16) {
+            throw std::runtime_error("Neutrino KV4 requires single-stream CUDA FlashAttention with default F16 cache");
+        }
+        LLAMA_LOG_INFO("%s: Neutrino KV4, 66 bytes per global head, F16 sliding window\n", __func__);
+        type_k = type_v = GGML_TYPE_I8; // opaque packed rows, distinct from all normal GGML quants
+    }
 
     // shared cells view the source cache's K/V tensors, so the cell count
     // follows the source allocation: a fitted target can be smaller than the
@@ -372,8 +413,14 @@ llama_kv_cache::llama_kv_cache(
         }
 
         // [TAG_V_CACHE_VARIABLE]
-        const uint32_t n_embd_k_gqa =            hparams.n_embd_k_gqa(il);
-        const uint32_t n_embd_v_gqa = !v_trans ? hparams.n_embd_v_gqa(il) : hparams.n_embd_v_gqa_max();
+        if (n2kv) {
+            n2kv_visit(model, il);
+            if (hparams.n_embd_head_k(il) != 128 || hparams.n_embd_head_v(il) != 128 || hparams.n_head_kv(il) != 8) {
+                throw std::runtime_error("Neutrino KV4 requires 8 KV heads of width 128");
+            }
+        }
+        const uint32_t n_embd_k_gqa = n2kv ? 528 : hparams.n_embd_k_gqa(il);
+        const uint32_t n_embd_v_gqa = n2kv ? 528 : !v_trans ? hparams.n_embd_v_gqa(il) : hparams.n_embd_v_gqa_max();
 
         const char * dev_name = "CPU";
 
@@ -1588,6 +1635,9 @@ void llama_kv_cache::apply_ubatch(const slot_info & sinfo, const llama_ubatch & 
 }
 
 bool llama_kv_cache::get_can_shift() const {
+    if (!layers.empty() && layers.front().k && layers.front().k->type == GGML_TYPE_I8) {
+        return false;
+    }
     // Step35 uses per-layer RoPE dims; K-shift assumes a single global n_rot.
     if (model.arch == LLM_ARCH_STEP35) {
         return false;
@@ -1804,6 +1854,10 @@ uint32_t llama_kv_cache_context::layer_slice_n_kv(const llama_ubatch & ubatch) c
 ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
     auto * k = layer_rotation_tensor(il,false);
 
+    if (k->type == GGML_TYPE_I8) {
+        return n2kv_op(ctx, model, il, k, n_kv);
+    }
+
     const uint64_t kv_size      = get_size();
     const uint64_t n_embd_k_gqa = k->ne[0];
 
@@ -1821,6 +1875,10 @@ ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_k
 
 ggml_tensor * llama_kv_cache::get_v(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
     auto * v = layer_rotation_tensor(il,true);
+
+    if (v->type == GGML_TYPE_I8) {
+        return n2kv_op(ctx, model, il, v, n_kv);
+    }
 
     const uint64_t kv_size      = get_size();
     const uint64_t n_embd_v_gqa = v->ne[0];
@@ -1885,6 +1943,9 @@ ggml_tensor * llama_kv_cache::cpy_k(ggml_context * ctx, ggml_tensor * k_cur, ggm
     GGML_ASSERT(ggml_row_size(k_cur->type, n_embd_head) == k_cur->nb[1]);
 
     k_cur = ggml_view_2d(ctx, k_cur, n_embd_gqa, n_tokens, k_cur->nb[2], 0);
+    if (k->type == GGML_TYPE_I8) {
+        return n2kv_op(ctx, model, il, k, 0, k_cur, k_idxs);
+    }
 
     const int64_t n_stream = k->ne[2];
 
@@ -1921,6 +1982,9 @@ ggml_tensor * llama_kv_cache::cpy_v(ggml_context * ctx, ggml_tensor * v_cur, ggm
     // take this branch when FA is enabled (the V cache is not transposed)
     if (!v_trans) {
         v_cur = ggml_view_2d(ctx, v_cur, n_embd_gqa, n_tokens, v_cur->nb[2], 0);
+        if (v->type == GGML_TYPE_I8) {
+            return n2kv_op(ctx, model, il, v, 0, v_cur, v_idxs);
+        }
 
         if (n_stream > 1) {
             const int64_t kv_size = get_size();
@@ -3064,7 +3128,7 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
         io.write(&k_type_i, sizeof(k_type_i));
 
         // Write row size of key
-        const uint64_t k_size_row = ggml_row_size(k->type, n_embd_k_gqa);
+        const uint64_t k_size_row = k->type == GGML_TYPE_I8 ? k->nb[1] : ggml_row_size(k->type, n_embd_k_gqa);
         io.write(&k_size_row, sizeof(k_size_row));
 
         // Read each range of cells of k_size length and write out
@@ -3091,7 +3155,7 @@ void llama_kv_cache::state_write_data(llama_io_write_i & io, const cell_ranges_t
             io.write(&v_type_i, sizeof(v_type_i));
 
             // Write row size of value
-            const uint64_t v_size_row = ggml_row_size(v->type, n_embd_v_gqa);
+            const uint64_t v_size_row = v->type == GGML_TYPE_I8 ? v->nb[1] : ggml_row_size(v->type, n_embd_v_gqa);
             io.write(&v_size_row, sizeof(v_size_row));
 
             // Read each range of cells of v_size length and write out
@@ -3522,7 +3586,7 @@ bool llama_kv_cache::state_read_data(llama_io_read_i & io, uint32_t strm, uint32
         // Read row size of key
         uint64_t k_size_row_ref;
         io.read(&k_size_row_ref, sizeof(k_size_row_ref));
-        const size_t k_size_row = ggml_row_size(k->type, n_embd_k_gqa);
+        const size_t k_size_row = k->type == GGML_TYPE_I8 ? k->nb[1] : ggml_row_size(k->type, n_embd_k_gqa);
         if (k_size_row != k_size_row_ref) {
             LLAMA_LOG_ERROR("%s: mismatched key row size (%zu != %zu, layer %d)\n", __func__, k_size_row, (size_t) k_size_row_ref, il);
             return false;
@@ -3556,7 +3620,7 @@ bool llama_kv_cache::state_read_data(llama_io_read_i & io, uint32_t strm, uint32
             // Read row size of value
             uint64_t v_size_row_ref;
             io.read(&v_size_row_ref, sizeof(v_size_row_ref));
-            const size_t v_size_row = ggml_row_size(v->type, n_embd_v_gqa);
+            const size_t v_size_row = v->type == GGML_TYPE_I8 ? v->nb[1] : ggml_row_size(v->type, n_embd_v_gqa);
             if (v_size_row != v_size_row_ref) {
                 LLAMA_LOG_ERROR("%s: mismatched value row size (%zu != %zu, layer %d)\n", __func__, v_size_row, (size_t) v_size_row_ref, il);
                 return false;
@@ -3671,7 +3735,7 @@ void llama_kv_cache::state_clear(llama_seq_id seq_id, uint32_t strm, const slot_
 
         auto * k = layer.k_stream[strm];
 
-        const size_t k_size_row = ggml_row_size(k->type, n_embd_k_gqa);
+        const size_t k_size_row = k->type == GGML_TYPE_I8 ? k->nb[1] : ggml_row_size(k->type, n_embd_k_gqa);
 
         if (is_contiguous) {
             ggml_backend_tensor_memset(k, 0, sinfo.head() * k_size_row, cell_count * k_size_row);
@@ -3693,7 +3757,7 @@ void llama_kv_cache::state_clear(llama_seq_id seq_id, uint32_t strm, const slot_
         }
 
         if (!v_trans) {
-            const size_t v_size_row = ggml_row_size(v->type, n_embd_v_gqa);
+            const size_t v_size_row = v->type == GGML_TYPE_I8 ? v->nb[1] : ggml_row_size(v->type, n_embd_v_gqa);
 
             if (is_contiguous) {
                 ggml_backend_tensor_memset(v, 0, sinfo.head() * v_size_row, cell_count * v_size_row);

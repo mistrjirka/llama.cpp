@@ -842,6 +842,84 @@ case requires the fused loop controller to include the starting token
 alongside eight guesses. This check covers the tested FP16 cache and
 prompts. It does not imply equality with another runtime or all inputs.
 
+### Experimental 4-bit context cache on CUDA
+
+Set `LLAMA_NEUTRINO_KV4=1` with the native Neutrino-2 weights, one
+slot, Flash Attention, GPU offload and the default F16 cache options.
+Keep `--no-checkpoint-recurrent-prev` for the replay test. The RTX 3060
+test also used `-ot token_embd.weight=CUDA0` so token embeddings remained
+on the GPU. This setting changes the context cache only. It leaves the
+model weights and the 40 sliding-window attention passes unchanged.
+Unset the variable to return to the F16 baseline.
+
+Each of the eight global attention passes packs a 128-component head
+into 64 bytes of codes and a two-byte RMS scale. The encoder applies a
+signed Walsh-Hadamard transform before assigning nonuniform levels.
+We measured the sign patterns with unit impulses and estimated the
+levels and thresholds from synthetic BF16 vectors passed through the
+installed Fermion 0.3.29 GPU runtime. This is an independent numerical
+implementation. Our cache groups all eight heads into a 528-byte row
+with the scales at the end. The storage layout is local to llama.cpp.
+Do not exchange serialized caches between runtimes.
+
+The full-context K and V allocation is 8.25 MiB per 1,024 tokens,
+down from 32 MiB. At 101,376 cells and a batch of 2,048, the global
+allocation is 816.75 MiB and the local window uses another 480 MiB.
+The packed rows use opaque I8 tensors for state I/O. Context shifting
+is disabled. Multi-stream, CPU and file-backed caches are unsupported.
+
+Prefill expands the packed history on the GPU for the existing matrix
+attention kernel. Single-token decode transforms three query heads
+together, reads each shared key and value once, and applies the inverse
+transform to the accumulated result. This avoids intermediate BF16
+rounding, so the two paths can differ. Set `LLAMA_NEUTRINO_KV4_EXPAND=1`
+to measure the expanded path for both phases. The FP16 speculative
+verification checks above do not cover the 4-bit path.
+
+```sh
+cmake --build build-neutrino --target test-neutrino-kv4
+CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/test-neutrino-kv4
+```
+
+The test exercises shuffled row writes, zero rows, all eight transforms,
+both position layouts, masked keys, sinks and CPU reference attention
+through 100,000 keys. On the RTX 3060, relative attention error was
+0.19% at 100,000 keys. A separate set of 512 synthetic heads matched
+32,768 of 32,768 packed bytes and 512 of 512 scales from Fermion.
+Reconstruction differed by 0.013% in relative L2 norm. An earlier
+larger Python comparison had 16 differing bytes in 4,194,304. Neither
+check establishes bit parity. On 15 prompts with fixed continuation
+tokens, top-choice agreement with the live compact reference was
+238/243 for direct KV4, 237/243 for expanded KV4, 236/243 for stock
+Q4_0 and 239/243 for F16. All five direct KV4 differences picked the second
+choice of the reference. Four of those also differed with F16.
+
+The 100k trial used the same inventory and 128 generated tokens as
+the FP16 test above. These three runs had GPU activity tracing enabled.
+The direct run also kept embeddings on the GPU. Use the untraced
+Fermion / FP16 table above as context for these single runs.
+
+| RTX 3060, 99,613 fresh tokens | Prompt tokens/s | Generated tokens/s | First token (s) |
+|---|---:|---:|---:|
+| Stock Q4_0 on all passes | 604.32 | 23.03 | 164.927 |
+| KV4 expanded for every call | 790.75 | 15.73 | 126.066 |
+| KV4 direct decode and GPU embeddings | 790.74 | 23.93 | 126.071 |
+
+The expanded path spent 20.72 ms per generated token on unpacking
+alone. The direct global attention kernels took 9.75 ms combined.
+The direct configuration moved 1,034 MB over PCIe through the first
+token and 78.4 MB during the remaining 127 tokens. These totals
+include prompt state traffic. Peak usage was 10,889 MiB over the
+combined 100k, 8k and system-prompt tests.
+
+All six inventory requests returned the right identifier. After a
+1,052-token extension, returning to the 100k prompt reused 99,609
+tokens and reproduced the full answer with 0.79 s to first token.
+The shorter run processed 8,036 tokens with 30 cached at 860.45
+tokens/s, generated at 31.51 tokens/s and also replayed exactly.
+Changing the question below a shared system prompt reused 2,538 of
+2,546 tokens. Changing the system value itself returned the new value.
+
 The packed CUDA backend requires compute capability 8.0 or later at runtime.
 Building the branch for SM70 does not enable these kernels on a V100.
 Rebuild clients against the updated `llama_model_params` header.
