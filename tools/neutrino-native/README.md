@@ -1104,3 +1104,116 @@ paired reads reduced target time per one-guess check from 51.24 to
 48.81 ms. The acceptance count stayed the same. Drafting and managing
 the results still cost more than the time saved. The separate score
 test matched all 384 serial vectors across verification widths 2 to 9.
+
+### RTX 3060 single-token generation with the packed cache
+
+The integer expert kernel now reads three overlapping states from one
+32-bit window. Each state spans 16 bits and the start advances by at
+most eight bits. Grouping by three preserves the integer dot products.
+The default expert kernel still rounds each coefficient to BF16.
+
+Global attention reduces the three query heads that share a key in
+one warp. It keeps the original addition order and uses nine warp
+exchanges in place of fifteen. The SM86 controller also loads its
+fixed-width rows directly during single-token generation.
+
+The following CUDA traces isolate the first two changes, before the
+controller change. The same RTX 3060 generated 128 tokens greedily
+with drafting off. Each native run started with an empty prompt cache.
+
+| 100k generation | Native integer before | Native integer after | Fermion compact |
+|---|---:|---:|---:|
+| Global attention, ms/token | 8.16 | 6.96 | 6.76 |
+| Expert products, ms/token | 7.53 | 6.49 | 5.65 |
+| Generated tokens/s | 29.59 | 31.76 | 35.82 |
+
+The vendor trace groups projections and combines several operations
+after them. Kernel timings include all work in each fused operation.
+Host transfers took about 0.045 ms per token in the initial native run.
+The separate 8k trace measured 1.16 to 1.08 ms per token for the
+controller kernels.
+
+To compare attention arithmetic across builds, run the same probe
+with each build's shared libraries. Run the normal reference test too.
+The dump covers 56 cases with one to nine queries, both position
+layouts and up to 100,063 keys. All 835,584 floats matched bit for bit.
+
+```sh
+probe=build-neutrino/bin/test-neutrino-kv4
+"$probe"
+LD_LIBRARY_PATH="$old_bin:${LD_LIBRARY_PATH:-}" "$probe" --dump-attention > old.bin
+LD_LIBRARY_PATH="$new_bin:${LD_LIBRARY_PATH:-}" "$probe" --dump-attention > new.bin
+cmp old.bin new.bin
+```
+
+The SM86 version schedules six independent BF16 projections together
+for a single token. The kernel assigns a block to each of 8,600 rows
+and keeps the original 256-thread reduction order. It requires separate
+input and output storage. The 8k trace grouped 29 of 48 sets. Other
+sets kept their individual GPU launches. Projection time fell from
+6.33 to 5.91 ms per token and launches fell from 2,037 to 1,892.
+The trace of Fermion showed 48 grouped launches, including eight with
+extra rows, and a separate kernel for several post-projection operations.
+
+With tracing enabled, native integer generation changed from 40.52 to
+43.02 tokens/s at 257 tokens, 39.19 to 41.76 at 2,059 and 38.22 to
+40.65 at 8,066. Before grouping projections, the default exact mode
+improved from 27.27 to 28.26 tokens/s at 99,613. All six exact answers
+matched the previous build across fresh requests, edits and replays.
+Changing the question reused 2,538 of 2,546 prompt tokens. Editing the
+system identifier produced the new answer.
+
+### Fresh API requests without profiling or drafting
+
+Single runs with zero prefix hits, the same inventory text, greedy
+sampling and 128 generated tokens. Native uses the optional integer
+experts, the packed cache and grouped projections. Fermion uses compact
+cache and `--no-spec`. Prompt rates use server timings. For generation,
+divide 127 by the elapsed seconds from the first streamed content to
+the last streamed content in both clients. This avoids differences in how
+the servers count the first token.
+
+| Prompt tokens, native / Fermion | Native prompt tokens/s | Fermion prompt tokens/s | Native generation tokens/s | Fermion generation tokens/s |
+|---|---:|---:|---:|---:|
+| 257 / 256 | 235.37 | 268.63 | 44.58 | 51.64 |
+| 2,059 / 2,058 | 690.15 | 1,039.92 | 43.35 | 50.27 |
+| 8,066 / 8,065 | 893.83 | 1,161.60 | 42.16 | 49.14 |
+| 99,613 / 99,612 | 801.50 | 931.67 | 32.97 | 37.78 |
+
+Peak sampled native GPU usage was 10,881 MiB. All five responses,
+including a repeat at 257 tokens, matched the earlier native integer
+build. At 243 fixed input positions, both modes preserved their own
+earlier top-20 token IDs and log probabilities. Exact matched 238 of
+Fermion compact's first choices and integer matched 239. Both reported
+2,160 GPU expert calls and zero CPU expert calls. The integer verifier
+matched all 384 serial score vectors across widths 2 to 9 and partial
+rejection.
+
+### Time outside evaluation
+
+Subtracting both server timers from the untraced native client duration
+left 2.1, 3.8, 9.7 and 144.1 ms respectively. At 100k the client waited
+141.5 ms beyond prompt evaluation for the first token. The stream closed
+2.6 ms after the last token. The whole request took 128.28 s. These
+single-request measurements exclude loading the model.
+
+A separate traced exact run with the RAM cache enabled showed a larger
+delay when switching from 100k to an unrelated 8k prompt. The server
+spent 2.377 s between slot selection and launch. The GPU trace showed
+848 device-to-host copies larger than 100 bytes during this interval.
+They took 1.879 s in total on this host's PCIe link.
+
+| State saved | MB transferred | Copy time, ms |
+|---|---:|---:|
+| Four earlier checkpoints | 523.57 | 634 |
+| Current global keys and values | 842.60 | 1,037 |
+| Current sliding window and recurrent state | 171.61 | 208 |
+
+The earlier checkpoints support rewinding after edits. They store
+local state only. The global cache moves once. Two checkpoints near
+the end of the prompt are only two tokens apart, so their local windows
+cover many of the same positions. They still have different recurrent
+states. The host block pool processes the current state after transfer.
+Earlier checkpoints are exported separately. No checkpoints were
+discarded by this optimization. The 100k extension and replay had
+about 110 ms outside evaluation and no comparable GPU download.

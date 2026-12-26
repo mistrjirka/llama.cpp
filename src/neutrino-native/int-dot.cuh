@@ -79,27 +79,46 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
     const auto & a = input[C == 2304 ? route/8 : route];
     // Even the largest dot fits in int32 (2304 * 127 * 127).
     int hi[F] = {}, lo[F] = {};
+    // Three successive 16-bit states span 16 + 2*rate <= 32 bits.
+    // Decode them from the same window. Each packed tile has 144
+    // states, so a group of three never crosses a tile boundary.
+    static_assert(C % (32*3*4) == 0);
 #pragma unroll 1
-    for (int t = lane; t < C/4; t += 32) {
-        const int tile = t / 144, local = t % 144;
-        const int x = a.high[t];
-        const int r = a.low[t];
+    for (int group = lane; group < C/12; group += 32) {
+        const int tile = group/48, local = 3*(group%48);
+        const int bit = (local + 1)*rate;
+        const uint32_t * start = rp + tile*words + (bit >> 5);
+        int x[3], r[3];
+#pragma unroll
+        for (int i = 0; i < 3; ++i) {
+            x[i] = a.high[3*group+i];
+            r[i] = a.low[3*group+i];
+        }
 #pragma unroll
         for (int j = 0; j < F; ++j) {
-            const uint32_t state = aligned_state<true>(rp + (tile + j*tiles)*words, local, rate);
-            const int v = n2_coefficients(codes, state);
-#if __CUDA_ARCH__ >= 610
-            hi[j] = __dp4a(v, x, hi[j]);
-            lo[j] = __dp4a(v, r, lo[j]);
+            const uint32_t * p = start + j*tiles*words;
+#if __CUDA_ARCH__ == 860
+            const uint32_t window = __funnelshift_l(__ldcs(p+1), __ldcs(p), bit & 31);
 #else
-            // A mixed build can contain PTX targeting pre-DP4A devices.
-#pragma unroll
-            for (int k = 0; k < 4; ++k) {
-                const int w = int8_t(uint32_t(v) >> (8*k));
-                hi[j] += w * int8_t(uint32_t(x) >> (8*k));
-                lo[j] += w * int8_t(uint32_t(r) >> (8*k));
-            }
+            const uint32_t window = __funnelshift_l(p[1], p[0], bit & 31);
 #endif
+#pragma unroll
+            for (int i = 0; i < 3; ++i) {
+                const uint32_t state = (window << (rate*i)) >> 16;
+                const int v = n2_coefficients(codes, state);
+#if __CUDA_ARCH__ >= 610
+                hi[j] = __dp4a(v, x[i], hi[j]);
+                lo[j] = __dp4a(v, r[i], lo[j]);
+#else
+                // A mixed build can contain PTX targeting pre-DP4A devices.
+#pragma unroll
+                for (int k = 0; k < 4; ++k) {
+                    const int w = int8_t(uint32_t(v) >> (8*k));
+                    hi[j] += w * int8_t(uint32_t(x[i]) >> (8*k));
+                    lo[j] += w * int8_t(uint32_t(r[i]) >> (8*k));
+                }
+#endif
+            }
         }
     }
 #pragma unroll
@@ -255,6 +274,6 @@ extern "C" int n2_int_expert(const void * packed, const void * offsets, const vo
         return int(cudaGetLastError());
     }
     if (mode != n2_decode_mode::int8 || routes < 8 || routes > 72 || routes%8) { return int(cudaErrorInvalidValue); }
-    const auto kernel = cols == 2304 ? run_int_expert<2304,4,12> : run_int_expert<1152,6,16>;
+    const auto kernel = cols == 2304 ? run_int_expert<2304,6,4> : run_int_expert<1152,3,6>;
     return kernel(packed, offsets, rates, alpha, codes, x, ids, y, routes, workspace, (cudaStream_t) stream);
 }

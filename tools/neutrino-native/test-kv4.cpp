@@ -36,7 +36,7 @@ static void check_greedy(ggml_backend_t gpu) {
     ggml_free(ctx);
 }
 
-static void check_attention(ggml_backend_t gpu, int n, bool dense, int nq = 1) {
+static void check_attention(ggml_backend_t gpu, int n, bool dense, int nq = 1, bool dump = false) {
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     auto * k = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 528, n, 1);
     auto * v = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 528, n, 1);
@@ -99,8 +99,14 @@ static void check_attention(ggml_backend_t gpu, int n, bool dense, int nq = 1) {
     auto query = init(q), bias = init(b), sink = init(s);
     GGML_ASSERT(ggml_backend_graph_compute(gpu,gf) == GGML_STATUS_SUCCESS);
     std::vector<float> y(3072*nq);
-    std::vector<ggml_fp16_t> keys(n*1024), values(n*1024);
     ggml_backend_tensor_get(out, y.data(), 0, ggml_nbytes(out));
+    if (dump) {
+        GGML_ASSERT(fwrite(y.data(), sizeof(float), y.size(), stdout) == y.size());
+        ggml_backend_buffer_free(buf);
+        ggml_free(ctx);
+        return;
+    }
+    std::vector<ggml_fp16_t> keys(n*1024), values(n*1024);
     ggml_backend_tensor_get(key, keys.data(), 0, ggml_nbytes(key));
     ggml_backend_tensor_get(val, values.data(), 0, ggml_nbytes(val));
     double err = 0, norm = 0;
@@ -137,6 +143,20 @@ int main(int argc, char ** argv) {
     constexpr int n = 64;
     auto gpu = ggml_backend_cuda_init(0);
     GGML_ASSERT(gpu && argc <= 2);
+    // Compare the same probe against two CUDA builds using cmp. Include
+    // partial groups, split distance bins and both query schedules.
+    if (argc == 2 && std::strcmp(argv[1], "--dump-attention") == 0) {
+        for (bool dense : { false, true }) {
+            for (int nq = 1; nq <= 9; ++nq) {
+                for (int keys : { 31, 128, 4099 }) {
+                    check_attention(gpu, keys, dense, nq, true);
+                }
+            }
+            check_attention(gpu, 100063, dense, 1, true);
+        }
+        ggml_backend_free(gpu);
+        return 0;
+    }
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     auto * cache = ggml_new_tensor_3d(ctx, GGML_TYPE_I8, 528, n, 1);
     auto * x = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 1024, n);

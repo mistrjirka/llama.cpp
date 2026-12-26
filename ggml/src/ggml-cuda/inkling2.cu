@@ -1,3 +1,4 @@
+#include "ggml-cuda.h"
 #include "ggml-row-order.h"
 #include "common-context.cuh"
 #include "common-launch.cuh"
@@ -6,6 +7,7 @@
 #include "inkling2.cuh"
 #include "convert.cuh"
 #include "fusion.cuh"
+#include "graph.cuh"
 #include "norm.cuh"
 
 #include <initializer_list>
@@ -356,7 +358,7 @@ void ggml_cuda_op_depth_mix(ggml_backend_cuda_context & ctx, const ggml_tensor *
 }
 
 // one block per (rank row, token): the sums of squares of cur and msg and their dot products with the two halves of the row
-template <int block_size, typename W>
+template <int block_size, typename W, bool single>
 static __global__ void loop_ctrl_down_f32(
         const float * cur, const float * msg, const W * w, float * gate, const int n, const int64_t cur_s0, const int64_t cur_s1,
         const int64_t msg_s0, const int64_t msg_s1, const int64_t w_s1, const int64_t gate_s1, const float eps) {
@@ -370,7 +372,7 @@ static __global__ void loop_ctrl_down_f32(
     const W * wr = w   + r*w_s1;
 
     // the token 0 block prefetches the constant row into L2 while the previous kernel runs, one prefetch per 32 byte sector
-    if (t == 0) {
+    if (!single && t == 0) {
         for (int k = tid*8; k < 2*n; k += block_size*8) {
             ggml_cuda_prefetch_l2(wr + k);
         }
@@ -380,13 +382,17 @@ static __global__ void loop_ctrl_down_f32(
 
     float2 ss = make_float2(0.0f, 0.0f);
     float2 dd = make_float2(0.0f, 0.0f);
-    for (int i = tid; i < n; i += block_size) {
-        const float c = xc[i*cur_s0];
-        const float m = xm[i*msg_s0];
+    // Neutrino decode uses nine full strips. Keep the sum order
+    // and let the compiler issue independent strip loads together.
+    const int width = single ? 2304 : n;
+#pragma unroll (single ? 9 : 1)
+    for (int i = tid; i < width; i += block_size) {
+        const float c = xc[single ? i : i*cur_s0];
+        const float m = xm[single ? i : i*msg_s0];
         ss.x += c*c;
         ss.y += m*m;
         dd.x += ggml_cuda_cast<float>(wr[i])*c;
-        dd.y += ggml_cuda_cast<float>(wr[n + i])*m;
+        dd.y += ggml_cuda_cast<float>(wr[width + i])*m;
     }
 
     __shared__ float2 s_ss[32];
@@ -400,7 +406,7 @@ static __global__ void loop_ctrl_down_f32(
 }
 
 // one warp per (output channel, token): the gain and forget dot products over the rank and the combine
-template <typename W>
+template <typename W, bool single>
 static __global__ void loop_ctrl_up_f32(
         const float * cur, const float * msg, const float * gate, const W * wg, const W * wf, float * dst,
         const int n, const int rank, const int64_t cur_s0, const int64_t cur_s1, const int64_t msg_s0, const int64_t msg_s1,
@@ -411,7 +417,7 @@ static __global__ void loop_ctrl_up_f32(
     const int lane = threadIdx.x;
 
     // the token 0 warps prefetch the constant weight rows into L2 while the down kernel runs, one prefetch per 32 byte sector
-    if (t == 0 && i < n) {
+    if (!single && t == 0 && i < n) {
         for (int k = lane*8; k < rank; k += WARP_SIZE*8) {
             ggml_cuda_prefetch_l2(wg + i*wg_s1 + k);
             ggml_cuda_prefetch_l2(wf + i*wf_s1 + k);
@@ -429,7 +435,8 @@ static __global__ void loop_ctrl_up_f32(
 
     float g = 0.0f;
     float f = 0.0f;
-    for (int k = lane; k < rank; k += WARP_SIZE) {
+#pragma unroll (single ? 2 : 1)
+    for (int k = lane; k < (single ? 64 : rank); k += WARP_SIZE) {
         const float x = gt[k];
         g += ggml_cuda_cast<float>(wg[i*wg_s1 + k])*x;
         f += ggml_cuda_cast<float>(wf[i*wf_s1 + k])*x;
@@ -472,10 +479,15 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
 
     cudaStream_t stream = ctx.stream();
 
+    // SM86 cannot overlap these prefetches with the preceding kernel.
+    const bool single = T == 1 && n == 2304 && rank == 64 && cur_s0 == 1 && msg_s0 == 1 &&
+                        ggml_cuda_info().devices[ctx.device].cc == 860;
+
     {
         const int block_size = 256;
         const ggml_cuda_kernel_launch_params params(dim3(rank, T, 1), dim3(block_size, 1, 1), 0, stream);
-        ggml_cuda_kernel_launch((loop_ctrl_down_f32<block_size, W>), params,
+        auto down = single ? loop_ctrl_down_f32<block_size, W, true> : loop_ctrl_down_f32<block_size, W, false>;
+        ggml_cuda_kernel_launch(down, params,
                 (const float *) cur->data, (const float *) msg->data, (const W *) w_down->data, (float *) gate->data, (int) n,
                 cur_s0, cur_s1, msg_s0, msg_s1,
                 (int64_t) (w_down->nb[1]/sizeof(W)), (int64_t) (gate->nb[1]/sizeof(float)), eps);
@@ -483,7 +495,8 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
     {
         const int rows_per_block = 8;
         const ggml_cuda_kernel_launch_params params(dim3((n + rows_per_block - 1)/rows_per_block, T, 1), dim3(WARP_SIZE, rows_per_block, 1), 0, stream);
-        ggml_cuda_kernel_launch(loop_ctrl_up_f32<W>, params,
+        auto up = single ? loop_ctrl_up_f32<W, true> : loop_ctrl_up_f32<W, false>;
+        ggml_cuda_kernel_launch(up, params,
                 (const float *) cur->data, (const float *) msg->data, (const float *) gate->data,
                 (const W *) w_gain->data, (const W *) w_forget->data, (float *) dst->data, (int) n, (int) rank,
                 cur_s0, cur_s1, msg_s0, msg_s1, (int64_t) (gate->nb[1]/sizeof(float)),
@@ -1231,8 +1244,93 @@ static int ggml_cuda_try_fuse_rel_bias(ggml_backend_cuda_context * cuda_ctx, ggm
     return 2;
 }
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+struct inkling_projection {
+    const nv_bfloat162 * weights;
+    const float2 * input;
+    float * output;
+};
+
+// All six independent projections have 2304 columns. Keep the 256-thread
+// MMVF accumulation order and its reduction tree, including zero padding.
+static __global__ void inkling_projections(
+        inkling_projection q, inkling_projection g, inkling_projection k,
+        inkling_projection v, inkling_projection r, inkling_projection sink) {
+    const int row = blockIdx.x;
+    const int tid = threadIdx.x;
+    const inkling_projection p = row < 3072 ? q : row < 6144 ? g : row < 7168 ? k :
+                                 row < 8192 ? v : row < 8576 ? r : sink;
+    const int first = row < 3072 ? 0 : row < 6144 ? 3072 : row < 7168 ? 6144 :
+                      row < 8192 ? 7168 : row < 8576 ? 8192 : 8576;
+    const nv_bfloat162 * w = p.weights + (row - first)*1152;
+    float sum = 0.0f;
+#pragma unroll
+    for (int col = tid; col < 1152; col += 256) {
+        const nv_bfloat162 weight = w[col];
+        const float2 x = p.input[col];
+        ggml_cuda_mad(sum, weight.x, x.x);
+        ggml_cuda_mad(sum, weight.y, x.y);
+    }
+    __shared__ float partial[8];
+    sum = warp_reduce_sum<32, true>(sum);
+    if (tid % 32 == 0) {
+        partial[tid/32] = sum;
+    }
+    __syncthreads();
+    if (tid < 32) {
+        sum = warp_reduce_sum<32, true>(tid < 8 ? partial[tid] : 0.0f);
+        if (!tid) {
+            p.output[row - first] = sum;
+        }
+    }
+}
+
+static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    constexpr int rows[] = {3072, 3072, 1024, 1024, 384, 24};
+    if (graph->nodes[i]->ne[0] != rows[0] || i + 6 > graph->n_nodes ||
+            ggml_cuda_info().devices[ctx->device].cc != 860 || !ctx->stream_context().concurrent_events.empty()) {
+        return 0;
+    }
+    inkling_projection p[6];
+    int outputs[6];
+    for (int j = 0; j < 6; ++j) {
+        const ggml_tensor * dst = graph->nodes[i+j];
+        if (dst->op != GGML_OP_MUL_MAT || !(dst->flags & GGML_TENSOR_FLAG_COMPUTE) ||
+                dst->type != GGML_TYPE_F32 || !ggml_is_vector(dst) || dst->ne[0] != rows[j] || !ggml_is_contiguous(dst)) {
+            return 0;
+        }
+        const ggml_tensor * w = dst->src[0], * x = dst->src[1];
+        if (w->type != GGML_TYPE_BF16 || !ggml_is_matrix(w) || w->ne[0] != 2304 || w->ne[1] != rows[j] ||
+                x->type != GGML_TYPE_F32 || !ggml_is_vector(x) || x->ne[0] != 2304 ||
+                !ggml_is_contiguous(w) || !ggml_is_contiguous(x) || !w->buffer || ggml_backend_buffer_get_type(w->buffer) != ggml_backend_cuda_buffer_type(ctx->device) ||
+                (uintptr_t(w->data) % alignof(nv_bfloat162)) || (uintptr_t(x->data) % alignof(float2))) {
+            return 0;
+        }
+        for (int b = 0; b < j; ++b) {
+            const uintptr_t a0 = uintptr_t(p[b].output), a1 = uintptr_t(dst->data);
+            if ((a0 < a1 + sizeof(float)*rows[j] && a1 < a0 + sizeof(float)*rows[b]) ||
+                    graph->nodes[i+b] == x || graph->nodes[i+b] == w) {
+                return 0;
+            }
+        }
+        outputs[j] = i+j;
+        p[j] = {(const nv_bfloat162 *) w->data, (const float2 *) x->data, (float *) dst->data};
+    }
+    if (!ggml_cuda_check_fusion_memory_ranges(graph, i, 6, outputs, 6, nullptr, true)) {
+        return 0;
+    }
+    const ggml_cuda_kernel_launch_params params(dim3(8600), dim3(256), 0, ctx->stream());
+    ggml_cuda_kernel_launch(inkling_projections, params, p[0], p[1], p[2], p[3], p[4], p[5]);
+    return 5;
+}
+#endif
+
 int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
     switch (cgraph->nodes[i]->op) {
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+        case GGML_OP_MUL_MAT:
+            return try_inkling_projections(cuda_ctx, cgraph, i);
+#endif
         case GGML_OP_CONCAT:
             if (int n = ggml_cuda_try_fuse_short_conv(cuda_ctx, cgraph, i)) {
                 return n;

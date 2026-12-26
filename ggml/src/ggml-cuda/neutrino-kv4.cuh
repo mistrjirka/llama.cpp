@@ -301,7 +301,7 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
         constexpr bool clipped = decltype(common)::value;
         const int stop = int(blockIdx.y+1)*tile;
         const int end = clipped ? stop : min(n, stop);
-#pragma unroll 2
+#pragma unroll (tokens == 1 ? 4 : 2)
         for (int r = blockIdx.y*tile+warp; r < end; r += 4) {
             const int offset = r*264 + h*32 + lane;
             const unsigned kb = k[offset], vb = v[offset];
@@ -322,12 +322,24 @@ static __global__ void attend(const unsigned short * k, const unsigned short * v
                     dots[j] += key.y*query[j][2*i+1];
                 }
             }
+            // Reduce three heads together, keeping the original addition
+            // tree (16, 8, 4, 2, 1). The first exchange leaves head 0 in
+            // lanes 0..15 and head 1 in lanes 16..31. The second gives
+            // lanes 8..15 and 24..31 to head 2. Broadcast from one lane
+            // per head after the three independent eight-lane reductions.
 #pragma unroll
-            for (int step = 16; step; step /= 2) {
+            for (int j = 0; j < heads; j += 3) {
+                const float a = (lane & 16 ? dots[j+1] : dots[j]) +
+                    __shfl_xor_sync(0xffffffffu, lane & 16 ? dots[j] : dots[j+1], 16);
+                const float b = dots[j+2] + __shfl_xor_sync(0xffffffffu, dots[j+2], 16);
+                float c = (lane & 8 ? b : a) + __shfl_xor_sync(0xffffffffu, lane & 8 ? a : b, 8);
 #pragma unroll
-                for (int j = 0; j < heads; ++j) {
-                    dots[j] += __shfl_xor_sync(0xffffffff, dots[j], step);
+                for (int step = 4; step; step /= 2) {
+                    c += __shfl_xor_sync(0xffffffffu, c, step);
                 }
+                dots[j]   = __shfl_sync(0xffffffffu, c, 0);
+                dots[j+1] = __shfl_sync(0xffffffffu, c, 16);
+                dots[j+2] = __shfl_sync(0xffffffffu, c, 8);
             }
 #pragma unroll
             for (int j = 0; j < heads; ++j) {
