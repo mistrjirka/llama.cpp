@@ -1248,10 +1248,81 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
 }
 
+#if defined(__SSE2__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 11020
+#include <emmintrin.h>
+
+static __global__ void expand_binary_mask(const uint16_t * packed, uint16_t * dst, size_t count) {
+    const size_t i = size_t(blockIdx.x)*blockDim.x + threadIdx.x;
+    if (i < count) {
+        dst[i] = (packed[i >> 4] >> (i & 15)) & 1 ? 0xfc00 : 0;
+    }
+}
+
+// Compress the transport only. Check both half patterns exactly, including
+// the sign of zero. Any other mask goes through the normal upload.
+static void CUDART_CB release_binary_mask(void * ptr) {
+    delete static_cast<std::vector<uint16_t> *>(ptr);
+}
+
+static bool upload_binary_mask(int device, cudaStream_t stream, ggml_tensor * tensor, const void * data, size_t size) {
+    if (tensor->type != GGML_TYPE_F16 || size < (1u << 20) || size % 32 ||
+            !strstr(tensor->name, "kq_mask") ||
+            ggml_cuda_info().devices[device].cc != GGML_CUDA_CC_AMPERE_GA10X) {
+        return false;
+    }
+    static const bool enabled = [] {
+        const char * mode = std::getenv("GGML_CUDA_PACK_KQ_MASK");
+        return mode && strcmp(mode, "1") == 0;
+    }();
+    if (!enabled) { return false; }
+    ggml_cuda_set_device(device);
+    cudaStreamCaptureStatus capture;
+    CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
+    if (capture != cudaStreamCaptureStatusNone) { return false; }
+    const auto * src = static_cast<const uint8_t *>(data);
+    const auto zero = _mm_setzero_si128();
+    const auto neg_inf = _mm_set1_epi16(-1024);
+    std::vector<uint16_t> packed(size/32);
+    for (size_t i = 0; i < packed.size(); ++i) {
+        const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + 32*i));
+        const auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + 32*i + 16));
+        const auto ai = _mm_cmpeq_epi16(a, neg_inf);
+        const auto bi = _mm_cmpeq_epi16(b, neg_inf);
+        const auto va = _mm_or_si128(ai, _mm_cmpeq_epi16(a, zero));
+        const auto vb = _mm_or_si128(bi, _mm_cmpeq_epi16(b, zero));
+        if (_mm_movemask_epi8(_mm_and_si128(va, vb)) != 0xffff) { return false; }
+        packed[i] = (uint16_t) _mm_movemask_epi8(_mm_packs_epi16(ai, bi));
+    }
+    uint16_t * tmp = nullptr;
+
+    const auto rc = cudaMallocAsync((void **) &tmp, size/16, stream);
+    if (rc != cudaSuccess) {
+        if (rc != cudaErrorMemoryAllocation && rc != cudaErrorNotSupported) { CUDA_CHECK(rc); }
+        (void) cudaGetLastError();
+        return false;
+    }
+    CUDA_CHECK(cudaMemcpyAsync(tmp, packed.data(), size/16, cudaMemcpyHostToDevice, stream));
+    expand_binary_mask<<<(size/2 + 255)/256, 256, 0, stream>>>(tmp, (uint16_t *) tensor->data, size/2);
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaFreeAsync(tmp, stream));
+    // The scheduler can enqueue input copies asynchronously. Retain the
+    // packed host bytes through completion without synchronizing the graph.
+    if (stream == cudaStreamPerThread) {
+        CUDA_CHECK(cudaStreamSynchronize(stream));
+    } else {
+        CUDA_CHECK(cudaLaunchHostFunc(stream, release_binary_mask, new std::vector<uint16_t>(std::move(packed))));
+    }
+    return true;
+}
+#endif
+
 static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, ggml_tensor * tensor, const void * data, size_t offset, size_t size) {
     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
 
     ggml_cuda_set_device(ctx->device);
+#if defined(__SSE2__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 11020
+    if (offset == 0 && upload_binary_mask(ctx->device, cudaStreamPerThread, tensor, data, size)) { return; }
+#endif
 #ifdef GGML_USE_HIP
     if (size >= ggml_backend_cuda_buffer_context::staged_memcpy_min_bytes &&
             ctx->memcpy_host_to_device_staged(
@@ -2436,6 +2507,9 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
 
     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
 
+#if defined(__SSE2__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 11020
+    if (offset == 0 && upload_binary_mask(cuda_ctx->device, cuda_ctx->stream(), tensor, data, size)) { return; }
+#endif
     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
 }
 
