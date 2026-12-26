@@ -7,7 +7,7 @@ static __device__ __forceinline__ float bf16_rne(float f) {
  unsigned v=__float_as_uint(f);
  return __uint_as_float((v+0x7fffu+((v>>16)&1u))&0xffff0000u);
 }
-template<int H>
+template<int H, bool compact>
 __global__ void rotate_kernel(const float * __restrict__ input,const float * __restrict__ signs,
  const float * __restrict__ q,float * __restrict__ output,int nt) {
  const int lane=threadIdx.x, row=blockIdx.x;
@@ -44,13 +44,23 @@ __global__ void rotate_kernel(const float * __restrict__ input,const float * __r
   float t=0.0f;
   #pragma unroll
   for(int b=0;b<9;++b)t=fmaf(q[a*9+b],x[b],t);
-  output[row*9*H+a*H+lane]=bf16_rne(t);
+  int idx=row*9*H+a*H+lane;
+  float v=bf16_rne(t);
+  if constexpr(compact) reinterpret_cast<unsigned short *>(output)[idx]=__float_as_uint(v)>>16;
+  else output[idx]=v;
  }
 }
 extern "C" int original_trellis_rotate(const void *src,const void *sign,const void *q,void *dst,int h,int nt,void *stream){
  if(!src||!sign||!q||!dst||nt<=0)return -1;
- if(h==128)rotate_kernel<128><<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
- else if(h==256)rotate_kernel<256><<<nt,256,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
+ if(h==128)rotate_kernel<128,false><<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
+ else if(h==256)rotate_kernel<256,false><<<nt,256,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
+ else return -1;
+ return int(cudaGetLastError());
+}
+extern "C" int n2_compact_rotate(const void *src,const void *sign,const void *q,void *dst,int h,int nt,void *stream){
+ if(!src||!sign||!q||!dst||nt<=0)return -1;
+ if(h==128)rotate_kernel<128,true><<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
+ else if(h==256)rotate_kernel<256,true><<<nt,256,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
  else return -1;
  return int(cudaGetLastError());
 }

@@ -262,12 +262,9 @@ loading the model or touching the production GPU/API.
 
 ## RTX 3060 validation (Dec 26, 2026)
 
-For higher prompt throughput, use `LLAMA_NEUTRINO_EXPERT_BATCH=1024` with
-`-b 1024 -ub 1024`. This reserves larger work buffers. Keep 512 as the
-default for memory-constrained runs. The larger groups reuse decoded expert
-weights across more tokens. Only exact multiples of 1024 use them. The router
-still processes groups of up to 512. An earlier version that also changed
-partial batches changed four first choices and was discarded.
+The initial integration used 512-token expert groups by default and
+allowed 1024 for full batches. The aligned path below supersedes those
+settings for supported GPUs.
 
 On a 12 GiB RTX 3060, single slot, 16k context, F16 cache, two retrieval
 requests per configuration (0 and 30 tokens reused), both answers were correct.
@@ -302,6 +299,49 @@ F16, Q8_0 agreed at 1,133/1,155 positions and Q4_0 at 1,120/1,155. Neither
 format implements Fermion compact KV. Separately, the llama.cpp server reused
 2,538 prefix tokens across four different questions about the same system
 message. A modified identifier in that message produced the updated answer.
+
+### Aligned CUDA expert path
+
+On SM86 the original-format backend now aligns each circular bit stream to
+32-bit words once at load. It copies the final two bytes to the start of
+each tile, preserving all bits. The model file is unchanged. The packed
+banks grow by about 140 MiB. Smaller activation buffers and sharing one
+rotated input across the eight selected experts offset part of that cost.
+
+The prefill kernel reuses each decoded weight across up to 128 inputs and
+each warp computes multiple output tiles. For up to five tokens, the
+matrix-vector kernel unpacks each common expert once, preserving each
+token's accumulation order. Larger requests retain the 512-token router
+calculation and preserve any final group of fewer than 16 tokens, where
+the reference uses a different accumulation order.
+
+Use `LLAMA_NEUTRINO_ALIGNED=0` for the previous path. Other GPU architectures
+keep their previous default. Compare both paths with the same model, cache
+type and batch boundaries. The test below runs the same inputs through
+both implementations and compares complete layer outputs, including
+repeated routes, tail sizes and tile boundaries.
+
+```sh
+cmake --build build-neutrino --target test-neutrino-experts
+CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_EXPERT_BATCH=2048 \
+  build-neutrino/bin/test-neutrino-experts /path/to/data
+```
+
+On the 12 GiB RTX 3060, two successful 8k retrieval prompts averaged
+13.40 s to first token with `LLAMA_NEUTRINO_EXPERT_BATCH=1024` and `-b 1024 -ub 1024`
+and a 16k context. The same prompts averaged 8.27 s on the local Fermion
+API. The 128-token camera explanation ran at 21.6 tokens/s here and
+53.4 tokens/s on Fermion with its draft chain active. The latter is a
+comparison of serving configurations. The templates report one token of
+difference, the cache codecs differ, and the explanations can diverge.
+All 2,183 reference positions retained identical native top 20 IDs and
+log probabilities, including 1,028 positions from full batches.
+
+A separate CUPTI trace of the 8k request attributed about 59% of GPU
+kernel time during prompt processing to the packed expert products and
+12% to attention. In a 50-token generation window, expert products took
+65% and dense BF16 matrix-vector products took 25%. These are summed
+kernel times, excluding host work. The server timing above used no profiler.
 
 ### Draft verification experiment
 

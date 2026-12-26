@@ -16,7 +16,6 @@
 #include <mutex>
 #include <unordered_map>
 #include <map>
-#include <cstring>
 
 extern "C" int original_trellis_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
 extern "C" int original_trellis_rotate(const void*,const void*,const void*,void*,int,int,void*);
@@ -25,6 +24,9 @@ extern "C" size_t original_trellis_group_workspace(int);
 extern "C" int native_trellis_dot_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*);
 extern "C" int native_trellis_grouped_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
+
+extern "C" int n2_compact_rotate(const void*,const void*,const void*,void*,int,int,void*);
+extern "C" int n2_aligned_dot(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,void*,void*);
 
 namespace n2 {
 static void ck(cudaError_t v,const char* s){if(v!=cudaSuccess)throw std::runtime_error(std::string(s)+": "+cudaGetErrorString(v));}
@@ -42,7 +44,32 @@ struct Buffer {
 };
 struct GpuBank {
  Buffer packed,offsets,rates,alpha;int R=0,C=0;
- explicit GpuBank(const Bank& b):R(b.R),C(b.C){packed.upload(b.packed,b.packed_bytes);offsets.upload(b.offsets);rates.upload(b.rates);alpha.upload(b.alpha);}
+ explicit GpuBank(const Bank& b,bool aligned):R(b.R),C(b.C){
+  rates.upload(b.rates);alpha.upload(b.alpha);
+  if(!aligned){packed.upload(b.packed,b.packed_bytes);offsets.upload(b.offsets);return;}
+  std::vector<int64_t> starts(b.E);
+  size_t total=0;
+  for(int e=0;e<b.E;++e){
+   starts[e]=total;
+   total+=size_t(R)*b.tiles*((18*b.rates[e]+5)/4)*4;
+  }
+  // Store the two-byte wrap prefix and a zero guard word once at load.
+  std::vector<uint32_t> data(total/4+1);
+  for(int e=0;e<b.E;++e){
+   const int bytes=18*b.rates[e],words=(bytes+5)/4;
+   auto src=b.packed+b.offsets[e];
+   auto dst=data.data()+starts[e]/4;
+   for(int i=0;i<R*b.tiles;++i,src+=bytes,dst+=words){
+    dst[0]=(unsigned(src[bytes-2])<<24)|(unsigned(src[bytes-1])<<16)|(unsigned(src[0])<<8)|src[1];
+    for(int j=1;j<words;++j){
+     int k=j*4-2;
+     dst[j]=(unsigned(src[k])<<24)|(unsigned(src[k+1])<<16);
+     if(k+3<bytes)dst[j]|=(unsigned(src[k+2])<<8)|src[k+3];
+    }
+   }
+  }
+  packed.upload(data);offsets.upload(starts);
+ }
 };
 struct GpuRotation {
  Buffer sign,q;int H=0;
@@ -50,7 +77,7 @@ struct GpuRotation {
 };
 struct GpuLayer {
  GpuBank gu,dn;GpuRotation gur,dnr;Buffer router,bias;
- explicit GpuLayer(const Layer& l):gu(l.gu),dn(l.dn),gur(l.gu_rot),dnr(l.dn_rot){router.upload(l.router);bias.upload(l.bias);}
+ GpuLayer(const Layer& l,bool aligned):gu(l.gu,aligned),dn(l.dn,aligned),gur(l.gu_rot),dnr(l.dn_rot){router.upload(l.router);bias.upload(l.bias);}
 };
 static __device__ __forceinline__ float bf16(float x){
  unsigned v=__float_as_uint(x);return __uint_as_float((v+0x7fffu+((v>>16)&1u))&0xffff0000u);
@@ -104,10 +131,11 @@ __global__ void sum_route(const float* y,const float* weight,float* out,int toke
  int t=i/C,j=i%C;float s=0;for(int k=0;k<8;++k)s+=weight[t*8+k]*bf16(y[(t*8+k)*C+j]);out[i]=bf16(s);
 }
 // Use larger groups only on explicit request. Both buffers are sized before
-// graph capture. The grouped dot kernel supports at most 8192 routes.
+// graph capture. The aligned path supports up to 16384 routes.
 static int expert_chunk_size() {
     static const int limit = [] {
         const char * value = std::getenv("LLAMA_NEUTRINO_EXPERT_BATCH");
+        if (value && std::strcmp(value,"2048")==0) return 2048;
         return value && std::strcmp(value, "1024") == 0 ? 1024 : 512;
     }();
     return limit;
@@ -115,7 +143,8 @@ static int expert_chunk_size() {
 struct Scratch {
  cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;
  Buffer x,xr,score,ids,weights,route,gu,act,ar,dn,group_work,cublas_work;
- explicit Scratch(cudaStream_t s,bool fixed):stream(s){
+ bool compact;
+ Scratch(cudaStream_t s,bool fixed,bool packed_inputs):stream(s),compact(packed_inputs){
   cb(cublasCreate(&handle),"create");
   try{
    cb(cublasSetStream(handle,stream),"set stream");
@@ -132,16 +161,16 @@ struct Scratch {
  void reserve(int n,int C,int I){
   int R=n*8;
   x.reserve(size_t(n)*C*4);xr.reserve(size_t(n)*C*4);score.reserve(size_t(n)*128*4);
-  ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);route.reserve(size_t(R)*C*4);
-  gu.reserve(size_t(R)*2*I*4);act.reserve(size_t(R)*I*4);ar.reserve(size_t(R)*I*4);dn.reserve(size_t(R)*C*4);
-  if(R>=128)group_work.reserve(original_trellis_group_workspace(R));
+  ids.reserve(size_t(R)*4);weights.reserve(size_t(R)*4);if(!compact)route.reserve(size_t(R)*C*4);
+  gu.reserve(size_t(R)*2*I*4);act.reserve(size_t(R)*I*4);ar.reserve(size_t(compact?std::max(2*R,4*15*8):4*R)*I);dn.reserve(size_t(R)*C*4);
+  group_work.reserve(original_trellis_group_workspace(R));
  }
 };
 struct GpuExperts::Impl {
  cudaStream_t owned_stream=nullptr,last_stream=nullptr;
  cudaEvent_t completion=nullptr;bool has_completion=false;
  float route_scale;
- std::vector<GpuLayer> layers;Buffer codebook,codes,dict;bool lossless_lut=false;
+ std::vector<GpuLayer> layers;Buffer codebook,codes,dict;bool lossless_lut=false,aligned=false;
  std::mutex forward_mutex;
  std::unique_ptr<Scratch> shared;
  std::unordered_map<cudaStream_t,std::unique_ptr<Scratch>> graphs;
@@ -152,7 +181,7 @@ struct GpuExperts::Impl {
   ck(cudaStreamCreateWithFlags(&owned_stream,cudaStreamNonBlocking),"stream");
   try{
    ck(cudaEventCreateWithFlags(&completion,cudaEventDisableTiming),"completion event");
-   shared=std::make_unique<Scratch>(owned_stream,false);
+
    codebook.upload(m.expert_codebook);
    // Exact bit-pattern dictionary, not a second quantization. Fall back to the
    // original F32 table if a future checkpoint exceeds the byte-index alphabet.
@@ -168,7 +197,13 @@ struct GpuExperts::Impl {
     uint32_t a,b;std::memcpy(&a,&m.expert_codebook[i],4);std::memcpy(&b,&table[(packed[i/4]>>((i%4)*8))&255u],4);valid=a==b;
    }
    if(valid){codes.upload(packed);dict.upload(table);lossless_lut=true;}
-   layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l);
+   const char* setting=std::getenv("LLAMA_NEUTRINO_ALIGNED");
+   aligned=lossless_lut && (setting ? std::strcmp(setting,"1")==0 : prop.major==8 && prop.minor==6);
+   for(const auto& l:m.layers){
+    if(l.gu.R!=2304 || l.dn.R!=2304 || l.gu.C!=2304 || l.dn.C!=1152 || l.gu.E!=128 || l.dn.E!=128)aligned=false;
+   }
+   shared=std::make_unique<Scratch>(owned_stream,false,aligned);
+   layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l,aligned);
   }catch(...){shared.reset();if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);throw;}
  }
  ~Impl(){
@@ -185,17 +220,25 @@ struct GpuExperts::Impl {
  void finish(){
   ck(cudaEventRecord(completion,shared->stream),"expert completion");last_stream=shared->stream;has_completion=true;
  }
- void rotate(Scratch& s,GpuRotation& r,Buffer& in,Buffer& out,int n){
-  int rc=original_trellis_rotate(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)s.stream);ck((cudaError_t)rc,"packed rotation");
+ void rotate(Scratch& s,GpuRotation& r,Buffer& in,Buffer& out,int n,bool compact){
+  int rc=(compact?n2_compact_rotate:original_trellis_rotate)(in.p,r.sign.p,r.q.p,out.p,r.H,n,(void*)s.stream);ck((cudaError_t)rc,"packed rotation");
  }
  void dot(Scratch& s,GpuBank& b,Buffer& in,Buffer& out,int n){
   int rc;
-  if(n>=128){
+  if(aligned)rc=n2_aligned_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.C,n,s.group_work.p,(void*)s.stream);
+  else if(n>=128){
    if(lossless_lut&&n>=512)rc=native_trellis_grouped_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
    else rc=original_trellis_dot_grouped(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,s.ids.p,out.p,b.R,b.C,n,s.group_work.p,(void*)s.stream);
   } else if(lossless_lut)rc=native_trellis_dot_lut(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codes.p,dict.p,in.p,s.ids.p,out.p,b.R,b.C,n,(void*)s.stream);
   else rc=original_trellis_dot(b.packed.p,b.offsets.p,b.rates.p,b.alpha.p,codebook.p,in.p,s.ids.p,out.p,b.R,b.C,n,(void*)s.stream);
   ck((cudaError_t)rc,"packed dot");
+ }
+ // A final group below 16 tokens uses ordered per-lane FMAs, while
+ // larger groups use tensor cores. Never fold that tail into a large group.
+ int chunk_size(int tokens) const {
+  if(!aligned) return tokens%1024==0 ? std::min(expert_chunk_size(),1024) : 512;
+  if(tokens%512>0 && tokens%512<16)return 512;
+  return expert_chunk_size();
  }
  void forward(Scratch& s,int li,int n,const float* input,float* output){
   if(li<0||li>=int(layers.size())||n<=0||n>expert_chunk_size()||!input||!output)throw std::runtime_error("invalid MoE invocation");
@@ -211,11 +254,11 @@ struct GpuExperts::Impl {
       l.router.as<float>(),C,s.x.as<float>()+off*C,C,&zero,s.score.as<float>()+off*128,128),"router GEMM");
   }
   top_routes<<<(n+3)/4,128,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
-  rotate(s,l.gur,s.x,s.xr,n);
-  gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.xr.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");
-  dot(s,l.gu,s.route,s.gu,R);
+  rotate(s,l.gur,s.x,s.xr,n,aligned && R>=128);
+  if(!aligned){gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.xr.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");}
+  dot(s,l.gu,aligned?s.xr:s.route,s.gu,R);
   situ<<<(R*I+block-1)/block,block,0,stream>>>(s.gu.as<float>(),s.act.as<float>(),R,I);ck(cudaGetLastError(),"SITU");
-  rotate(s,l.dnr,s.act,s.ar,R);
+  rotate(s,l.dnr,s.act,s.ar,R,aligned && R>=128);
   dot(s,l.dn,s.ar,s.dn,R);
   sum_route<<<(n*C+block-1)/block,block,0,stream>>>(s.dn.as<float>(),s.weights.as<float>(),output,n,C);ck(cudaGetLastError(),"route sum");
  }
@@ -225,7 +268,7 @@ struct GpuExperts::Impl {
    cudaStreamCaptureStatus status;
    ck(cudaStreamIsCapturing(stream,&status),"graph scratch capture state");
    if(status!=cudaStreamCaptureStatusNone)throw std::runtime_error("graph scratch was not initialized in warmup");
-   it=graphs.emplace(stream,std::make_unique<Scratch>(stream,true)).first;
+   it=graphs.emplace(stream,std::make_unique<Scratch>(stream,true,aligned)).first;
   }
   return *it->second;
  }
@@ -241,7 +284,7 @@ int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
  // for large application microbatches without imposing an API batch-size limit.
  constexpr int C=2304;
  p->begin(p->owned_stream);
- const int chunk=tokens % 1024 == 0 ? expert_chunk_size() : 512;
+ const int chunk=p->chunk_size(tokens);
  for(int off=0;off<tokens;off+=chunk)p->forward(*p->shared,layer,std::min(chunk,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
  p->finish();ck(cudaStreamSynchronize(p->owned_stream),"legacy compact expert finish");
  return 0;
@@ -251,7 +294,7 @@ int GpuExperts::forward_on_stream(int layer,int tokens,const float* in,float* ou
  std::lock_guard<std::mutex> guard(p->forward_mutex);
  constexpr int C=2304;
  p->begin((cudaStream_t)stream);
- const int chunk=tokens % 1024 == 0 ? expert_chunk_size() : 512;
+ const int chunk=p->chunk_size(tokens);
  for(int off=0;off<tokens;off+=chunk)p->forward(*p->shared,layer,std::min(chunk,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
  p->finish();
  return 0;
@@ -261,7 +304,7 @@ int GpuExperts::forward_graph(int layer,int tokens,const float* in,float* out,vo
  std::lock_guard<std::mutex> guard(p->forward_mutex);
  auto& scratch=p->graph_scratch((cudaStream_t)stream);
  constexpr int C=2304;
- const int chunk=tokens % 1024 == 0 ? expert_chunk_size() : 512;
+ const int chunk=p->chunk_size(tokens);
  for(int off=0;off<tokens;off+=chunk)p->forward(scratch,layer,std::min(chunk,tokens-off),in+size_t(off)*C,out+size_t(off)*C);
  return 0;
 }

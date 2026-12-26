@@ -303,3 +303,5 @@ extern "C" int native_trellis_grouped_lut(const void *packed,const void *offsets
 #undef N2_LUT_GROUP
  return int(cudaGetLastError());
 }
+
+#include "aligned-dot.cuh"
