@@ -196,6 +196,18 @@ struct ggml_backend_cuda_context {
 
     int curr_stream_no = 0;
 
+    struct custom_capture_resource {
+        void * key;
+        cudaStream_t stream;
+        ggml_custom1_stream_release_t release;
+    };
+    std::vector<custom_capture_resource> custom_capture_resources;
+    bool has_custom_capture_resource(void * key, cudaStream_t stream) const {
+        for (const auto & r : custom_capture_resources) if (r.key == key && r.stream == stream) return true;
+        return false;
+    }
+
+
     // [TAG_CONVERT_SCRATCH] convert scratches written in the current graph_compute call
     std::vector<ggml_tensor *> convert_written;
 

@@ -1231,6 +1231,13 @@ common_decision_type common_get_decision_type(const struct llama_model * model) 
     return common_decision_type_from_string(buf);
 }
 
+static bool common_is_neutrino_wire(const std::string & path) {
+    std::ifstream file(path, std::ios::binary);
+    char magic[8];
+    file.read(magic, 8);
+    return file.gcount() == 8 && std::memcmp(magic, "FERMV510", 8) == 0;
+}
+
 common_gguf_info common_get_gguf_info(const std::string & fname) {
     common_gguf_info info;
 
@@ -1239,7 +1246,10 @@ common_gguf_info common_get_gguf_info(const std::string & fname) {
         /* .ctx      = */ nullptr,
     };
 
-    gguf_context_ptr gguf_ctx(gguf_init_from_file(fname.c_str(), gguf_params));
+    const std::string metadata_path = common_is_neutrino_wire(fname)
+        ? (std::filesystem::path(fname).parent_path() / "neutrino2-compact.meta.gguf").string()
+        : fname;
+    gguf_context_ptr gguf_ctx(gguf_init_from_file(metadata_path.c_str(), gguf_params));
     if (!gguf_ctx) {
         return info; // missing or unreadable file
     }
@@ -1276,6 +1286,12 @@ common_gguf_info common_get_gguf_info(const std::string & fname) {
 
 void common_moe_cache_fit(common_params & params) {
     if (!params.moe_cache_fit) {
+        return;
+    }
+    const auto model_paths = params.model.get_paths();
+    if (model_paths.size() == 1 && common_is_neutrino_wire(model_paths[0])) {
+        LOG_WRN("%s: original Neutrino packed experts use their own backend; standard MoE cache fit is not applicable\n", __func__);
+        params.moe_cache_fit = false;
         return;
     }
     // once: a second load with the same params (e.g. the server after a sleep) keeps what was picked
@@ -1752,6 +1768,20 @@ void common_moe_cache_fit(common_params & params) {
 }
 
 void common_fit_apply(common_params & params, llama_model_params & mparams, llama_context_params & cparams) {
+    const auto model_paths = params.model.get_paths();
+    if (model_paths.size() == 1 && common_is_neutrino_wire(model_paths[0])) {
+        if (params.fit_params) {
+            LOG_WRN("%s: automatic memory fitting does not yet account for original packed expert buffers; use explicit --ctx-size\n", __func__);
+        }
+        // Keep explicit context choices. The model's trained maximum can be
+        // too large on small GPUs with standard rather than Fermion KV.
+        if (cparams.n_ctx == 0) {
+            cparams.n_ctx = 32768;
+            params.n_ctx = 32768;
+            LOG_INF("%s: original Neutrino default context 32768 (override with --ctx-size)\n", __func__);
+        }
+        return;
+    }
     if (!params.fit_params) {
         return;
     }

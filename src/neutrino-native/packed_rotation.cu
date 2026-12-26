@@ -1,0 +1,56 @@
+// Independent fused signed Hadamard + 9x9 orthogonal transformation.
+// Inputs and outputs are F32 storage carrying exactly BF16-rounded values.
+#include <cuda_runtime.h>
+#include <cmath>
+
+static __device__ __forceinline__ float bf16_rne(float f) {
+ unsigned v=__float_as_uint(f);
+ return __uint_as_float((v+0x7fffu+((v>>16)&1u))&0xffff0000u);
+}
+template<int H>
+__global__ void rotate_kernel(const float * __restrict__ input,const float * __restrict__ signs,
+ const float * __restrict__ q,float * __restrict__ output,int nt) {
+ const int lane=threadIdx.x, row=blockIdx.x;
+ if(row>=nt)return;
+ __shared__ float cross[9][H];
+ float x[9];
+ #pragma unroll
+ for(int g=0;g<9;++g)x[g]=input[row*9*H+g*H+lane]*signs[g*H+lane];
+ #pragma unroll
+ for(int s=1;s<32;s*=2){
+  #pragma unroll
+  for(int g=0;g<9;++g){
+   float p=__shfl_xor_sync(0xffffffffu,x[g],s);
+   x[g]=(lane&s)?p-x[g]:x[g]+p;
+  }
+ }
+ #pragma unroll
+ for(int s=32;s<H;s*=2){
+  #pragma unroll
+  for(int g=0;g<9;++g)cross[g][lane]=x[g];
+  __syncthreads();
+  #pragma unroll
+  for(int g=0;g<9;++g){
+   float p=cross[g][lane^s];
+   x[g]=(lane&s)?p-x[g]:x[g]+p;
+  }
+  __syncthreads();
+ }
+ const float norm=1.0f/sqrtf(float(H));
+ #pragma unroll
+ for(int g=0;g<9;++g)x[g]*=norm;
+ #pragma unroll
+ for(int a=0;a<9;++a){
+  float t=0.0f;
+  #pragma unroll
+  for(int b=0;b<9;++b)t=fmaf(q[a*9+b],x[b],t);
+  output[row*9*H+a*H+lane]=bf16_rne(t);
+ }
+}
+extern "C" int original_trellis_rotate(const void *src,const void *sign,const void *q,void *dst,int h,int nt,void *stream){
+ if(!src||!sign||!q||!dst||nt<=0)return -1;
+ if(h==128)rotate_kernel<128><<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
+ else if(h==256)rotate_kernel<256><<<nt,256,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);
+ else return -1;
+ return int(cudaGetLastError());
+}

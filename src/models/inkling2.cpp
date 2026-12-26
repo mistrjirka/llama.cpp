@@ -1,4 +1,5 @@
 #include "models.h"
+#include "ggml-backend.h"
 #include "../llama-memory-hybrid-iswa.h"
 
 void llama_model_inkling2::load_arch_hparams(llama_model_loader & ml) {
@@ -150,10 +151,17 @@ void llama_model_inkling2::load_arch_tensors(llama_model_loader &) {
 
         // MoE
         layer.ffn_norm         = create_tensor(tn(LLM_TENSOR_FFN_NORM,         "weight", i), {n_embd}, 0);
+        if (params.compact_moe) {
+            if (n_layer_phys() != 24 || n_embd != 2304 || n_expert != 128 || n_ff_exp != 1152) {
+                throw std::runtime_error("compact MoE adapter expects Neutrino-2 geometry");
+            }
+            compact_moe_layers.at(i) = {params.compact_moe, params.compact_moe_stream, params.compact_moe_release, params.compact_moe_context, i};
+        } else {
         layer.ffn_gate_inp     = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,     "weight", i), {n_embd, n_expert}, 0);
         layer.ffn_exp_probs_b  = create_tensor(tn(LLM_TENSOR_FFN_EXP_PROBS_B,  "bias",   i), {n_expert}, TENSOR_NOT_REQUIRED);
         layer.ffn_gate_up_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_UP_EXPS, "weight", i), {n_embd, 2*n_ff_exp, n_expert}, 0);
         layer.ffn_down_exps    = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS,    "weight", i), {n_ff_exp, n_embd, n_expert}, 0);
+        }
     }
 }
 
@@ -168,6 +176,19 @@ llama_model::memory_layers llama_model_inkling2::get_memory_layers(const llama_m
 
 std::unique_ptr<llm_graph_context> llama_model_inkling2::build_arch_graph(const llm_graph_params & params) const {
     return std::make_unique<graph>(params);
+}
+
+// Match observable BF16 output boundaries of the original packed model.
+// Keep F32 storage after rounding for the existing ggml graph operations.
+ggml_tensor * llama_model_inkling2::graph::n2_bf16(ggml_tensor * x, unsigned mask) {
+    if (!(model.neutrino_reference_rounding & mask) || !static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(0) || x->type != GGML_TYPE_F32) {
+        return x;
+    }
+    return ggml_cast(ctx0, ggml_cast(ctx0, x, GGML_TYPE_BF16), GGML_TYPE_F32);
+}
+
+void llama_model_inkling2::graph::n2_trace(ggml_tensor * x,const char * name,int il) {
+    if(model.neutrino_trace_boundaries)cb(x,name,il);
 }
 
 // scale each row down to an L2 norm of at most threshold, after the optional per-channel scale
@@ -311,7 +332,8 @@ ggml_tensor * llama_model_inkling2::graph::build_inputs() {
 
     // important: do not normalize raw embeddings input (i.e. encoded image embeddings)
     if (ubatch.token) {
-        cur = build_norm(cur, model.tok_norm, nullptr, LLM_NORM_RMS, -1);
+        cur = n2_bf16(build_norm(cur, model.tok_norm, nullptr, LLM_NORM_RMS, -1),1);
+        n2_trace(cur, "n2_embedding_norm", -1);
     }
 
     // log-scaled positions: 1 + alpha*log(max(1, (pos + 1)/floor)), multiplies q and r of the full-attention layers
@@ -375,14 +397,20 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
         inputs[2] = build_norm(inputs[2], layer.attn_v_inp_norm, nullptr, LLM_NORM_RMS, il);
     }
 
+    for (int j=0;j<3;++j) inputs[j]=n2_bf16(inputs[j],1);
+    n2_trace(inputs[0], "n2_q_input", il);
+    n2_trace(inputs[1], "n2_k_input", il);
+    n2_trace(inputs[2], "n2_v_input", il);
     // self-attention
     {
-        ggml_tensor * Qcur = build_lora_mm(layer.wq, inputs[0]);
-        ggml_tensor * Kcur = convolve(build_lora_mm(layer.wk, inputs[1]), layer.attn_k_conv,
-                is_swa ? nullptr : build_lora_mm(layer.attn_k_conv_proj, inputs[1]), state, history, recr, 0);
-        ggml_tensor * Vcur = convolve(build_lora_mm(layer.wv, inputs[2]), layer.attn_v_conv,
-                is_swa ? nullptr : build_lora_mm(layer.attn_v_conv_proj, inputs[2]), state, history, recr, n_embd_k_gqa);
-        ggml_tensor * Rcur = build_lora_mm(layer.attn_rel, inputs[0]);
+        ggml_tensor * Qcur = n2_bf16(build_lora_mm(layer.wq, inputs[0]),2);
+        n2_trace(Qcur, "n2_q_proj", il);
+        ggml_tensor * Kcur = convolve(n2_bf16(build_lora_mm(layer.wk, inputs[1]),2), layer.attn_k_conv,
+                is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_k_conv_proj, inputs[1]),4), state, history, recr, 0);
+        ggml_tensor * Vcur = convolve(n2_bf16(build_lora_mm(layer.wv, inputs[2]),2), layer.attn_v_conv,
+                is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_v_conv_proj, inputs[2]),4), state, history, recr, n_embd_k_gqa);
+        ggml_tensor * Rcur = n2_bf16(build_lora_mm(layer.attn_rel, inputs[0]),2);
+        Kcur=n2_bf16(Kcur,4); Vcur=n2_bf16(Vcur,4);
 
         Qcur = clip(ggml_reshape_3d(ctx0, Qcur, n_embd_head, n_head,    n_tokens), layer.attn_q_clip, hparams.f_qk_clip);
         Kcur = clip(ggml_reshape_3d(ctx0, Kcur, n_embd_head, n_head_kv, n_tokens), nullptr,           hparams.f_qk_clip);
@@ -424,8 +452,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
                 nullptr, nullptr,
                 Qcur, Kcur, Vcur, bias, sinks, 1.0f/sqrtf(n_embd_head), il);
 
-        cur = ggml_mul(ctx0, cur, ggml_sigmoid(ctx0, build_lora_mm(layer.wqkv_gate, inputs[0])));
-        cur = convolve(build_lora_mm(layer.wo, cur), layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa);
+        cur = n2_bf16(ggml_mul(ctx0, n2_bf16(cur,8), n2_bf16(ggml_sigmoid(ctx0, n2_bf16(build_lora_mm(layer.wqkv_gate, inputs[0]),8)),8)),8);
+        n2_trace(cur, "n2_o_input", il);
+        cur = n2_bf16(convolve(n2_bf16(build_lora_mm(layer.wo, cur),8), layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa),4);
         cb(cur, "attn_out", il);
     }
 
@@ -433,7 +462,7 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     if (ip % hparams.attn_res_block_size == 0) {
         blocks.push_back(inpSA);
     } else {
-        cur = ggml_add(ctx0, inpSA, cur);
+        cur = n2_bf16(ggml_add(ctx0, inpSA, cur),16);
         ggml_build_forward_expand(gf, cur); // right after the conv, so backends can fuse the add into it
     }
 
@@ -445,8 +474,40 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     if (messages) {
         cur = control(cur, message(LOOP_CTRL_FFN), *loop, LOOP_CTRL_FFN);
     }
-    cur = build_norm(cur, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
+    cur = n2_bf16(build_norm(cur, layer.ffn_norm, nullptr, LLM_NORM_RMS, il),128);
+    n2_trace(cur, "n2_mlp_input", il);
 
+    const auto * compact = static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(ip);
+    if (compact) {
+        cur = ggml_cont(ctx0, ggml_cast(ctx0, cur, GGML_TYPE_F32));
+        const auto cpu_fun = [](ggml_tensor * dst, const ggml_tensor * src, int ith, int nth, void * ud) {
+            const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
+            // CPU custom op receives the full threadpool count; only worker 0 writes the result.
+            if (ith != 0) { return; }
+            GGML_ASSERT(nth >= 1 && src->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+            GGML_ASSERT(src->ne[0] == 2304 && ggml_is_contiguous(src) && ggml_is_contiguous(dst));
+            const bool host = ggml_backend_buffer_is_host(src->buffer);
+            GGML_ASSERT(host == ggml_backend_buffer_is_host(dst->buffer));
+            const int rc = c->callback(c->physical_layer, int32_t(src->ne[1]),
+                    static_cast<const float *>(src->data), static_cast<float *>(dst->data), host ? 0 : 1, c->context);
+            GGML_ASSERT(rc == 0 && "compact expert callback failed");
+        };
+        auto * userdata = const_cast<llama_model_inkling2::compact_moe_layer *>(compact);
+        if (compact->stream_callback) {
+            const auto stream_fun = [](ggml_tensor * dst, const ggml_tensor * src, void * stream, void * ud) {
+                const auto * c = static_cast<const llama_model_inkling2::compact_moe_layer *>(ud);
+                GGML_ASSERT(src->ne[0] == 2304 && ggml_is_contiguous(src) && ggml_is_contiguous(dst));
+                const int rc = c->stream_callback(c->physical_layer, int32_t(src->ne[1]),
+                    static_cast<const float *>(src->data), static_cast<float *>(dst->data), stream, c->context);
+                GGML_ASSERT(rc == 0 && "compact expert stream callback failed");
+            };
+            if (compact->release_callback) {
+                cur=ggml_map_custom1_device_capture(ctx0,cur,cpu_fun,stream_fun,userdata,compact->context,compact->release_callback);
+            } else cur=ggml_map_custom1_device_stream(ctx0,cur,cpu_fun,stream_fun,userdata);
+        } else {
+            cur = ggml_map_custom1_device(ctx0, cur, cpu_fun, userdata);
+        }
+    } else {
     cur = build_moe_ffn(cur,
             layer.ffn_gate_inp,
             nullptr,
@@ -461,11 +522,13 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
             il,
             nullptr,
             layer.ffn_gate_up_exps);
+    }
 
-    cur = convolve(cur, layer.ffn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa + n_embd);
+    n2_trace(cur, "n2_mlp_output", il);
+    cur = n2_bf16(convolve(cur, layer.ffn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa + n_embd),4);
     cb(cur, "ffn_out", il);
 
-    cur = ggml_add(ctx0, ffn_inp, cur);
+    cur = n2_bf16(ggml_add(ctx0, ffn_inp, cur),16);
     ggml_build_forward_expand(gf, cur);
     cb(cur, "l_out", il);
 
@@ -474,7 +537,7 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
 
 void llama_model_inkling2::graph::build_output(ggml_tensor * cur, const std::vector<ggml_tensor *> & blocks) {
     cur = mix_query(mix(blocks, cur, model.output_res_query, -1), 0);
-    cur = build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1);
+    cur = n2_bf16(build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1), 32);
 
     // DSpark target features: the last one is the final norm output of every token
     res->t_layer_inp[n_layer] = cur;
@@ -487,7 +550,8 @@ void llama_model_inkling2::graph::build_output(ggml_tensor * cur, const std::vec
     res->t_embd = cur;
 
     // lm_head
-    cur = build_lora_mm(model.output, cur);
+    cur = n2_bf16(build_lora_mm(model.output, cur), 64);
+    n2_trace(cur, "n2_head_pre_softcap", -1);
 
     if (hparams.f_final_logit_softcapping != 0.0f) {
         const float cap = hparams.f_final_logit_softcapping;

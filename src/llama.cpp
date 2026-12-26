@@ -1,3 +1,6 @@
+#ifdef LLAMA_NEUTRINO_NATIVE
+#include "neutrino-native/native_loader.h"
+#endif
 #include "llama.h"
 
 #include "llama-impl.h"
@@ -459,6 +462,11 @@ struct llama_model * llama_model_init_from_user(
 struct llama_model * llama_model_load_from_file(
         const char * path_model,
         struct llama_model_params params) {
+#ifdef LLAMA_NEUTRINO_NATIVE
+    if (n2::is_wire_model(path_model)) {
+        return n2::load_original(path_model, params);
+    }
+#endif
     std::vector<std::string> splits = {};
     return llama_model_load_from_file_impl(nullptr, nullptr, nullptr, path_model, splits, /*file*/ nullptr, params);
 }

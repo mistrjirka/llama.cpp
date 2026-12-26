@@ -107,10 +107,15 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
             res->t_layer_inp[visit++] = cur;
             if (pass == 0) {
                 cur = build_layer(il, ip, cur, blocks);
-                continue;
+            } else {
+                const auto & loop = m.loop_layers[ip - start];
+                cur = build_layer(il, ip, cur, blocks, mix(bank, bank_out, loop.msg_query, il), &loop);
             }
-            const auto & loop = m.loop_layers[ip - start];
-            cur = build_layer(il, ip, cur, blocks, mix(bank, bank_out, loop.msg_query, il), &loop);
+            // The NVIDIA draft uses each core exit before the next pass
+            // resets cur to the prelude. Leave DSpark's usual inputs intact.
+            if (m.neutrino_draft_taps && ip + 1 == end) {
+                res->t_layer_inp[visit - 1] = cur;
+            }
         }
     }
 

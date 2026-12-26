@@ -1036,6 +1036,16 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
     std::unique_lock<std::mutex> lock(ggml_cuda_lock);
     ggml_cuda_lock_cv.wait(lock, []{ return ggml_cuda_lock_counter.load(std::memory_order_relaxed) == 0; });
     ggml_cuda_moe_stream_release(*this);
+    if (!custom_capture_resources.empty()) {
+        ggml_cuda_set_device(device);
+        for (const auto & r : custom_capture_resources) CUDA_CHECK(cudaStreamSynchronize(r.stream));
+#ifdef USE_CUDA_GRAPH
+        cuda_graphs.clear();
+#endif
+        for (const auto & r : custom_capture_resources) r.release((void*)r.stream,r.key);
+        custom_capture_resources.clear();
+    }
+
 
     if (turing_src1_f16_cache != nullptr) {
         CUDA_CHECK(cudaFree(turing_src1_f16_cache));
@@ -2010,6 +2020,32 @@ ggml_backend_buffer_type_t ggml_backend_cuda_host_buffer_type() {
 
 static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
     switch (dst->op) {
+        case GGML_OP_MAP_CUSTOM1: {
+            ggml_map_custom1_op_params p;
+            memcpy(&p, dst->op_params, sizeof(p));
+            if (!p.cuda_safe) { return false; }
+            GGML_ASSERT(p.n_tasks == 1 && dst->src[0]->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
+            if (p.stream_fun) {
+                auto stream=ctx.stream();
+                if (p.release) {
+                    GGML_ASSERT(ctx.curr_stream_no == 0);
+                    const bool existing=ctx.has_custom_capture_resource(p.resource_key,stream);
+                    if (!existing) {
+                        cudaStreamCaptureStatus capturing;
+                        CUDA_CHECK(cudaStreamIsCapturing(stream,&capturing));
+                        GGML_ASSERT(capturing == cudaStreamCaptureStatusNone);
+                        p.stream_fun(dst,dst->src[0],(void*)stream,p.userdata);
+                        ctx.custom_capture_resources.push_back({p.resource_key,stream,p.release});
+                    } else p.stream_fun(dst,dst->src[0],(void*)stream,p.userdata);
+                } else p.stream_fun(dst, dst->src[0], (void *)stream, p.userdata);
+            } else {
+                // Older external callbacks may use a foreign stream.
+                CUDA_CHECK(cudaDeviceSynchronize());
+                p.fun(dst, dst->src[0], 0, 1, p.userdata);
+                CUDA_CHECK(cudaDeviceSynchronize());
+            }
+            break;
+        }
         case GGML_OP_ARGMAX:
             ggml_cuda_argmax(ctx, dst);
             break;
@@ -2517,7 +2553,7 @@ static bool ggml_cuda_graph_debug_enabled() {
     return enabled;
 }
 
-static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+static bool ggml_cuda_graph_check_compability(ggml_backend_cuda_context * ctx, ggml_cgraph * cgraph) {
 
     bool use_cuda_graph = true;
     // Loop over nodes in GGML graph to obtain info needed for CUDA graph
@@ -2528,6 +2564,17 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
 
         if (ggml_cuda_is_view_or_noop(node)) {
             continue;
+        }
+
+        // Legacy callbacks are not capture compatible. A capture callback
+        // has stable per-stream scratch registered by a direct warmup pass.
+        if (node->op == GGML_OP_MAP_CUSTOM1) {
+            ggml_map_custom1_op_params p;
+            memcpy(&p,node->op_params,sizeof(p));
+            if (!p.release || !p.stream_fun || !ctx->has_custom_capture_resource(p.resource_key,ctx->stream(ctx->device,0))) {
+                use_cuda_graph=false;
+                break;
+            }
         }
 
         // [TAG_MUL_MAT_ID_CUDA_GRAPHS]
@@ -2715,6 +2762,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
     bool                         is_concurrent_event_active = false;
     ggml_cuda_concurrent_event * concurrent_event           = nullptr;
     bool                         should_launch_concurrent_events = false;
+    bool custom_capture = false;
+    for (int i=0;i<cgraph->n_nodes;++i) {
+        auto * node=cgraph->nodes[i];
+        if (node->op==GGML_OP_MAP_CUSTOM1) {
+            ggml_map_custom1_op_params p;memcpy(&p,node->op_params,sizeof(p));
+            custom_capture |= p.release != nullptr;
+        }
+    }
+
 
 #ifdef USE_CUDA_GRAPH
     ggml_cuda_graph * graph      = use_cuda_graph ? cuda_ctx->cuda_graph(graph_key) : nullptr;
@@ -2724,6 +2780,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
 #endif // USE_CUDA_GRAPH
 
     const auto try_launch_concurrent_event = [&](const ggml_tensor * node) {
+        if (custom_capture) return;
         if (stream_ctx.concurrent_events.find(node) != stream_ctx.concurrent_events.end()) {
             concurrent_event = &stream_ctx.concurrent_events[node];
 
@@ -2748,7 +2805,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
         if (!use_cuda_graph || cuda_graph_update_required) {
             [[maybe_unused]] int prev_i = 0;
 
-            if (stream_ctx.concurrent_events.size() > 0) {
+            if (!custom_capture && stream_ctx.concurrent_events.size() > 0) {
                 should_launch_concurrent_events = true;
                 for (const auto & [tensor, event] : stream_ctx.concurrent_events) {
                     should_launch_concurrent_events = should_launch_concurrent_events && event.is_valid();
@@ -2980,7 +3037,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend, 
     if (graph->is_enabled()) {
         // graph->uid is set only for a compatible graph (see ggml_cuda_graph_update_required), so a reused graph needs no new check
         const bool graph_reused     = cgraph->uid != 0 && cgraph->uid == graph->uid;
-        const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cgraph);
+        const bool graph_compatible = graph_reused || ggml_cuda_graph_check_compability(cuda_ctx,cgraph);
         if (graph_compatible) {
             const bool properties_changed = ggml_cuda_graph_update_required(cuda_ctx, cgraph);
 
@@ -3632,6 +3689,13 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
     }
 
     switch (op->op) {
+        case GGML_OP_MAP_CUSTOM1: {
+            ggml_map_custom1_op_params p;
+            memcpy(&p, op->op_params, sizeof(p));
+            return p.cuda_safe && p.n_tasks == 1 && op->type == GGML_TYPE_F32 &&
+                   op->src[0]->type == GGML_TYPE_F32 && ggml_is_contiguous(op) &&
+                   ggml_is_contiguous(op->src[0]);
+        }
         case GGML_OP_UNARY:
             switch (ggml_get_unary_op(op)) {
                 case GGML_UNARY_OP_ABS:

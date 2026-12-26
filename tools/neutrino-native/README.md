@@ -1,0 +1,337 @@
+# Neutrino-2 original format (experimental)
+
+The independent loader reads the unchanged FERMV510 checkpoint, verifies its
+payload SHA-256 checksums, maps exact decoded backbone tensors into llama.cpp's
+Inkling2 graph, and evaluates the original expert banks without requantization.
+The native CUDA backend targets Ampere SM86. The CPU backend is a slow correctness
+reference. Neither requires Python, Torch or Fermion during inference.
+
+## Model files
+
+Put these three files in the same directory:
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| neutrino-2-server.weights | 4,795,427,584 | 6829da9862772172c0b299a882e1529d4fbdf615f32700a428912c63bdeac7be |
+| neutrino2-compact.meta.gguf | 11,973,536 | 190043b6fe44aa4948bf688f7a06c24ed9374835c6e24973ad6326e2bbf5a42c |
+| native-numeric-data.pack | 2,785,473 | a67bec56fae513ffb4d74e57567842badac51b78ad73f5affe18e802be0c8533 |
+
+The GGUF sidecar contains tokenizer/shape metadata, not model weights. The
+numeric sidecar stores rotation/codebook coefficients and lossless corrections
+for BF16 decode rounding. The loader independently verifies decoded reference
+hashes. These model-derived numerical data are subject to the original model
+license; neither sidecar is executable or contains proprietary runtime code.
+
+Artifact-generation and validation scripts are retained in the companion
+`neutrino2-gguf-conversion` experiment repository. They use exposed official
+model-data interfaces as a one-time numeric oracle, not as an inference runtime.
+
+## Build and run
+
+Linux, ZLIB, OpenSSL, OpenMP CXX and CUDA toolkit (tested CUDA 12.9).
+Expose exactly one compatible GPU.
+
+```sh
+cmake -S . -B build-neutrino -G Ninja -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 \
+  -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
+  -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON
+cmake --build build-neutrino --target llama-server llama-neutrino2 -j 8
+CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/llama-server \
+  -m /path/to/data/neutrino-2-server.weights -ngl 99 -c 131072 \
+  -b 1024 -ub 512 -np 1 --host 127.0.0.1 --port 8080 \
+  --jinja --fit off --no-warmup
+```
+
+The standard server recognizes the original file magic automatically, reads its
+sibling sidecars, and exposes the usual OpenAI-compatible routes. No dense or
+requantized GGUF is loaded. Use `-ngl 0` for the CPU path. Partial GPU offload,
+multiple GPUs and the original proprietary Fermion-KV/draft head are not
+implemented. The existing F16 KV cache is the validated default; longer-context
+quantized KV options are separate experiments. The test target is 131,072
+context tokens, not the longer context allocation offered by Fermion's runtime.
+
+Standalone diagnostic tool:
+
+```sh
+CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/llama-neutrino2 \
+  --data-dir /path/to/data --prompt 'The capital of France is' --max-tokens 16
+```
+
+## Verified results (Dec 25, 2026)
+
+The unchanged original checkpoint is 4.795 GB. The tokenizer/shape and numeric
+sidecars add 14.76 MB, or approximately 0.31% of the checkpoint size. All decoded
+backbone reference hashes, plus the 6,144 original packed expert matrices, were
+verified. Inference is independent of the Fermion runtime; exact stored weights
+do not imply bit-identical floating-point inference across implementations.
+
+### Numerical agreement (RTX 3090, SM86)
+
+| Test | Strict top-1 | Including exact reference ties |
+| --- | ---: | ---: |
+| 243-position initial same-GPU compact reference | 242/243 | 243/243 |
+| 912-position held-out full-sequence compact reference | 889/912 | 899/912 |
+| 912-position held-out cached compact reference | 886/912 | 896/912 |
+| Official cached vs official full-sequence, same GPU | 895/912 | 900/912 |
+
+The 912-position set has 19 distinct multilingual, code, math and structured
+text prompts. Full-sequence reference mean log-probability absolute error was
+0.10135; cached reference 0.10167. Four cached-reference disagreements had
+a logit margin above 0.1 (largest 0.212). The original runtime also differs
+between cached and full-sequence evaluation. These results rule out a blanket
+100% numerical-equivalence claim, but demonstrate close agreement without
+requantizing the checkpoint. All optimized kernel and graph changes retained
+the same initial and held-out predictions and log probabilities.
+
+### Standard OpenAI-compatible server (RTX 3090, SM86)
+
+The final capture + exact grouped BF16-pair/vector-store implementation,
+build `bf59c1b9a`, was tested at 131,072 allocated context,
+`-b 1024 -ub 512 -np 1`. Every test retrieved the correct unique identifier
+and rendered clean chat output. Generation here is the short eight-token
+identifier workload.
+
+| Prompt tokens | Previous graph prefill tok/s | Optimized prefill tok/s | Generation tok/s |
+| ---: | ---: | ---: | ---: |
+| 2,030 | 722 | 799 | 44.5 |
+| 8,017 | 806 | 906 | 44.3 |
+| 32,003 | 791 | 889 | 41.7 |
+| 100,025 | 709 | 787 | 35.8 |
+
+The first grouped configuration achieved 394 tokens/s at 100k. Before graph
+capture, the optimized large-microbatch configuration reached 714 tokens/s
+prefill and 32.7 generation at the same 100k point. Graph capture improved
+single-token throughput while leaving prefill approximately unchanged; paired
+BF16 storage/vector input and circular-window decoding then improved prefill
+by 11.1% at 100k. At all 1,155 teacher-forced positions, the top-20 token IDs and normalized log
+probabilities were exactly identical before and after the paired-store change.
+Peak VRAM remained 11,990 MiB total, or 11,382 MiB (11.12 GiB) after subtracting
+the 608 MiB desktop baseline. This is measured on the 3090, not proof of fit on
+the actual 12 GiB RTX 3060.
+
+Non-streaming/streaming text, separated reasoning and a structured required
+tool call passed. Two concurrent requests returned independent correct
+identifiers with either one queued slot or two parallel slots. The final
+portable build also passed four simultaneous independent 3,361-token API
+requests at a 32,768-token allocation, using either one queued slot or four
+parallel slots. All four identifiers were correct in both configurations.
+Last completion took 15.82 s with one slot versus 17.63 s with four slots.
+There was no parallel speed benefit on this mixed prefill workload; one slot
+remains the preferred default.
+
+The earlier bridge test on Nate's actual RTX 3060 ran the original packed
+expert kernels with the official model-data reader: 240/243 strict top-1,
+4,733/4,860 top-20, mean log-probability MAE 0.06376; peak measured 6,829 MiB
+at the short test context. See the RTX 3060 validation below for the native server.
+
+### Matched streaming comparison
+
+The final portable build `638650bec` was subsequently tested on the same RTX
+3090. All 1,155 top-20 ID/log-probability arrays matched the optimized capture
+candidate exactly; the four streaming API retrieval tests also passed. The
+official Fermion 0.3.29 API was run on the same GPU, original model, same
+synthetic user prompts, greedy decoding, no speculation, FP16 KV, 131,072
+context and one slot. Their chat templates count one token differently, and
+completion counts differ by one internal termination token; both emitted the
+same exact identifier.
+
+| Approx. prompt | Portable llama.cpp prefill tok/s | Portable time to first token | Fermion time to first token | Portable wall | Fermion wall |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2k | 792 | 2.565 s | 0.826 s | 2.723 s | 0.891 s |
+| 8k | 895 | 8.998 s | 2.604 s | 9.157 s | 2.671 s |
+| 32k | 878 | 36.577 s | 11.055 s | 36.747 s | 11.128 s |
+| 100k | 781 | 128.697 s | 40.799 s | 128.894 s | 40.890 s |
+
+The proprietary reference remains about 3.15x faster on the matched 100k
+request. The portable peak GPU allocation was 11,990 MiB total (11,382 MiB
+incremental), versus Fermion FP16 KV peak 15,002 MiB total (14,394 MiB
+incremental); the independent runtime used about 21% less measured incremental
+VRAM on this API workload. This does not compare the original proprietary
+Compact KV configuration used in Nate's production API. The latter is not yet
+implemented by this fork, nor is the proprietary speculative head.
+
+### Final measured warp-ballot grouping optimization
+
+After profiling the portable build, the group-list construction accounted for
+5.2% of GPU kernel time in prefill (while grouped packed expert dots were
+64%). A warp per expert compacts matching route indices in ascending order
+using ballot/popcount, rather than a single thread scanning the batch. The
+new final portable build `27c262d6b` matched all 1,155 top-20 ID/log-probability
+arrays exactly and passed all four streaming retrieval requests. This is the
+final staged build, retaining the earlier one as a fallback.
+
+| Approx. prompt | Previous portable PP tok/s | Final PP tok/s | Final generation tok/s |
+| ---: | ---: | ---: | ---: |
+| 2k | 792 | 820 | 44.8 |
+| 8k | 895 | 934 | 44.6 |
+| 32k | 878 | 915 | 41.9 |
+| 100k | 781 | 808 | 36.0 |
+
+Final 100k TTFT 124.501 s and wall 124.697 s, 3.37% faster prefill than the
+previous portable build and about 2.05x the initial grouped result. Relative
+to the matched official FP16 run (40.890 s wall), the final independent build
+is 3.05x slower. Peak VRAM did not change: 11,990 MiB total, 11,382 MiB
+incremental. The earlier portable reasoning, concurrent API and microbatch
+headroom diagnostics remain distinct from this final streaming/teacher-forced
+validation.
+
+The final build's Nsight profile demonstrated why the earlier CUDA graph work
+mattered: the prior portable 64-token decode trace showed 12 device-wide
+synchronizations and 7,556 host kernel launches versus 6,152 synchronizations
+and 129,312 launches in the pre-graph reference trace. The packed expert dot
+remains the main decode bottleneck (57.5% GPU kernel time), followed by BF16
+backbone matrix-vector kernels (20.8%). This provides a concrete path for
+future performance work without changing model precision.
+
+### 12 GiB headroom and task-level smoke
+
+The same final portable build also retrieved the 100k identifier at smaller
+microbatches, with no change to the original weights or KV storage:
+
+| Microbatch | Prefill tok/s | Incremental VRAM |
+| ---: | ---: | ---: |
+| 256 | 638 | 10.93 GiB |
+| 384 | 687 | 11.03 GiB |
+| 512 | 781 | 11.12 GiB |
+
+The 512 default is substantially faster. The two smaller options are useful
+only if the actual 3060 needs a little extra headroom.
+
+A separate 15-question synthetic task smoke used the same prompts with
+thinking disabled, greedy decoding and 128 generated-token limit. Twelve of
+the 15 normalized responses were identical across the two runtimes, including
+several of the same wrong answers. Strict answer-and-format score was 5/15
+native versus 4/15 official. Both returned the correct arithmetic result with
+extra text, so both failed the strict format check. These are small, intentionally
+simple diagnostic cases, not a standardized capability benchmark or evidence
+that the native implementation is better. They confirm that model weakness
+must not be confused with differences in the port.
+
+A separate targeted high-thinking retest on eight previously difficult cases
+used explicit high reasoning effort and a 1,024-token generation limit.
+Both runtimes returned exactly the same normalized answers on all eight:
+seven correct, one empty final answer because both exhausted the reasoning
+budget (finish reason length). Actual reasoning trajectories and token counts
+differed for several examples. This is a task-level diagnostic on a selected
+subset, not evidence of universal exact parity, but it confirms that the
+reasoning control and separated final answers work in the native API.
+
+### Reproducibility
+
+Canonical source branch `experiment/v100-neutrino2-original`, merged runtime
+commit `7e3c2e3b2`, plus exact paired-store optimization `638650bec` and final
+warp-ballot grouping `27c262d6b`.
+The earlier paired-store inference source was verified identical to tested
+capture candidate `bf59c1b9a`; final portable binary `27c262d6b` itself passed
+all 1,155 teacher-forced positions and the four retrieval benchmarks. The branch also retains standalone
+diagnostic and benchmark tooling. The data-research repository is a separate
+companion experiment, not a second production fork. Raw validation logs and
+metrics remain under the experiment data directory, with full reference arrays
+preserved on Homer.
+
+The portable build uses CUDA 12.9, SM86 only, and explicit SSE4.2, AVX2, FMA,
+F16C and BMI2 instead of compiling for Grammetry's AMD CPU. Nate's Intel N95
+passed a CPU-only BF16 matrix multiply smoke (64/64 exact outputs) without
+loading the model or touching the production GPU/API.
+
+## Further measured ideas (not production changes)
+
+- Exact BF16 exponent-dictionary compression of the vocabulary head decreased
+  921,867,264 bytes to 720,218,016 bytes, a 21.87% reduction. The vectorized
+  decode/matvec microbenchmark was bit-exact and ran at 0.957 ms versus 1.013 ms
+  dense on the 3090. Integration into the multi-token/graph-captured model
+  output is still unproven, so the existing dense BF16 head is retained.
+  Across all 144 attention projection matrices plus the head, independently
+  decoded reference hashes confirmed 2,210,042,880 BF16 bytes. The fixed 128-element
+  dictionary/rare raw fallback layout estimates 1,726,643,360 bytes, a
+  lossless potential saving of 483,399,520 bytes (21.87%, 461 MiB). This is
+  a storage estimate, not measured end-to-end VRAM.
+- A same-GPU observable trace of 48 physical layer visits found the baseline
+  final hidden relative L2 0.01099 and raw logit MAE 0.0568 for one fixed
+  five-token prefix. Applying blanket BF16 boundary casts actually worsened
+  the final hidden/logits despite improving mean layer error; these casts
+  remain diagnostic only.
+- An aligned halfword circular-window decoder and vector input for the
+  single-route packed expert path was bit-exact and 2–3% faster at eight
+  routes; left as a benchmark, since the total decode improvement is small.
+  Warp-ballot expert grouping preserved bit-exact results and improved the
+  4,096-route gate/down microbench by 3.6%/7.3%; it was subsequently promoted
+  following the measured end-to-end validation above.
+- Experts, codebook and numerical sidecars have no further requantization.
+  Compact/quantized KV or speculative heads require separate fidelity work.
+
+## RTX 3060 validation (Dec 26, 2026)
+
+For higher prompt throughput, use `LLAMA_NEUTRINO_EXPERT_BATCH=1024` with
+`-b 1024 -ub 1024`. This reserves larger work buffers. Keep 512 as the
+default for memory-constrained runs. The larger groups reuse decoded expert
+weights across more tokens. Only exact multiples of 1024 use them. The router
+still processes groups of up to 512. An earlier version that also changed
+partial batches changed four first choices and was discarded.
+
+On a 12 GiB RTX 3060, single slot, 16k context, F16 cache, two retrieval
+requests per configuration (0 and 30 tokens reused), both answers were correct.
+
+| Configuration | Prompt tokens/s | Mean seconds to first token |
+| --- | ---: | ---: |
+| Previous warp build, microbatch 512 | 335 | 24.41 |
+| Integrated build, microbatch 1024 and larger expert groups | 384 | 21.38 |
+
+All top 20 token IDs and log probabilities matched the previous native build
+at 1,155 teacher-forced positions. For four full batches the optimized path
+also matched the 512-token expert path at all 1,028 positions. Both runs
+used the same input IDs and batch boundaries within each comparison.
+These checks measure changes to the native implementation. On 243 positions
+with saved Fermion reference data the integrated build matched 241 first
+choices, or 242 allowing tied scores. The two runtimes can disagree.
+
+To compare builds, run the diagnostic below twice on the same GPU, using
+the same cases and a different output file for each run. Include partial
+and full batches. Each case contains `prefix`, `case`, `prompt`, `ids` and
+`teacher_tokens`. A full batch has 1024 tokens including the prompt and
+all but the last teacher token.
+
+```sh
+build-neutrino/bin/llama-neutrino2 --data-dir /path/to/data --gpu --ctx 2048 \
+  --batch 1024 --cases cases.json --teacher-batch --results candidate.json
+python3 tools/neutrino-native/check_parity.py cases.json reference.json candidate.json
+```
+
+Quantizing stored attention keys and values changes predictions. Against
+F16, Q8_0 agreed at 1,133/1,155 positions and Q4_0 at 1,120/1,155. Neither
+format implements Fermion compact KV. Separately, the llama.cpp server reused
+2,538 prefix tokens across four different questions about the same system
+message. A modified identifier in that message produced the updated answer.
+
+### Draft verification experiment
+
+The server keeps normal decoding. A separate benchmark uses the installed
+Fermion draft head, PyTorch and a shared CUDA build. It reads four target
+states on the GPU and verifies draft tokens in batches. The JSON input is
+a list of objects with an `ids` array of prompt token IDs.
+
+```sh
+cmake --build build-neutrino --target neutrino-verify
+CUDA_VISIBLE_DEVICES=0 python3 tools/neutrino-native/draft_verify.py \
+  --lib build-neutrino/bin/libneutrino-verify.so \
+  --model /path/to/data/neutrino-2-server.weights \
+  --draft /path/to/neutrino-2-draft-server.weights \
+  --inputs inputs.json --steps 2 4 --tokens 32 --fault-test
+```
+
+The benchmark always runs a serial reference. On mismatch it reports the
+first differing index, substitutes serial IDs, and exits with an error.
+Timings cover each decoder separately and exclude prefill. Both draft
+lengths matched two of three serial continuations. The same difference
+at token 14 occurred when replaying the serial tokens in groups of three
+or five without drafting or rollback. The benchmark is slower than serial
+generation and is excluded from the default build.
+
+The packed CUDA backend requires compute capability 8.0 or later at runtime.
+Building the branch for SM70 does not enable these kernels on a V100.
+Rebuild clients against the updated `llama_model_params` header.
+
+Powered by Neutrino, Fermion Research; derived from Inkling-2-Mini by Thinking
+Machines Lab. Original model and derivative model data: Fermion Community
+License 1.1. See https://huggingface.co/FermionResearch/Neutrino-2.
+No proprietary runtime source or binaries are included.

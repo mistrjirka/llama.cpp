@@ -2078,7 +2078,9 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
         for (int i = 0; i < n_layer_all; ++i) {
             auto & layer = layers[i];
 
-            if (hparams.has_kv(i)) {
+            // The original Neutrino-2 packed checkpoint has no static KV scales.
+            // User-metadata loading otherwise synthesizes absent optional tensors.
+            if (hparams.has_kv(i) && !params.compact_moe) {
                 layer.k_cache_s = create_tensor(tn(LLM_TENSOR_ATTN_K, "k_scale", i), {1}, TENSOR_NOT_REQUIRED);
                 layer.v_cache_s = create_tensor(tn(LLM_TENSOR_ATTN_V, "v_scale", i), {1}, TENSOR_NOT_REQUIRED);
 
@@ -2713,7 +2715,7 @@ llama_ftype llama_model::ftype() const {
 }
 
 size_t llama_model::size() const {
-    return pimpl->n_bytes;
+    return neutrino_native_size ? neutrino_native_size : pimpl->n_bytes;
 }
 
 size_t llama_model::n_tensors() const {
@@ -2781,7 +2783,7 @@ size_t llama_model::lazy_size() const {
 }
 
 uint64_t llama_model::n_elements() const {
-    return pimpl->n_elements;
+    return neutrino_native_elements ? neutrino_native_elements : pimpl->n_elements;
 }
 
 void llama_model::print_info() const {
@@ -3384,6 +3386,10 @@ llama_model_params llama_model_default_params() {
         /*.no_host                     =*/ false,
         /*.no_alloc                    =*/ false,
         /*.load_mtp                    =*/ false,
+        /*.compact_moe                 =*/ nullptr,
+        /*.compact_moe_context         =*/ nullptr,
+        /*.compact_moe_stream          =*/ nullptr,
+        /*.compact_moe_release         =*/ nullptr,
     };
 
     return result;

@@ -2749,7 +2749,18 @@ struct llama_model_falcon_h1 : public llama_model_base {
 };
 
 struct llama_model_inkling2 : public llama_model_base {
+    struct compact_moe_layer {
+        llama_compact_moe_callback callback = nullptr;
+        llama_compact_moe_stream_callback stream_callback = nullptr;
+        llama_compact_moe_release_callback release_callback = nullptr;
+        void * context = nullptr;
+        int32_t physical_layer = -1;
+    };
+    std::array<compact_moe_layer, 24> compact_moe_layers{};
     llama_model_inkling2(const struct llama_model_params & params) : llama_model_base(params) {}
+    const compact_moe_layer * get_compact_moe_layer(int ip) const {
+        return params.compact_moe ? &compact_moe_layers.at(ip) : nullptr;
+    }
     void load_arch_hparams(llama_model_loader & ml) override;
     void load_arch_tensors(llama_model_loader & ml) override;
     uint32_t graph_nodes_per_tensor() const override { return 32; }
@@ -2803,6 +2814,8 @@ struct llama_model_inkling2 : public llama_model_base {
 
         // the normalized state stacks of mix(), keyed by their tensors
         ggml_tensor * mix_stack(const std::vector<ggml_tensor *> & list);
+        ggml_tensor * n2_bf16(ggml_tensor * x, unsigned mask);
+        void n2_trace(ggml_tensor * x,const char * name,int il);
         std::map<std::vector<ggml_tensor *>, ggml_tensor *> mix_stacks;
 
         std::map<int64_t, ggml_tensor *> zero_sinks; // by head count

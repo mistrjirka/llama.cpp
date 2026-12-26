@@ -82,8 +82,15 @@ common_chat_params inkling_dialect::init(
         const autoparser::generation_params & inputs) const {
     common_chat_params data;
 
-    data.prompt            = common_chat_template_direct_apply_impl(tmpl, inputs);
-    data.generation_prompt = common_chat_template_generation_prompt_impl(tmpl, inputs);
+    // Neutrino's public template defaults add_generation_prompt to true when
+    // absent. Pass false explicitly for the no-generation render, otherwise
+    // both renders are identical and the parser loses the prefilled text header.
+    auto render_inputs = inputs;
+    render_inputs.extra_context["add_generation_prompt"] = inputs.add_generation_prompt;
+    data.prompt = common_chat_template_direct_apply_impl(tmpl, render_inputs);
+    auto generation_inputs = render_inputs;
+    generation_inputs.extra_context["add_generation_prompt"] = false;
+    data.generation_prompt = common_chat_template_generation_prompt_impl(tmpl, generation_inputs);
     data.format            = COMMON_CHAT_FORMAT_PEG_NATIVE;
     data.supports_thinking = true;
 
