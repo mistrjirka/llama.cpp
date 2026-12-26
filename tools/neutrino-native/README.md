@@ -406,13 +406,36 @@ CUDA_VISIBLE_DEVICES=0 python3 tools/neutrino-native/draft_verify.py \
   --inputs inputs.json --steps 2 4 --tokens 32 --fault-test
 ```
 
-The benchmark always runs a serial reference. On mismatch it reports the
-first differing index, substitutes serial IDs, and exits with an error.
-Timings cover each decoder separately and exclude prefill. Both draft
-lengths matched two of three serial continuations. The same difference
-at token 14 occurred when replaying the serial tokens in groups of three
-or five without drafting or rollback. The benchmark is slower than serial
-generation and is excluded from the default build.
+Timings cover each decoder separately and exclude prefill. The benchmark
+still executes a serial reference, substitutes it on a mismatch and exits
+with an error. In the native verification context only, use the same
+input precision and summation order for dense projections, indexed
+attention and router scores as in one-token decode. Small batches share
+dense and expert weights when the reduction order permits it. Changing
+projection dispatch alone left a difference of 0.00000191 in one first
+layer expert output that grew into a different token at position 14.
+
+On three 32-token RTX 3060 tests, both two- and four-guess runs and all
+three forced-rejection runs matched serial generation. Four guesses
+yielded 20.4, 23.8 and 14.4 tokens/s, versus 21.6, 21.7 and 21.5 with
+serial decoding. These timings include the installed draft head and
+verification. Keep normal decoding for the server.
+
+For a separate check without a draft model, run the target with a
+partially rejected batch and compare the raw float scores for all
+200,058 tokens against serial results at each accepted position.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 python3 tools/neutrino-native/test_verify.py \
+  --lib build-neutrino/bin/libneutrino-verify.so \
+  --model /path/to/data/neutrino-2-server.weights --inputs inputs.json
+```
+
+Three prompts, 16 positions each and verification widths 2 through 9
+gave 384 bit-identical score vectors on the RTX 3060. The nine-token
+case requires the fused loop controller to include the starting token
+alongside eight guesses. This check covers the tested FP16 cache and
+prompts. It does not imply equality with another runtime or all inputs.
 
 The packed CUDA backend requires compute capability 8.0 or later at runtime.
 Building the branch for SM70 does not enable these kernels on a V100.

@@ -1,3 +1,4 @@
+#include "neutrino-native/native_loader.h"
 // Optional, single-sequence greedy verifier for the Neutrino-2 NVIDIA draft head.
 // The caller owns the draft state. Borrowed tensors expire at n2_close().
 #include "llama.h"
@@ -38,7 +39,7 @@ session * n2_open(const char * path, int capacity) {
     if (!s->model || !s->model->neutrino_native_owner ||
         llama_model_n_layer(s->model) != 48 || llama_model_n_embd(s->model) != width ||
         llama_vocab_n_tokens(llama_model_get_vocab(s->model)) != vocab_size) return nullptr;
-    s->model->neutrino_draft_taps = true;
+    if (!n2::enable_draft_verification(s->model)) return nullptr;
     auto cp = llama_context_default_params();
     cp.n_ctx = capacity;
     cp.n_batch = cp.n_ubatch = batch_max;
@@ -96,6 +97,13 @@ int n2_eval(session * s, int * tokens, int n, int * predictions, int prefill) {
     if (prefill) s->pos += n;
     else s->pending = n;
     return 0;
+}
+
+// Borrowed until the pending batch is consumed. Used by test_verify.py
+// to check the full distribution, including tokens below the greedy winner.
+const float * n2_logits(session * s, int row) {
+    if (!s || row < 0 || row >= s->pending) return nullptr;
+    return llama_get_logits_ith(s->ctx, row);
 }
 
 int n2_keep(session * s, int keep) {

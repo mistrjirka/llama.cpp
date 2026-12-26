@@ -32,6 +32,21 @@ struct OriginalModelOwner{
  bool failed=false;
  bool use_gpu=false;
 };
+bool enable_draft_verification(llama_model * model) {
+#ifdef N2_WITH_CUDA
+    if (model && model->neutrino_native_owner) {
+        auto owner = std::static_pointer_cast<OriginalModelOwner>(model->neutrino_native_owner);
+        if (owner->gpu) {
+            owner->gpu->enable_serial_router();
+            model->neutrino_draft_taps = true;
+            return true;
+        }
+    }
+#else
+    (void) model;
+#endif
+    return false;
+}
 static void set_tensor(ggml_tensor* t,void* context){
  auto& s=*static_cast<OriginalModelOwner*>(context);
  if(!s.data)return; // vocab-only load has no tensor callback

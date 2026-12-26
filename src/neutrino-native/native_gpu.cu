@@ -167,6 +167,7 @@ struct Scratch {
  }
 };
 struct GpuExperts::Impl {
+ bool serial_router = false;
  cudaStream_t owned_stream=nullptr,last_stream=nullptr;
  cudaEvent_t completion=nullptr;bool has_completion=false;
  float route_scale;
@@ -249,8 +250,11 @@ struct GpuExperts::Impl {
   float one=1,zero=0;
   // Keep the 512-token router tiling. Different GEMM sizes can change a
   // near-tie and send a token to a different expert.
-  for(int off=0;off<n;off+=512){
-   cb(cublasSgemm(s.handle,CUBLAS_OP_T,CUBLAS_OP_N,128,std::min(512,n-off),C,&one,
+  // For a draft plus up to eight guesses, match the exact GEMV order
+  // used by serial decoding. A different score can cross a BF16 tie.
+  const int tile = serial_router && n <= 9 ? 1 : 512;
+  for(int off=0;off<n;off+=tile){
+   cb(cublasSgemm(s.handle,CUBLAS_OP_T,CUBLAS_OP_N,128,std::min(tile,n-off),C,&one,
       l.router.as<float>(),C,s.x.as<float>()+off*C,C,&zero,s.score.as<float>()+off*128,128),"router GEMM");
   }
   top_routes<<<(n+3)/4,128,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
@@ -275,6 +279,7 @@ struct GpuExperts::Impl {
 };
 GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
 GpuExperts::~GpuExperts()=default;
+void GpuExperts::enable_serial_router(){p->serial_router=true;}
 int GpuExperts::forward(int layer,int tokens,const float* in,float* out){
  if(tokens<=0)throw std::runtime_error("invalid token count");
  // A model may own multiple contexts; the CUDA stream, cuBLAS handle, and

@@ -1,3 +1,4 @@
+#include "ggml-row-order.h"
 #include "common-arch.cuh"
 #include "common-context.cuh"
 #include "mm.cuh"
@@ -737,6 +738,25 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
     // from a per-type number of src1 columns up to 24, few-row MMQ is faster than MMVF (F8_E4M3), MMVQ and MMQ
     const bool use_mmq_few = ggml_cuda_should_use_mmq_few(src0, src1, nullptr, dst, cc);
 
+    if (dst->op_params[ggml_single_row_order] == 1 && ne11 > 1 && ne11 <= 9 &&
+            ne12*ne13 == 1 && ne02*ne03 == 1 &&
+            (src0->type == GGML_TYPE_BF16 || src0->type == GGML_TYPE_F32) &&
+            ggml_cuda_should_use_mmvf(src0, src1->type, dst->type, cc, warp_size, 1, false, 1)) {
+        // Long rows have identical reduction trees across MMVF widths.
+        // Share the weight loads. Short rows have a distinct one-column kernel.
+        if (ne00 >= 1024 && ne11 <= MMVF_MAX_BATCH_SIZE) {
+            ggml_cuda_mul_mat_vec_f(ctx, src0, src1, nullptr, dst);
+        } else {
+            ggml_tensor x = *src1, y = *dst;
+            x.ne[1] = y.ne[1] = 1;
+            for (int j = 0; j < ne11; ++j) {
+                x.data = (char *) src1->data + src1->nb[1]*j;
+                y.data = (char *) dst->data  + dst->nb[1]*j;
+                ggml_cuda_mul_mat_vec_f(ctx, src0, &x, nullptr, &y);
+            }
+        }
+        return false;
+    }
     if (!use_mmq_few && ggml_cuda_should_use_mmvf(src0, src1->type, dst->type, cc, warp_size, ne11, /*mul_mat_id =*/ false, ne12*ne13)) {
         // The custom vector kernel can be used over batched cuBLAS GEMM.
         // But this is only faster for GPUs without tensor cores or with a thin src0 matrix (particularly KQV in attention)

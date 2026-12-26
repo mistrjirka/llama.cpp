@@ -1,3 +1,4 @@
+#include "ggml-row-order.h"
 #include "common-arch.cuh"
 #include "common-context.cuh"
 #include "common-launch.cuh"
@@ -1430,6 +1431,46 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
 
 void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     ggml_cuda_set_device(ctx.device);
+    if (dst->op_params[ggml_single_row_order] == 1 && ggml_flash_attn_ext_bias_is_indexed(dst) &&
+            dst->src[0]->ne[1] > 1 && dst->src[0]->ne[1] <= 9 && dst->src[0]->ne[3] == 1 &&
+            dst->src[0]->ne[0] == 128 && dst->src[1]->type == GGML_TYPE_F16 && dst->src[2]->type == GGML_TYPE_F16 &&
+            dst->src[3]->ne[0] % FATTN_KQ_STRIDE == 0 && dst->op_params[2] == 0) {
+        // Keep the one-query attention reduction. Each view retains the
+        // original causal mask, K/V cache and its own relative-position bias.
+        ggml_tensor single = *dst, q = *dst->src[0], mask = *dst->src[3];
+        ggml_tensor bias = *dst->src[6], idx = *dst->src[7];
+        const int nt = q.ne[1], nk = mask.ne[0];
+        single.src[0] = &q;
+        single.src[3] = &mask;
+        single.src[6] = &bias;
+        single.src[7] = &idx;
+        const bool compact = idx.ne[0] != nk;
+        q.ne[1] = mask.ne[1] = bias.ne[2] = single.ne[2] = 1;
+        idx.ne[0] = nk + compact;
+        idx.ne[1] = 1;
+        idx.nb[1] = idx.nb[2] = idx.nb[3] = idx.ne[0]*sizeof(int32_t);
+        // Compact indices hold all key positions followed by query positions.
+        // Scratch belongs to this stream, including during graph capture.
+        ggml_cuda_pool_alloc<int32_t> pos(ctx.pool(), compact ? nk + 1 : 1);
+        if (compact) {
+            idx.data = pos.ptr;
+            CUDA_CHECK(cudaMemcpyAsync(pos.ptr, dst->src[7]->data, nk*sizeof(int32_t), cudaMemcpyDeviceToDevice, ctx.stream()));
+        }
+        for (int j = 0; j < nt; ++j) {
+            q.data    = (char *) dst->src[0]->data + q.nb[1]*j;
+            mask.data = (char *) dst->src[3]->data + mask.nb[1]*j;
+            bias.data = (char *) dst->src[6]->data + bias.nb[2]*j;
+            if (compact) {
+                CUDA_CHECK(cudaMemcpyAsync(pos.ptr + nk, (int32_t *) dst->src[7]->data + nk + j,
+                                           sizeof(int32_t), cudaMemcpyDeviceToDevice, ctx.stream()));
+            } else {
+                idx.data = (char *) dst->src[7]->data + idx.nb[1]*j;
+            }
+            single.data = (char *) dst->data + dst->nb[2]*j;
+            ggml_cuda_flash_attn_ext_vec(ctx, &single);
+        }
+        return;
+    }
     switch (ggml_cuda_get_best_fattn_kernel(ggml_cuda_get_device(), dst)) {
         case BEST_FATTN_KERNEL_NONE:
             GGML_ABORT("fatal error");

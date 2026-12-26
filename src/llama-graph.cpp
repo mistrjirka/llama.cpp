@@ -1,3 +1,4 @@
+#include "ggml-row-order.h"
 #include "llama-graph.h"
 #include "llama-layer-first-inputs.h"
 
@@ -5024,6 +5025,16 @@ void llm_graph_context::build_logits() const {
     // the models declare t_logits without expanding it, so the LM head is computed only when it is expanded here
     if (res->t_logits != nullptr) {
         ggml_build_forward_expand(gf, res->t_logits);
+        // The native draft verifier compares against one-token greedy decode.
+        // Tensor-core prefill rounds activations differently from that path.
+        if (model.neutrino_draft_taps && n_tokens > 1 && n_tokens <= 9 && n_outputs == n_tokens) {
+            for (int i = 0; i < ggml_graph_n_nodes(gf); ++i) {
+                auto * node = ggml_graph_node(gf, i);
+                if (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_FLASH_ATTN_EXT) {
+                    node->op_params[ggml_single_row_order] = 1;
+                }
+            }
+        }
     }
 }
 

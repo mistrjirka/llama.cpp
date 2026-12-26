@@ -1,3 +1,4 @@
+#include "ggml-row-order.h"
 #include "common-context.cuh"
 #include "common-launch.cuh"
 #include "common-reduce.cuh"
@@ -463,7 +464,7 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
     GGML_ASSERT(msg->type == GGML_TYPE_F32 && msg->ne[0] == n && msg->ne[1] == T && msg->nb[0] == sizeof(float));
     GGML_ASSERT(gate->nb[0] == sizeof(float) && dst->nb[0] == sizeof(float));
     GGML_ASSERT(w_down->ne[0] == 2*n && w_gain->ne[0] == rank && w_forget->ne[0] == rank && w_gain->ne[1] == n && w_forget->ne[1] == n);
-    GGML_ASSERT(T <= GGML_CUDA_LOOP_CTRL_MAX_TOKENS);
+    GGML_ASSERT(T <= GGML_CUDA_LOOP_CTRL_MAX_TOKENS + (gate->op_params[ggml_single_row_order] == 1));
 
     int64_t cur_s0, cur_s1, msg_s0, msg_s1;
     loop_ctrl_strides(cur, n, T, cur_s0, cur_s1);
@@ -852,7 +853,10 @@ static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * cuda_ctx, gg
     const int64_t T    = cur->ne[1];
     const int64_t rank = wd->ne[1];
 
-    if (T > GGML_CUDA_LOOP_CTRL_MAX_TOKENS || cur->nb[0] != sizeof(float) || msg->nb[0] != sizeof(float) || !ggml_are_same_shape(cur, msg) ||
+    // Eight guesses plus their anchor must use the same controller as
+    // serial decode. Each token owns a separate block in grid dimension y.
+    const int limit = GGML_CUDA_LOOP_CTRL_MAX_TOKENS + (down->op_params[ggml_single_row_order] == 1);
+    if (T > limit || cur->nb[0] != sizeof(float) || msg->nb[0] != sizeof(float) || !ggml_are_same_shape(cur, msg) ||
         cur->ne[2] != 1 || cur->ne[3] != 1 || !ggml_are_same_shape(cur, dst) || !ggml_is_contiguous(dst) ||
         !ggml_is_contiguous(down) || down->ne[0] != rank || down->ne[1] != T) {
         return 0;
