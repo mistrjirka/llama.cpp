@@ -714,6 +714,87 @@ reused 2,544 tokens. Changing the system identifier reused only 498
 tokens and returned the new value. These tests check API behavior.
 They do not require a particular checkpoint storage device.
 
+### RTX 3060 single-token expert lookup
+
+For the supported Neutrino 2 weights, the 65,536 four-value rows have
+only 1,024 distinct sorted tuples of absolute values. Each group has
+64 entries. Four cyclic rotations and 16 sign patterns reproduce all
+of them, including the sign of zero. The compact table stores four
+rotations to keep the lookup to one word and one sign adjustment.
+This reduces the active index table from 256 KiB to 16 KiB, plus a
+1 KiB table of exact FP32 values. The previous table remains allocated
+for prompt processing and batched verification.
+
+The index calculation in `n2-index.cuh` comes from grouping equal
+absolute tuples in the numeric model data and looking for an ordering
+where the low 10 bits identify the group. The next four bits encode
+sign changes and the top two bits select a rotation. At load, compare
+every one of the 262,144 reconstructed FP32 coefficients to the model
+bit for bit. Fall back to the original lookup on any mismatch.
+
+The default SM86 single-token path keeps the original per-element
+BF16 rounding, FP32 accumulation order and warp reduction. Set
+`LLAMA_NEUTRINO_DECODE=legacy` to repeat the previous measurement.
+The optional `LLAMA_NEUTRINO_DECODE=int8` mode uses signed byte
+products with separate contributions from the rounded activation
+and its residual. It scales the dot product after the integer sums,
+so it does change rounding. Both modes leave the prompt kernels and
+the serial verification context alone.
+
+On the same 243 teacher-forced positions, the exact version retained
+all top-20 token IDs and log probabilities from the previous native
+build. Both matched 241 of Fermion's first choices. One of the two
+differences was a tie. The other differed by 0.044 log-probability
+units. The integer experiment matched 239 of Fermion's first choices,
+with a maximum difference of 0.280 for the chosen token. These are
+small local checks, not a general quality evaluation.
+
+Run the score comparison one token at a time. The `--teacher-batch`
+option would measure the prompt kernels instead. Use a case file with
+the same keys as the reproducibility test above.
+
+```sh
+for mode in legacy exact; do
+    LLAMA_NEUTRINO_DECODE="$mode" build-neutrino/bin/llama-neutrino2 \
+        --gpu --ctx 1024 --batch 512 --threads 4 --data-dir /path/to/data \
+        --cases cases.json --results "$mode.json"
+done
+python3 tools/neutrino-native/check_parity.py cases.json legacy.json exact.json
+```
+
+The 16k-context test with GPU embeddings, 2,048-token batches and
+`--checkpoint-recurrent-prev` measured 32.36 generated tokens/s in
+the exact version and 37.89 in the integer version after an 8,066-token
+prompt. The original, extended and returning requests retrieved the
+correct identifiers. Both modes reprocessed 1,000 tokens on return
+and the continuation text differed from fresh generation. For exact
+replay on the long-context setup use `--no-checkpoint-recurrent-prev`
+as in the 100k command above.
+
+The deployed exact server used FP16 KV, one slot, a 4,096 MiB host
+prompt cache and the 101,376-token launch above. The first request
+used the same inventory and 128-token completion as the 100k trial.
+
+| Untraced 100k | Fermion | Previous native | Compact exact |
+|---|---:|---:|---:|
+| Prompt tokens/s | 787.60 | 791.98 | 792.53 |
+| Seconds to first token | 126.645 | 125.885 | 125.787 |
+| Generated tokens/s | 37.16 | 17.75 | 24.05 |
+| Elapsed seconds | 130.090 | 133.042 | 131.071 |
+
+The final release matched 92 complete expert-layer outputs, including
+batch and route boundaries. The live extension reused 99,609 tokens,
+processed 1,052 and generated at 24.10 tokens/s. Another client used
+the slot between requests, so the extension took 30.25 seconds to
+first token including queueing and prompt state transfers. The server
+reported 3.68 seconds of prompt evaluation. Both fresh and extended
+answers matched the previous native build byte for byte.
+Returning to the first prompt after another slot switch reused 99,609
+tokens, processed four and reproduced all 128 generated tokens. Time
+to first token was 42.38 seconds including the other request. These
+two follow-up latencies measure shared service behavior and cannot
+be compared directly with the isolated benchmark.
+
 ### Draft verification experiment
 
 The server keeps normal decoding. A separate benchmark uses the installed
