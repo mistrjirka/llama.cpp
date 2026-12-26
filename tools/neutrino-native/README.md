@@ -1641,3 +1641,54 @@ with 1.957 s to first token. Returning to the original reused 99,609
 and processed four in 0.268 s to first token. All six answers matched
 the previous build. The rollback test matched 384 full score vectors.
 Peak sampled GPU use remained 10,861 MiB.
+
+### Single-token attention and depth mixing on SM86
+
+With a single query, 24 heads of width 128 and either three or seven
+splits, each thread reads the partial attention outputs and softmax
+statistics directly. This removes a shared memory barrier and retains
+the original order of the sums. The two kernels used 21 and 32 registers
+per thread versus 65 for the general kernel. The long attention probe
+matched all 236,986,368 bytes including shuffled keys.
+
+For a single 2,304-element token, the depth mixing kernel specializes
+the number of stored rows from one to three. It uses 48, 56 and 56
+registers respectively. Four rows keep the previous 56-register
+kernel because specializing that case used 66. The selected kernels
+had no compiler spills. The extended fusion probe covered one and
+two queries with one through four stored rows and matched all
+22,160,864 bytes against f80ba22.
+
+| Traced GPU time per generated token at 8,066 tokens, ms | f80ba22 | Updated |
+|---|---:|---:|
+| Combine partial attention results | 0.1392 | 0.0870 |
+| Mix stored rows with current row | 0.4096 | 0.3462 |
+| Main local attention kernel | 0.8990 | 0.9001 |
+
+The server still launched 1,480 kernels per token at 8k. PCIe copy
+volumes matched in both directions during prompt processing and
+generation at 257, 2,059 and 8,066 tokens. Using 64 threads instead
+of 128 for the single-token convolutions did not improve their total
+time at 8k (0.2301 vs 0.2300 ms), so their launch sizes are unchanged.
+
+The untraced server comparison used staged CUDA modules, no draft,
+no host prompt store, 2,048-token batches, int8 decode and KV4. The
+table uses server rates in tokens/s. The 8k row gives medians of
+three uncached requests per build. Other rows are single measurements.
+The 100k baseline comes from the earlier prompt experiment.
+
+| Tokens | Previous prompt | Updated prompt | Previous generation | Updated generation |
+|---:|---:|---:|---:|---:|
+| 257 | 332.55 | 331.48 | 48.08 | 48.20 |
+| 2,059 | 965.02 | 956.01 | 46.66 | 46.76 |
+| 8,066 | 1,153.66 | 1,150.77 | 45.45 | 45.68 |
+| 99,613 | 946.52 | 947.02 | 34.90 | 35.06 |
+
+At 8k the median time for the complete 128-token request was 9.795 s
+before and 9.799 s after. The small generation saving was offset by
+18 ms more time to first token. Both builds peaked at 10,861 MiB
+through the first 8k request and 10,877 MiB after repeating it.
+At 100k the first token arrived in 105.294 s. The edit and replay
+both reused 99,609 tokens and processed 1,052 and four respectively
+(1.962 and 0.278 s to first token). All six distinct saved responses
+matched the previous build. All 384 rollback comparisons passed.

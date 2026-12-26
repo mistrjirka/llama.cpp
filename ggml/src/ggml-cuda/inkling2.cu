@@ -242,13 +242,14 @@ static __device__ __forceinline__ void depth_mix_store(float * x, const float (&
 // one block per (query, token): the dot products of the B stack rows and of cur with the query, the softmax over the
 // B + 1 rows and the weighted sum; the norm of cur is a scale of its dot product
 // a thread takes VEC adjacent elements per access, VEC = 4 needs n % 4 == 0 and 16 byte aligned rows
-template <int block_size, int VEC, int MAX = GGML_CUDA_DEPTH_MIX_MAX_ROWS>
+template <int block_size, int VEC, int MAX = GGML_CUDA_DEPTH_MIX_MAX_ROWS, bool fixed_rows = false>
 static __global__ void depth_mix_f32(
-        const float * stack, const float * cur, const float * query, float * dst, const int n, const int B, const int Q,
+        const float * stack, const float * cur, const float * query, float * dst, const int n, const int rows, const int Q,
         const int64_t stack_s1, const int64_t stack_s2, const int64_t cur_s1, const int64_t query_s1,
         const bool norm_cur, const float eps, const float scale) {
     ggml_cuda_pdl_lc();
 
+    const int B = fixed_rows ? MAX : rows;
     constexpr int NW  = block_size/WARP_SIZE;
 
     const int q    = blockIdx.x;
@@ -390,7 +391,18 @@ void ggml_cuda_op_depth_mix(ggml_backend_cuda_context & ctx, const ggml_tensor *
     auto kernel = use_vec4 ? depth_mix_f32<block_size, 4> : depth_mix_f32<block_size, 1>;
 
     if (use_vec4 && ggml_cuda_info().devices[ctx.device].cc == GGML_CUDA_CC_AMPERE_GA10X) {
-        if (B <= 4) { kernel = depth_mix_f32<block_size, 4, 4>; }
+        // Single-token launches have only one or two blocks. Specialize the
+        // live rows while keeping the same reduction tree and vector width.
+        if (T == 1 && n == 2304) {
+            switch (B) {
+                case 1: kernel = depth_mix_f32<block_size, 4, 1, true>; break;
+                case 2: kernel = depth_mix_f32<block_size, 4, 2, true>; break;
+                case 3: kernel = depth_mix_f32<block_size, 4, 3, true>; break;
+                case 4: kernel = depth_mix_f32<block_size, 4, 4>; break;
+            }
+        } else if (B <= 4) {
+            kernel = depth_mix_f32<block_size, 4, 4>;
+        }
     }
     const ggml_cuda_kernel_launch_params params(grid, dim3(block_size, 1, 1), 0, ctx.stream());
     ggml_cuda_kernel_launch(kernel, params,

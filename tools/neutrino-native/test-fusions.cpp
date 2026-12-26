@@ -28,6 +28,16 @@ static void probe(ggml_backend_t gpu, FILE * output, bool dependent_v, int rows)
         return ggml_scale(ctx, ggml_l2_norm(ctx, x, 1.5f), 1.5f);
     };
 
+    // Exercise each single-token depth mix and the four-row fallback.
+    for (int count = 1; count <= 4; ++count) {
+        auto * stack = input(2304, count);
+        auto * cur = ggml_rms_norm(ctx, input(2304), 1e-6f);
+        auto * all = ggml_concat(ctx, stack, cur, 1);
+        auto * scores = ggml_mul_mat(ctx, all, input(2304, dependent_v ? 2 : 1));
+        auto * weights = ggml_soft_max_ext(ctx, scores, nullptr, 1.0f/48, 0.0f);
+        save(ggml_out_prod(ctx, all, ggml_transpose(ctx, weights)));
+    }
+
     // Two differently strided rows feed the controller normalization.
     // Probe a partial tile and exact tile boundaries, including the state
     // stored for use by the next batch.

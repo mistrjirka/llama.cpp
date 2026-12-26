@@ -167,8 +167,51 @@ static __global__ void flash_attn_combine_results(
     dst[tid] = fattn_normalize(VKQ_numerator, VKQ_denominator);
 }
 
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// For single-query attention with three or seven splits, load the partial vectors alongside
+// their softmax statistics. Keep the original accumulation order.
+template<int splits>
+static __global__ void flash_attn_combine_small(const float * parts, const float2 * meta, float * dst) {
+    ggml_cuda_pdl_lc();
+    const int head = blockIdx.y;
+    const int col = threadIdx.x;
+    ggml_cuda_pdl_sync();
+    float2 stats[splits];
+    float values[splits];
+#pragma unroll
+    for (int i = 0; i < splits; ++i) {
+        stats[i] = meta[head*splits + i];
+        values[i] = parts[(head*splits + i)*128 + col];
+    }
+    float peak = stats[0].x;
+#pragma unroll
+    for (int i = 1; i < splits; ++i) {
+        peak = max(peak, stats[i].x);
+    }
+    float num = 0.0f, den = 0.0f;
+#pragma unroll
+    for (int i = 0; i < splits; ++i) {
+        const float scale = expf(stats[i].x - peak);
+        num += scale*values[i];
+        den += scale*stats[i].y;
+    }
+    dst[head*128 + col] = fattn_normalize(num, den);
+}
+#endif
+
 template <int DV>
 void launch_fattn_combine_results(const ggml_cuda_kernel_launch_params & params, const float * parts, const float2 * meta, float * dst, int parallel_blocks) {
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+    if constexpr (DV == 128) {
+        if (params.block_nums.x == 1 && params.block_nums.y == 24 && params.block_nums.z == 1 &&
+                ggml_cuda_info().devices[ggml_cuda_get_device()].cc == GGML_CUDA_CC_AMPERE_GA10X) {
+            switch (parallel_blocks) {
+                case 3: ggml_cuda_kernel_launch(flash_attn_combine_small<3>, params, parts, meta, dst); return;
+                case 7: ggml_cuda_kernel_launch(flash_attn_combine_small<7>, params, parts, meta, dst); return;
+            }
+        }
+    }
+#endif
     ggml_cuda_kernel_launch(flash_attn_combine_results<DV>, params, parts, meta, dst, parallel_blocks);
 }
 
