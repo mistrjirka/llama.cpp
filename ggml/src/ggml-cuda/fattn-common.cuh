@@ -1092,7 +1092,15 @@ void launch_fattn(
     // Only worth the overhead if there is at lease one FATTN_KQ_STRIDE x FATTN_KQ_STRIDE square to be skipped or
     //     multiple sequences of possibly different lengths, or kv_rows lists that end with padding.
     // The scan reads ncols1 mask rows per tile, including the last tile.
-    const bool scan_mask = !bias_indexed && !use_sparse && mask && mask->ne[2] == 1 && mask->ne[1]/ncols1 >= ntiles_x &&
+    // On GA10x the Inkling D128 MMA path can also skip fully masked
+    // suffix tiles. Its finite relative-position bias is additive, so
+    // masked entries stay at negative infinity. Keep the original key
+    // indices and reduction order for the remaining tiles.
+    const bool scan_indexed = bias_indexed && cc == GGML_CUDA_CC_AMPERE_GA10X && stream_k &&
+        DV == 128 && ncols1 == 64 && ncols2 == 1 && Q->ne[0] == 128 && Q->ne[2] == 24 &&
+        K->ne[2] == 8 && K->type == GGML_TYPE_F16 && V->type == GGML_TYPE_F16 &&
+        Q->ne[3] == 1 && Q->ne[1] >= 1024 && n_kv_cols >= 1024 && FATTN_KQ_STRIDE % nbatch_fa == 0;
+    const bool scan_mask = (!bias_indexed || scan_indexed) && !use_sparse && mask && mask->ne[2] == 1 && mask->ne[1]/ncols1 >= ntiles_x &&
         n_kv_cols % FATTN_KQ_STRIDE == 0 && (Q->ne[1] >= 1024 || Q->ne[3] > 1 || kv_rows);
     if (scan_mask) {
         const int64_t s31 = mask->nb[1] / sizeof(half2);
