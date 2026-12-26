@@ -2,10 +2,28 @@
 // a copy of the last 16 bits. One guard word at bank end permits a two-word
 // load even when the selected bits fit entirely in the first word.
 namespace {
+template<bool stream = false>
 __device__ __forceinline__ unsigned aligned_state(const uint32_t * p, int t, int rate) {
     int bit = (t + 1) * rate;
     p += bit >> 5;
+#if __CUDA_ARCH__ == 860
+    // Decode streams through the packed bank once. Avoid displacing the
+    // repeatedly used 1 KiB table with the two overlapping input words.
+    if constexpr (stream) {
+        return __funnelshift_l(__ldcs(p + 1), __ldcs(p), bit & 31) >> 16;
+    }
+#endif
     return __funnelshift_l(p[1], p[0], bit & 31) >> 16;
+}
+
+__device__ __forceinline__ float decode_value(const float * p) {
+#if __CUDA_ARCH__ == 860 && CUDART_VERSION >= 11040
+    float value;
+    asm("ld.global.L1::evict_last.f32 %0, [%1];" : "=f"(value) : "l"(p));
+    return value;
+#else
+    return *p;
+#endif
 }
 
 // Eight unique experts per token. For at most five tokens, only the first
@@ -133,10 +151,12 @@ __global__ void decode_rows(const uint8_t * __restrict__ packed,
         float4 f = xp[t];
 #pragma unroll
         for (int j = 0; j < F; j++) {
-            uint32_t v     = codes[aligned_state(rp + (tile + j * tiles) * words, local, rate)];
-            float    scale = scales[j];
-            float2   u = __bfloat1622float2(__floats2bfloat162_rn(lut[v & 255u] * scale, lut[(v >> 8) & 255u] * scale));
-            float2   w = __bfloat1622float2(__floats2bfloat162_rn(lut[(v >> 16) & 255u] * scale, lut[v >> 24] * scale));
+            uint32_t v = codes[aligned_state<true>(rp + (tile + j * tiles) * words, local, rate)];
+            float scale = scales[j];
+            float2 u = __bfloat1622float2(__floats2bfloat162_rn(
+                decode_value(lut + (v & 255u)) * scale, decode_value(lut + ((v >> 8) & 255u)) * scale));
+            float2 w = __bfloat1622float2(__floats2bfloat162_rn(
+                decode_value(lut + ((v >> 16) & 255u)) * scale, decode_value(lut + (v >> 24)) * scale));
             acc[j]     = fmaf(u.x, f.x, acc[j]);
             acc[j]     = fmaf(u.y, f.y, acc[j]);
             acc[j]     = fmaf(w.x, f.z, acc[j]);

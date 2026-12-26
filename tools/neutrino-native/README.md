@@ -433,6 +433,26 @@ the single-token kernel compiled to 44 registers per thread. The three
 large prefill kernels used 69, 113 and 154 registers per thread in
 increasing tile order. None spilled registers to local memory.
 
+### RTX 3060 cache policy for single-token decode
+
+The six-row kernel marks the compressed words as streaming loads and
+requests later L1 eviction for the 1 KiB value table. It leaves the
+256 KiB code table at its ordinary priority. With real first-layer
+weights and three recorded eight-expert routes, every route referenced
+all 8,192 sectors of that table. The busiest tenth accounted for only
+10.9 to 11.4 percent of lookups. This measures address distribution.
+The driver denied access to hardware hit counters.
+
+Against the previous six-row kernel, the median paired speedup for
+gate/up and down combined was 1.47 percent with repeated calls and
+1.26 percent after sweeping an 8 MiB buffer before each call. L2 on
+this card is 2.25 MiB. Both tests used 96 route sets, alternating the
+order of the two shared libraries and comparing all outputs byte for
+byte. The new kernel compiled to 42 registers per thread with no
+spills. Compute Sanitizer found zero errors on the eight-route check.
+These are kernel results. The server measurements below precede this
+last change. The prefill cache policy is unchanged.
+
 ### Slow PCIe links on the RTX 3060
 
 The test machine negotiated PCIe 3.0 x1 under load. For one text slot
