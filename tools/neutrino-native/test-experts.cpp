@@ -91,6 +91,42 @@ int main(int argc, char ** argv) try {
         }
     }
     std::printf("Matched %zu complete expert outputs\n", hashes.size());
+
+    // Single-token INT8 uses the joint selector and rotation and the shared
+    // coefficient table. Compare every row against the separate kernels
+    // used for multi-token verification, with identical router arithmetic.
+    if (setenv("LLAMA_NEUTRINO_DECODE", "int8", 1)) {
+        return 2;
+    }
+    n2::GpuExperts experts(data);
+    if (!experts.enable_serial_router()) {
+        throw std::runtime_error("serial router unavailable");
+    }
+    constexpr int batch = 9;
+    std::vector<float> single(batch*width);
+    std::fill_n(x.data() + (batch-1)*width, width, 0.0f);
+    check(cudaMemcpy(in.get(), x.data(), single.size()*sizeof(float), cudaMemcpyHostToDevice));
+    for (int layer = 0; layer < int(data.layers.size()); ++layer) {
+        for (int i = 0; i < batch; ++i) {
+            experts.forward(layer, 1, in.get() + i*width, out.get() + i*width);
+        }
+        check(cudaMemcpy(single.data(), out.get(), single.size()*sizeof(float), cudaMemcpyDeviceToHost));
+        if (!std::all_of(single.begin(), single.end(), [](float v) { return std::isfinite(v); })) {
+            throw std::runtime_error("nonfinite INT8 output");
+        }
+        for (int n = 2; n <= batch; ++n) {
+            const size_t bytes = n*width*sizeof(float);
+            check(cudaMemset(out.get(), 255, bytes));
+            check(cudaStreamSynchronize(nullptr));
+            experts.forward(layer, n, in.get(), out.get());
+            check(cudaMemcpy(y.data(), out.get(), bytes, cudaMemcpyDeviceToHost));
+            if (std::memcmp(y.data(), single.data(), bytes) != 0) {
+                std::fprintf(stderr, "INT8 output mismatch at layer %d, batch %d\n", layer, n);
+                throw std::runtime_error("single-token expert comparison failed");
+            }
+        }
+    }
+    std::printf("Matched single-token INT8 experts across %zu layers and batch sizes 2 through 9\n", data.layers.size());
     return 0;
 } catch (const std::exception & e) {
     std::fprintf(stderr, "%s\n", e.what());

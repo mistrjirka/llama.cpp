@@ -2,6 +2,30 @@
 
 #include "common-context.cuh"
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// Use the same group boundaries for allocation and execution. This match
+// must work before addresses are assigned. Check actual ranges at launch.
+static inline int ggml_cuda_inkling_projection_count(ggml_tensor * const * nodes, int remaining) {
+    constexpr int rows[] = {3072, 3072, 1024, 1024, 384, 24, 32, 32};
+    if (remaining < 6 || nodes[0]->ne[0] != rows[0]) {
+        return 0;
+    }
+    const int count = remaining >= 8 ? 8 : 6;
+    for (int j = 0; j < count; ++j) {
+        const ggml_tensor * dst = nodes[j];
+        if (dst->op != GGML_OP_MUL_MAT || dst->ne[0] != rows[j] || !ggml_is_vector(dst) ||
+                dst->type != GGML_TYPE_F32 || dst->src[0]->type != GGML_TYPE_BF16 ||
+                dst->src[0]->ne[0] != 2304 || dst->src[1]->type != GGML_TYPE_F32 ||
+                !ggml_is_vector(dst->src[1]) || (j >= 6 && dst->src[1] != nodes[j-4]->src[1])) {
+            return j < 6 ? 0 : 6;
+        }
+    }
+    return count;
+}
+
+bool ggml_cuda_try_inkling_matvec(ggml_backend_cuda_context & ctx, const ggml_tensor * w, const ggml_tensor * x, ggml_tensor * dst);
+#endif
+
 // fused op chains of the Inkling 2 graph
 int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i);
 

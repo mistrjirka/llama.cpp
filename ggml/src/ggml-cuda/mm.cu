@@ -2,6 +2,7 @@
 #include "common-arch.cuh"
 #include "common-context.cuh"
 #include "mm.cuh"
+#include "inkling2.cuh"
 #include "graph.cuh"
 #include "common-launch.cuh"
 #include "unary.cuh"
@@ -758,6 +759,11 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
         return false;
     }
     if (!use_mmq_few && ggml_cuda_should_use_mmvf(src0, src1->type, dst->type, cc, warp_size, ne11, /*mul_mat_id =*/ false, ne12*ne13)) {
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+        if (cc == GGML_CUDA_CC_AMPERE_GA10X && ne11 == 1 && ggml_cuda_try_inkling_matvec(ctx, src0, src1, dst)) {
+            return false;
+        }
+#endif
         // The custom vector kernel can be used over batched cuBLAS GEMM.
         // But this is only faster for GPUs without tensor cores or with a thin src0 matrix (particularly KQV in attention)
         ggml_cuda_mul_mat_vec_f(ctx, src0, src1, nullptr, dst);

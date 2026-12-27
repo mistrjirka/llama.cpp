@@ -10,7 +10,9 @@
 #include "graph.cuh"
 #include "norm.cuh"
 
+#include <cstdlib>
 #include <initializer_list>
+#include <type_traits>
 
 // the fused kernels keep the operation order of the unfused graph where it is cheap to do so,
 // __fmul_rn/__fadd_rn stop the compiler from contracting a separate MUL and ADD into one FMA
@@ -153,9 +155,7 @@ static __global__ void short_conv_f32(const ggml_cuda_short_conv_args a) {
 // A single decode token needs one shift of a four-tap history. Read
 // the complete history before updating an in-place recurrent slot.
 template<bool dynamic, bool residual>
-static __device__ __forceinline__ void inkling_conv_channel(const ggml_cuda_short_conv_args & a) {
-    const int c = blockIdx.x * blockDim.x + threadIdx.x;
-    if (c >= a.C) { return; }
+static __device__ __forceinline__ float inkling_conv_value(const ggml_cuda_short_conv_args & a, int c) {
     const float * past = a.past + c*a.past_s1;
     const float x[4] = {past[0], past[1], past[2], a.cur[c]};
     float y = 0.0f;
@@ -172,10 +172,16 @@ static __device__ __forceinline__ void inkling_conv_channel(const ggml_cuda_shor
     }
     float o = a.scale*__fadd_rn(x[3], y) + a.bias;
     if constexpr (residual) { o = __fadd_rn(a.res[c], o); }
-    a.dst[c] = o;
     float * state = a.state + c*a.state_ch_s;
 #pragma unroll
     for (int j = 0; j < 3; ++j) { state[j] = x[j+1]; }
+    return o;
+}
+
+template<bool dynamic, bool residual>
+static __device__ __forceinline__ void inkling_conv_channel(const ggml_cuda_short_conv_args & a) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c < a.C) { a.dst[c] = inkling_conv_value<dynamic, residual>(a, c); }
 }
 
 template<bool dynamic, bool residual>
@@ -415,7 +421,7 @@ void ggml_cuda_op_depth_mix(ggml_backend_cuda_context & ctx, const ggml_tensor *
 
 // one block per (rank row, token): the sums of squares of cur and msg and their dot products with the two halves of the row
 template <int block_size, typename W, bool single>
-static __global__ void loop_ctrl_down_f32(
+static __device__ __forceinline__ void loop_ctrl_down_impl(
         const float * cur, const float * msg, const W * w, float * gate, const int n, const int64_t cur_s0, const int64_t cur_s1,
         const int64_t msg_s0, const int64_t msg_s1, const int64_t w_s1, const int64_t gate_s1, const float eps) {
     ggml_cuda_pdl_lc();
@@ -461,9 +467,16 @@ static __global__ void loop_ctrl_down_f32(
     }
 }
 
+template <int block_size, typename W, bool single>
+static __global__ void loop_ctrl_down_f32(
+        const float * cur, const float * msg, const W * w, float * gate, const int n, const int64_t cur_s0, const int64_t cur_s1,
+        const int64_t msg_s0, const int64_t msg_s1, const int64_t w_s1, const int64_t gate_s1, const float eps) {
+    loop_ctrl_down_impl<block_size, W, single>(cur, msg, w, gate, n, cur_s0, cur_s1, msg_s0, msg_s1, w_s1, gate_s1, eps);
+}
+
 // one warp per (output channel, token): the gain and forget dot products over the rank and the combine
 template <typename W, bool single>
-static __global__ void loop_ctrl_up_f32(
+static __device__ __forceinline__ void loop_ctrl_up_impl(
         const float * cur, const float * msg, const float * gate, const W * wg, const W * wf, float * dst,
         const int n, const int rank, const int64_t cur_s0, const int64_t cur_s1, const int64_t msg_s0, const int64_t msg_s1,
         const int64_t gate_s1, const int64_t wg_s1, const int64_t wf_s1, const int64_t dst_s1) {
@@ -506,6 +519,14 @@ static __global__ void loop_ctrl_up_f32(
     }
 }
 
+template <typename W, bool single>
+static __global__ void loop_ctrl_up_f32(
+        const float * cur, const float * msg, const float * gate, const W * wg, const W * wf, float * dst,
+        const int n, const int rank, const int64_t cur_s0, const int64_t cur_s1, const int64_t msg_s0, const int64_t msg_s1,
+        const int64_t gate_s1, const int64_t wg_s1, const int64_t wf_s1, const int64_t dst_s1) {
+    loop_ctrl_up_impl<W, single>(cur, msg, gate, wg, wf, dst, n, rank, cur_s0, cur_s1, msg_s0, msg_s1, gate_s1, wg_s1, wf_s1, dst_s1);
+}
+
 // the strides in elements between the channels and the tokens of x, which is [n, T] or [1, n, T]
 static void loop_ctrl_strides(const ggml_tensor * x, const int64_t n, const int64_t T, int64_t & s0, int64_t & s1) {
     const int d = x->ne[0] == n && x->ne[1] == T ? 0 : 1;
@@ -515,7 +536,7 @@ static void loop_ctrl_strides(const ggml_tensor * x, const int64_t n, const int6
     s1 = x->nb[d + 1]/sizeof(float);
 }
 
-template <typename W>
+template <typename W, typename D = W>
 static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const ggml_tensor * cur, const ggml_tensor * msg, float eps,
         const ggml_tensor * w_down, const ggml_tensor * w_gain, const ggml_tensor * w_forget, ggml_tensor * gate, ggml_tensor * dst) {
     const int64_t n    = dst->ne[0];
@@ -537,18 +558,18 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
 
     // SM86 cannot overlap these prefetches with the preceding kernel.
     const bool single = T == 1 && n == 2304 && rank == 64 && cur_s0 == 1 && msg_s0 == 1 &&
-                        w_down->nb[1] == 4608*sizeof(W) && w_gain->nb[1] == 64*sizeof(W) &&
+                        w_down->nb[1] == 4608*sizeof(D) && w_gain->nb[1] == 64*sizeof(W) &&
                         w_forget->nb[1] == 64*sizeof(W) &&
                         ggml_cuda_info().devices[ctx.device].cc == 860;
 
     {
         const int block_size = 256;
         const ggml_cuda_kernel_launch_params params(dim3(rank, T, 1), dim3(block_size, 1, 1), 0, stream);
-        auto down = single ? loop_ctrl_down_f32<block_size, W, true> : loop_ctrl_down_f32<block_size, W, false>;
+        auto down = single ? loop_ctrl_down_f32<block_size, D, true> : loop_ctrl_down_f32<block_size, D, false>;
         ggml_cuda_kernel_launch(down, params,
-                (const float *) cur->data, (const float *) msg->data, (const W *) w_down->data, (float *) gate->data, (int) n,
+                (const float *) cur->data, (const float *) msg->data, (const D *) w_down->data, (float *) gate->data, (int) n,
                 cur_s0, cur_s1, msg_s0, msg_s1,
-                (int64_t) (w_down->nb[1]/sizeof(W)), (int64_t) (gate->nb[1]/sizeof(float)), eps);
+                (int64_t) (w_down->nb[1]/sizeof(D)), (int64_t) (gate->nb[1]/sizeof(float)), eps);
     }
     {
         const int rows_per_block = single ? 4 : 8;
@@ -565,7 +586,12 @@ static void ggml_cuda_op_loop_ctrl_impl(ggml_backend_cuda_context & ctx, const g
 
 void ggml_cuda_op_loop_ctrl(ggml_backend_cuda_context & ctx, const ggml_tensor * cur, const ggml_tensor * msg, float eps,
         const ggml_tensor * w_down, const ggml_tensor * w_gain, const ggml_tensor * w_forget, ggml_tensor * gate, ggml_tensor * dst) {
-    GGML_ASSERT(w_down->type == w_gain->type && w_down->type == w_forget->type);
+    GGML_ASSERT(w_gain->type == w_forget->type);
+    if (w_down->type == GGML_TYPE_BF16 && w_gain->type == GGML_TYPE_F32) {
+        ggml_cuda_op_loop_ctrl_impl<float, nv_bfloat16>(ctx, cur, msg, eps, w_down, w_gain, w_forget, gate, dst);
+        return;
+    }
+    GGML_ASSERT(w_down->type == w_gain->type);
     if (w_down->type == GGML_TYPE_BF16) {
         ggml_cuda_op_loop_ctrl_impl<nv_bfloat16>(ctx, cur, msg, eps, w_down, w_gain, w_forget, gate, dst);
     } else {
@@ -919,7 +945,7 @@ static int ggml_cuda_try_fuse_depth_mix(ggml_backend_cuda_context * cuda_ctx, gg
 
 // loop controller: CONCAT(cur, msg) -> RMS_NORM -> RESHAPE -> MUL_MAT(down) -> MUL_MAT(forget) -> TANH -> MUL(cur) -> SUB(cur),
 // MUL_MAT(gain) -> TANH -> MUL(msg) -> ADD; the CONCAT inputs are [n, 1, T] views of cur and msg, which may have a row stride
-static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
+static int inkling_match_loop_ctrl(ggml_cgraph * cgraph, int i) {
     static constexpr ggml_op ops[] = {
         GGML_OP_CONCAT, GGML_OP_RMS_NORM, GGML_OP_RESHAPE, GGML_OP_MUL_MAT, GGML_OP_MUL_MAT, GGML_OP_UNARY, GGML_OP_MUL, GGML_OP_SUB,
         GGML_OP_MUL_MAT, GGML_OP_UNARY, GGML_OP_MUL, GGML_OP_ADD,
@@ -982,7 +1008,8 @@ static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * cuda_ctx, gg
             return 0;
         }
     }
-    if ((wd->type != GGML_TYPE_F32 && wd->type != GGML_TYPE_BF16) || wf->type != wd->type || wg->type != wd->type) {
+    if ((wd->type != GGML_TYPE_F32 && wd->type != GGML_TYPE_BF16) || wf->type != wg->type ||
+        (wg->type != wd->type && !(wd->type == GGML_TYPE_BF16 && wg->type == GGML_TYPE_F32))) {
         return 0;
     }
     for (const ggml_tensor * w : { wd, wf, wg }) {
@@ -1006,8 +1033,137 @@ static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * cuda_ctx, gg
         return 0;
     }
 
-    ggml_cuda_op_loop_ctrl(*cuda_ctx, cur, msg, ggml_get_op_params_f32(nd[1], 0), wd, wg, wf, nd[3], dst);
     return n - 1;
+}
+
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// The graph reuses the same rank-64 gate for Q, K and V. Keep the three
+// gates and their unnormalized results separate until all inputs are read.
+struct inkling_ctrl_branch {
+    const float * cur;
+    const float * msg;
+    const nv_bfloat16 * down;
+    const float * gain;
+    const float * forget;
+    const float4 * weight;
+    float4 * dst;
+    float eps;
+    float norm_eps;
+};
+
+struct inkling_ctrl_three {
+    inkling_ctrl_branch q, k, v;
+
+    __device__ __forceinline__ inkling_ctrl_branch select() const {
+        return blockIdx.z == 0 ? q : blockIdx.z == 1 ? k : v;
+    }
+};
+
+static __global__ void inkling_down3(inkling_ctrl_three args, float * gates) {
+    const auto a = args.select();
+    loop_ctrl_down_impl<256, nv_bfloat16, true>(a.cur, a.msg, a.down, gates + 64*blockIdx.z,
+            2304, 1, 0, 1, 0, 4608, 64, a.eps);
+}
+
+static __global__ void inkling_up3(inkling_ctrl_three args, const float * gates, float * rows) {
+    const auto a = args.select();
+    loop_ctrl_up_impl<float, true>(a.cur, a.msg, gates + 64*blockIdx.z, a.gain, a.forget, rows + 2304*blockIdx.z,
+            2304, 64, 1, 0, 1, 0, 64, 64, 64, 2304);
+}
+
+static __global__ void inkling_norm3(inkling_ctrl_three args, const float4 * rows) {
+    const auto a = args.select();
+    const int i = threadIdx.x;
+    const float4 v = rows[576*blockIdx.z + i];
+    const float4 w = a.weight[i];
+    float sum = v.x*v.x + v.y*v.y + v.z*v.z + v.w*v.w;
+    __shared__ float partial[32];
+    sum = block_reduce<block_reduce_method::SUM, 576>(sum, partial);
+    const float scale = rsqrtf(sum / 2304 + a.norm_eps);
+    a.dst[i] = make_float4((scale*v.x)*w.x, (scale*v.y)*w.y, (scale*v.z)*w.z, (scale*v.w)*w.w);
+}
+
+static int try_inkling_ctrl_three(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    // Each branch has twelve controller nodes, two normalization nodes
+    // and at least three input views between adjacent branches.
+    if (i + 3*14 + 2*3 > graph->n_nodes || graph->nodes[i]->ne[2] != 1 ||
+            ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X ||
+            !ctx->stream_context().concurrent_events.empty()) {
+        return 0;
+    }
+    int j = i;
+    inkling_ctrl_branch a[3];
+    ggml_tensor * outputs[3];
+    ggml_tensor * weights[3];
+    for (int b = 0; b < 3; ++b) {
+        // Only metadata views may separate the three independent branches.
+        if (b) {
+            const int start = j;
+            while (j < graph->n_nodes && graph->nodes[j]->op == GGML_OP_VIEW && j-start < 4) { ++j; }
+            if (j-start < 3 || !inkling_match_loop_ctrl(graph, j)) { return 0; }
+        }
+        if (j + 14 > graph->n_nodes || !ggml_node_has_n_uses(graph, j+3, 2) ||
+                !ggml_node_has_n_uses(graph, j+11, 1) ||
+                !ggml_can_fuse(graph, j+12, {GGML_OP_RMS_NORM, GGML_OP_MUL})) {
+            return 0;
+        }
+        auto ** nd = graph->nodes + j;
+        auto * cur = nd[0]->src[0]->src[0];
+        auto * msg = nd[0]->src[1]->src[0];
+        auto * down = nd[3]->src[0];
+        auto * gain = nd[8]->src[0];
+        auto * forget = nd[4]->src[0];
+        auto * out = nd[13];
+        auto * w = out->src[1];
+        if (cur->ne[0] != 2304 || cur->ne[1] != 1 || down->ne[1] != 64 || down->type != GGML_TYPE_BF16 ||
+                gain->type != GGML_TYPE_F32 || nd[12]->src[0] != nd[11] || out->src[0] != nd[12] ||
+                !ggml_are_same_shape(cur, out) || !ggml_are_same_shape(w, out) ||
+                !ggml_cuda_is_aligned(out, 16) || !ggml_cuda_is_aligned(w, 16) ||
+                !ggml_is_contiguous(w) || !ggml_is_contiguous(out) || out->type != GGML_TYPE_F32 ||
+                w->type != GGML_TYPE_F32 || nd[12]->type != GGML_TYPE_F32) {
+            return 0;
+        }
+        for (int k = 0; k < b; ++k) {
+            for (auto * input : {cur, msg, down, gain, forget, w, out}) {
+                if (ggml_cuda_tensors_overlap(outputs[k], input)) { return 0; }
+            }
+        }
+        outputs[b] = out;
+        weights[b] = w;
+        a[b] = {(const float *) cur->data, (const float *) msg->data, (const nv_bfloat16 *) down->data,
+                (const float *) gain->data, (const float *) forget->data, (const float4 *) w->data,
+                (float4 *) out->data, ggml_get_op_params_f32(nd[1], 0), ggml_get_op_params_f32(nd[12], 0)};
+        j += 14;
+    }
+    for (auto * dst : outputs) {
+        for (auto * weight : weights) {
+            if (ggml_cuda_tensors_overlap(dst, weight)) { return 0; }
+        }
+    }
+    const inkling_ctrl_three args = {a[0], a[1], a[2]};
+    ggml_cuda_pool_alloc<float> tmp(ctx->pool(), 3*(64 + 2304));
+    float * gates = tmp.get();
+    float * rows = gates + 3*64;
+    const ggml_cuda_kernel_launch_params down(dim3(64,1,3), dim3(256), 0, ctx->stream());
+    const ggml_cuda_kernel_launch_params up(dim3(576,1,3), dim3(32,4), 0, ctx->stream());
+    const ggml_cuda_kernel_launch_params norm(dim3(1,1,3), dim3(576), 0, ctx->stream());
+    ggml_cuda_kernel_launch(inkling_down3, down, args, gates);
+    ggml_cuda_kernel_launch(inkling_up3, up, args, (const float *) gates, rows);
+    ggml_cuda_kernel_launch(inkling_norm3, norm, args, (const float4 *) rows);
+    return j - i - 1;
+}
+#endif
+
+static int ggml_cuda_try_fuse_loop_ctrl(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    const int extra = inkling_match_loop_ctrl(graph, i);
+    if (!extra) { return 0; }
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+    if (int n = try_inkling_ctrl_three(ctx, graph, i)) { return n; }
+#endif
+    auto ** nd = graph->nodes + i;
+    ggml_cuda_op_loop_ctrl(*ctx, nd[0]->src[0]->src[0], nd[0]->src[1]->src[0], ggml_get_op_params_f32(nd[1], 0),
+            nd[3]->src[0], nd[8]->src[0], nd[4]->src[0], nd[3], nd[11]);
+    return extra;
 }
 
 // short conv: CONCAT(past, cur^T) -> the state store -> SSM_CONV -> RESHAPE -> [taps] -> ADD(cur) -> SCALE [-> ADD]
@@ -1373,6 +1529,17 @@ static __global__ void inkling_prompt_conv(ggml_cuda_short_conv_args a, const fl
     }
 }
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+struct inkling_local_pair {
+    ggml_cuda_short_conv_args k, v;
+    ggml_tensor * key;
+    ggml_tensor * value;
+};
+
+static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i,
+        const inkling_local_pair * pair = nullptr);
+#endif
+
 static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
     ggml_cuda_short_conv_args a = {};
     const bool tiled = ggml_cuda_info().devices[ctx->device].cc == GGML_CUDA_CC_AMPERE_GA10X &&
@@ -1398,6 +1565,15 @@ static int ggml_cuda_try_fuse_short_conv(ggml_backend_cuda_context * ctx, ggml_c
         ggml_cuda_short_conv_args b = {};
         const int m = inkling_match_short_conv(graph, j, b);
         if (m && inkling_pair_input(b) && inkling_conv_independent(a,b) && inkling_conv_independent(b,a)) {
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            const int r = j + m + 2;
+            if (r < graph->n_nodes && graph->nodes[r-1]->op == GGML_OP_RESHAPE &&
+                    graph->nodes[r]->op == GGML_OP_MUL && graph->nodes[r]->src[0] == graph->nodes[r-1] &&
+                    ggml_node_has_n_uses(graph, i+n, 1) && ggml_node_has_n_uses(graph, j+m, 1)) {
+                const inkling_local_pair pair = {a, b, graph->nodes[i+n], graph->nodes[j+m]};
+                if (int extra = try_inkling_local_bias(ctx, graph, r, &pair)) { return r + extra - i; }
+            }
+#endif
             const ggml_cuda_kernel_launch_params params(dim3(8,2), dim3(128), 0, ctx->stream());
             ggml_cuda_kernel_launch(inkling_conv_pair, params, a, b);
             return j + m - i;
@@ -1489,22 +1665,33 @@ struct inkling_clip {
 
 // For one token, compute the sixteen relative features in a warp and
 // broadcast them directly to the lanes that form the distance biases.
+template<int heads = 1>
 static __device__ __forceinline__ void inkling_bias_tile(int head, int stripe, inkling_clip r,
         const float4 * weights, const float * sinks, float * dst) {
     const int col = stripe*128 + threadIdx.y*32 + threadIdx.x;
-    float data[4];
-    r.apply<16, true>(head, data);
-    float sum = 0.0f;
+    float z[heads], sums[heads] = {};
+#pragma unroll
+    for (int h = 0; h < heads; ++h) {
+        float data[4];
+        r.apply<16, true>(head+h, data);
+        z[h] = data[0];
+    }
 #pragma unroll
     for (int j = 0; j < 4; ++j) {
         const float4 w = weights[col*4 + j];
-        sum += w.x*__shfl_sync(0xffffffffu, data[0], 4*j);
-        sum += w.y*__shfl_sync(0xffffffffu, data[0], 4*j+1);
-        sum += w.z*__shfl_sync(0xffffffffu, data[0], 4*j+2);
-        sum += w.w*__shfl_sync(0xffffffffu, data[0], 4*j+3);
+#pragma unroll
+        for (int h = 0; h < heads; ++h) {
+            sums[h] += w.x*__shfl_sync(0xffffffffu, z[h], 4*j);
+            sums[h] += w.y*__shfl_sync(0xffffffffu, z[h], 4*j+1);
+            sums[h] += w.z*__shfl_sync(0xffffffffu, z[h], 4*j+2);
+            sums[h] += w.w*__shfl_sync(0xffffffffu, z[h], 4*j+3);
+        }
     }
-    dst[head*1025 + col] = sum - sinks[head];
-    if (col == 0) { dst[head*1025 + 1024] = 0.0f - sinks[head]; }
+#pragma unroll
+    for (int h = 0; h < heads; ++h) {
+        dst[(head+h)*1025+col] = sums[h] - sinks[head+h];
+        if (!col) { dst[(head+h)*1025+1024] = 0.0f - sinks[head+h]; }
+    }
 }
 
 static __global__ void inkling_local_bias(inkling_clip r, const float4 * weights, const float * sinks, float * dst) {
@@ -1522,18 +1709,41 @@ struct inkling_bias_args {
 
 // Query, key and value rows each need one warp. Independent distance
 // tiles can occupy the remaining blocks without changing the reductions.
-template<bool with_bias>
+struct inkling_no_conv {};
+
+template<bool with_bias, typename Conv = inkling_no_conv>
 static __global__ void inkling_local_qkv(inkling_clip q, inkling_clip k, const float4 * v, const float eps,
         const int64_t * ki, const int64_t * vi, float * dst, half * keys, half * values,
-        inkling_clip r, const float4 * weights, const float * sinks, float * bias) {
+        inkling_clip r, const float4 * weights, const float * sinks, float * bias, Conv kc, Conv vc) {
     if constexpr (with_bias) {
-        if (blockIdx.x >= 10) {
-            const int tile = blockIdx.x - 10;
-            inkling_bias_tile(tile / 8, tile % 8, r, weights, sinks, bias);
+        constexpr int tiles = std::is_same_v<Conv, inkling_no_conv> ? 10 : 22;
+        if (blockIdx.x >= tiles) {
+            const int tile = blockIdx.x - tiles;
+            if constexpr (std::is_same_v<Conv, inkling_no_conv>) {
+                inkling_bias_tile(tile / 8, tile % 8, r, weights, sinks, bias);
+            } else {
+                constexpr int heads = 4;
+                // Reuse each weight load across four adjacent heads.
+                inkling_bias_tile<heads>((tile/8)*heads, tile%8, r, weights, sinks, bias);
+            }
             return;
         }
     }
-    const int row = blockIdx.x*blockDim.y + threadIdx.y;
+    // One block per cache head. All 128 lanes issue coalesced loads before
+    // the first warp performs the original four-term reduction in lane order.
+    __shared__ float channels[128];
+    if constexpr (!std::is_same_v<Conv, inkling_no_conv>) {
+        if (blockIdx.x >= 6) {
+            const int h = (blockIdx.x - 6) % 8;
+            const int c = threadIdx.y*32 + threadIdx.x;
+            channels[c] = blockIdx.x < 14 ? inkling_conv_value<false, false>(kc, h*128 + c) :
+                                            inkling_conv_value<false, false>(vc, h*128 + c);
+            __syncthreads();
+            if (threadIdx.y != 0) { return; }
+        }
+    }
+    const int row = !std::is_same_v<Conv, inkling_no_conv> && blockIdx.x >= 6 ?
+                    24 + blockIdx.x - 6 : blockIdx.x*blockDim.y + threadIdx.y;
     const int lane = threadIdx.x;
     float data[4];
     if (row < 24) {
@@ -1544,14 +1754,34 @@ static __global__ void inkling_local_qkv(inkling_clip q, inkling_clip k, const f
         }
     } else if (row < 32) {
         const int h = row - 24;
-        k.apply<128, false>(h, data);
+        // Preserve the exact lane order used by clipping and normalization.
+        // Each channel advances its own history once, even for in-place state.
+        if constexpr (std::is_same_v<Conv, inkling_no_conv>) {
+            k.apply<128, false>(h, data);
+        } else {
+            float sum = 0.0f;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                data[j] = channels[lane + 32*j];
+                sum += data[j]*data[j];
+            }
+            sum = block_reduce<block_reduce_method::SUM, 32>(sum, (float *) nullptr);
+            const float inv = rsqrtf(fmaxf(sum, k.eps*k.eps));
+#pragma unroll
+            for (int j = 0; j < 4; ++j) { data[j] = k.scale*(inv*data[j]) + k.bias; }
+        }
 #pragma unroll
         for (int j = 0; j < 4; ++j) {
             keys[*ki*1024 + h*128 + lane + 32*j] = __float2half(data[j]);
         }
     } else {
         const int i = (row - 32)*32 + lane;
-        const float4 a = v[i];
+        float4 a;
+        if constexpr (std::is_same_v<Conv, inkling_no_conv>) {
+            a = v[i];
+        } else {
+            a = make_float4(channels[4*lane], channels[4*lane+1], channels[4*lane+2], channels[4*lane+3]);
+        }
         float sum = a.x*a.x + a.y*a.y + a.z*a.z + a.w*a.w;
         sum = block_reduce<block_reduce_method::SUM, 32>(sum, (float *) nullptr);
         const float inv = rsqrtf(sum/128.0f + eps);
@@ -1559,6 +1789,33 @@ static __global__ void inkling_local_qkv(inkling_clip q, inkling_clip k, const f
         out[0] = __floats2half2_rn(inv*a.x, inv*a.y);
         out[1] = __floats2half2_rn(inv*a.z, inv*a.w);
     }
+}
+
+// The graph may reuse expired projection storage for the bias or query.
+// Check the actual reads and writes across both operations before combining.
+static bool inkling_pair_safe(const inkling_local_pair & pair, const inkling_bias_args & bias,
+        ggml_tensor ** a, ggml_cgraph * graph, int i) {
+    if (a[3]->src[0] != pair.key || a[6]->src[0] != pair.value ||
+            a[3]->data != pair.k.dst || a[6]->data != pair.v.dst) { return false; }
+    for (int j : {3, 6}) {
+        if ((a[j]->flags & GGML_TENSOR_FLAG_OUTPUT) || ggml_node_get_use_count(graph, i+j) != 1) { return false; }
+    }
+    auto touches = [](const ggml_tensor * t, const float * ptr, size_t count) {
+        return uintptr_t(t->data) < uintptr_t(ptr) + count*sizeof(float) &&
+               uintptr_t(ptr) < uintptr_t(t->data) + ggml_nbytes(t);
+    };
+    for (auto * c : {&pair.k, &pair.v}) {
+        for (auto * t : std::initializer_list<const ggml_tensor *>{a[2], a[9], a[11], bias.dst}) {
+            if (touches(t, c->cur, 1024) || touches(t, c->past, 3072) ||
+                    touches(t, c->w, 4096) || touches(t, c->state, 3072)) { return false; }
+        }
+        const ggml_tensor * reads[] = {a[0]->src[0], a[0]->src[1], a[9]->src[1], a[11]->src[1],
+                                       bias.features, bias.scale, bias.weights, bias.sinks};
+        for (auto * t : reads) {
+            if (touches(t, c->state, 3072) || touches(t, c->dst, 1024)) { return false; }
+        }
+    }
+    return true;
 }
 
 static bool inkling_clip_params(ggml_tensor * const * a, int width, int heads, bool weighted, inkling_clip & clip) {
@@ -1580,7 +1837,7 @@ static bool inkling_clip_params(ggml_tensor * const * a, int width, int heads, b
 }
 
 static int try_inkling_local_qkv(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i,
-        const inkling_bias_args * bias = nullptr) {
+        const inkling_bias_args * bias = nullptr, const inkling_local_pair * pair = nullptr) {
     static constexpr ggml_op ops[] = {
         GGML_OP_MUL, GGML_OP_L2_NORM, GGML_OP_SCALE,
         GGML_OP_RESHAPE, GGML_OP_L2_NORM, GGML_OP_SCALE,
@@ -1646,20 +1903,32 @@ static int try_inkling_local_qkv(ggml_backend_cuda_context * ctx, ggml_cgraph * 
             }
         }
     }
-    // Four warps per block handle 40 Q/K/V rows in ten blocks. Each
-    // of the 24 heads has eight 128-column bias tiles.
-    const dim3 grid(bias ? 10 + 24*8 : 40);
+    // With convolution, six blocks handle queries and sixteen handle K/V.
+    // The bias uses eight 128-column tiles per group of four heads.
+    const dim3 grid(bias ? (pair ? 22 + 24*8/4 : 10 + 24*8) : 40);
     const ggml_cuda_kernel_launch_params params(grid, dim3(32, bias ? 4 : 1), 0, ctx->stream());
-    auto kernel = bias ? inkling_local_qkv<true> : inkling_local_qkv<false>;
+    if (pair) {
+        if (!bias || !inkling_pair_safe(*pair, *bias, a, graph, i)) { return 0; }
+        auto kernel = inkling_local_qkv<true, ggml_cuda_short_conv_args>;
+        ggml_cuda_kernel_launch(kernel, params, q, k, (const float4 *) a[6]->data,
+                ggml_get_op_params_f32(a[7], 0), (const int64_t *) a[9]->src[1]->data, (const int64_t *) a[11]->src[1]->data,
+                (float *) a[2]->data, (half *) a[9]->data, (half *) a[11]->data,
+                bias->clip, (const float4 *) bias->weights->data, (const float *) bias->sinks->data, (float *) bias->dst->data,
+                pair->k, pair->v);
+        return n-1;
+    }
+    auto kernel = bias ? inkling_local_qkv<true, inkling_no_conv> : inkling_local_qkv<false, inkling_no_conv>;
     ggml_cuda_kernel_launch(kernel, params, q, k, (const float4 *) a[6]->data,
             ggml_get_op_params_f32(a[7], 0), (const int64_t *) a[9]->src[1]->data, (const int64_t *) a[11]->src[1]->data,
             (float *) a[2]->data, (half *) a[9]->data, (half *) a[11]->data,
             bias ? bias->clip : inkling_clip{}, bias ? (const float4 *) bias->weights->data : nullptr,
-            bias ? (const float *) bias->sinks->data : nullptr, bias ? (float *) bias->dst->data : nullptr);
+            bias ? (const float *) bias->sinks->data : nullptr, bias ? (float *) bias->dst->data : nullptr,
+            inkling_no_conv{}, inkling_no_conv{});
     return n-1;
 }
 
-static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i,
+        const inkling_local_pair * pair) {
     static constexpr ggml_op ops[] = {
         GGML_OP_MUL, GGML_OP_L2_NORM, GGML_OP_SCALE, GGML_OP_RESHAPE, GGML_OP_PAD, GGML_OP_MUL_MAT, GGML_OP_SUB,
     };
@@ -1694,10 +1963,11 @@ static int try_inkling_local_bias(ggml_backend_cuda_context * ctx, ggml_cgraph *
             (graph->nodes[j+1]->flags & GGML_TENSOR_FLAG_COMPUTE) &&
             graph->nodes[j+1]->op == GGML_OP_MUL && graph->nodes[j+1]->src[0] == graph->nodes[j]) {
         const inkling_bias_args bias = {r, w, a[0]->src[0], a[0]->src[1], a[3], dst};
-        if (const int extra = try_inkling_local_qkv(ctx, graph, j+1, &bias)) {
+        if (const int extra = try_inkling_local_qkv(ctx, graph, j+1, &bias, pair)) {
             return n + 1 + extra;
         }
     }
+    if (pair) { return 0; }
     const ggml_cuda_kernel_launch_params params(dim3(8,24), dim3(32,4), 0, ctx->stream());
     ggml_cuda_kernel_launch(inkling_local_bias, params, r, (const float4 *) w->data,
             (const float *) a[3]->data, (float *) dst->data);
@@ -1758,19 +2028,222 @@ struct inkling_projection {
     float * output;
 };
 
-// All six independent projections have 2304 columns. Keep the 256-thread
+// Reduce decode power at a small cost in latency on the RTX 3060.
+// Choose once before capturing graphs. Keep the faster default unchanged.
+static bool inkling_low_power() {
+    static const bool enabled = [] {
+        const char * mode = std::getenv("GGML_CUDA_INKLING_LOW_POWER");
+        return mode && mode[0] == '1' && mode[1] == '\0';
+    }();
+    return enabled;
+}
+
+// One warp reproduces the eight warp sums of the 256-thread MMVF kernel.
+// Lane l takes pairs 4*l..4*l+3 in both 128-pair halves of each tile.
+template<int N>
+static __device__ __forceinline__ float inkling_dot(const nv_bfloat162 * w, const float2 * x) {
+    static_assert(N == 2304 || N == 3072);
+    const int lane = threadIdx.x % 32;
+    float sum[2][4] = {};
+#pragma unroll
+    for (int tile = 0; tile < N/2; tile += 256) {
+#pragma unroll
+        for (int h = 0; h < 2; ++h) {
+            if (tile + h*128 >= N/2) {
+                continue;
+            }
+            const int j = tile + h*128 + 4*lane;
+            const int4 packed = *(const int4 *) (w + j);
+            const float4 u = *(const float4 *) (x + j);
+            const float4 v = *(const float4 *) (x + j + 2);
+            const int bits[4] = { packed.x, packed.y, packed.z, packed.w };
+            const float input[8] = { u.x, u.y, u.z, u.w, v.x, v.y, v.z, v.w };
+#pragma unroll
+            for (int k = 0; k < 4; ++k) {
+                nv_bfloat162 pair;
+                memcpy(&pair, &bits[k], sizeof(pair));
+                ggml_cuda_mad(sum[h][k], pair.x, input[2*k]);
+                ggml_cuda_mad(sum[h][k], pair.y, input[2*k + 1]);
+            }
+        }
+    }
+
+    // XOR steps 16, 8 and 4 become 4, 2 and 1. Finish steps 2 and 1 within each lane.
+    float p[2];
+#pragma unroll
+    for (int h = 0; h < 2; ++h) {
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            sum[h][k] = warp_reduce_sum<8, true>(sum[h][k]);
+        }
+        p[h] = (sum[h][0] + sum[h][2]) + (sum[h][1] + sum[h][3]);
+    }
+    // Combine the original eight warp results in the same order, including zero padding.
+    float z = ((p[0] + 0.0f) + 0.0f) + ((p[1] + 0.0f) + 0.0f);
+    z += ggml_cuda_shfl_xor(z, 16, 32);
+    z += ggml_cuda_shfl_xor(z, 8, 32);
+    return z;
+}
+
+// Two warps keep the eight partial sums of the original 256-thread product.
+// Each warp covers four sums. Combine the two halves before the final two exchanges.
+static __device__ __forceinline__ float inkling_output_dot(const nv_bfloat162 * w, const float2 * x) {
+    const int tid = threadIdx.x;
+    const int lane = tid % 32;
+    float sum[4] = {};
+#pragma unroll
+    for (int tile = 0; tile < 1536; tile += 256) {
+        const int j = tile + 128*((tid/32)%2) + 4*lane;
+        const int4 packed = *(const int4 *) (w + j);
+        const float4 u = *(const float4 *) (x + j);
+        const float4 v = *(const float4 *) (x + j + 2);
+        const int bits[4] = { packed.x, packed.y, packed.z, packed.w };
+        const float input[8] = { u.x, u.y, u.z, u.w, v.x, v.y, v.z, v.w };
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            nv_bfloat162 pair;
+            memcpy(&pair, &bits[k], sizeof(pair));
+            ggml_cuda_mad(sum[k], pair.x, input[2*k]);
+            ggml_cuda_mad(sum[k], pair.y, input[2*k+1]);
+        }
+    }
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        sum[k] = warp_reduce_sum<8, true>(sum[k]);
+    }
+    const float p = (sum[0] + sum[2]) + (sum[1] + sum[3]);
+    __shared__ float part[16];
+    if (lane % 8 == 0) { part[tid/8] = (p + 0.f) + 0.f; }
+    __syncthreads();
+    const int base = (tid/64)*8 + lane/8;
+    float z = part[base] + part[base+4];
+    z += ggml_cuda_shfl_xor(z, 16, 32);
+    z += ggml_cuda_shfl_xor(z, 8, 32);
+    return z;
+}
+
+template<bool residual>
+static __global__ void inkling_output_step(const nv_bfloat162 * w, const float2 * x, ggml_cuda_short_conv_args a) {
+    const int c = blockIdx.x*2 + threadIdx.x/64;
+    const bool owner = threadIdx.x % 64 == 0;
+    // Fetch the history before the dot product. Only the owner accesses this channel's state.
+    float p0, p1, p2, skip;
+    float4 taps;
+    if (owner) {
+        const float * past = a.past + 3*c;
+        p0 = past[0];
+        p1 = past[1];
+        p2 = past[2];
+        taps = ((const float4 *) a.w)[c];
+        skip = residual ? a.res[c] : 0.f;
+    }
+    const float cur = inkling_output_dot(w + c*1536, x);
+    if (owner) {
+        float y = 0.f;
+        y += p0*taps.x;
+        y += p1*taps.y;
+        y += p2*taps.z;
+        y += cur*taps.w;
+        const float result = a.scale*__fadd_rn(cur, y) + a.bias;
+        a.dst[c] = residual ? __fadd_rn(skip, result) : result;
+        a.state[3*c] = p1;
+        a.state[3*c+1] = p2;
+        a.state[3*c+2] = cur;
+    }
+}
+
+static int try_inkling_output_step(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
+    ggml_tensor * const * n = graph->nodes + i;
+    const auto * w = n[0]->src[0];
+    const auto * x = n[0]->src[1];
+    if (w->ne[0] != 3072 || w->ne[1] != 2304 || !ggml_is_matrix(w) || !ggml_is_vector(x) ||
+            x->ne[0] != 3072 || w->type != GGML_TYPE_BF16 || x->type != GGML_TYPE_F32 ||
+            !ggml_is_contiguous(w) || !ggml_is_contiguous(x) || uintptr_t(w->data)%16 || uintptr_t(x->data)%16 ||
+            ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X ||
+            !ctx->stream_context().concurrent_events.empty() || graph->n_nodes - i < 11 ||
+            n[1]->op != GGML_OP_RESHAPE || n[1]->src[0] != n[0] || n[2]->op != GGML_OP_TRANSPOSE ||
+            n[2]->src[0] != n[1] || n[3]->op != GGML_OP_CONCAT || n[3]->src[1] != n[2] ||
+            n[6]->op != GGML_OP_CPY || n[9]->op != GGML_OP_ADD || n[9]->src[0] != n[0]) {
+        return 0;
+    }
+    // The projected vector is only read through the transpose and the residual add.
+    for (int j = 0; j < 3; ++j) {
+        if ((n[j]->flags & GGML_TENSOR_FLAG_OUTPUT) || !(n[j]->flags & GGML_TENSOR_FLAG_COMPUTE) ||
+                ggml_node_get_use_count(graph, i+j) != (j == 0 ? 2 : 1)) {
+            return 0;
+        }
+    }
+    ggml_cuda_short_conv_args a = {};
+    const int rest = inkling_match_short_conv(graph, i+3, a);
+    if (rest != (a.res ? 8 : 7) || a.C != 2304 || a.K != 4 || a.Ts != 1 || a.S != 1 || a.kw != 1 ||
+            a.dyn || a.past_s1 != 3 || a.state_ch_s != 3 || uintptr_t(a.w)%16) {
+        return 0;
+    }
+    for (const ggml_tensor * dst : {n[5], n[3+rest]}) {
+        if (ggml_cuda_tensors_overlap(dst, x) || ggml_cuda_tensors_overlap(dst, w)) { return 0; }
+    }
+    const ggml_cuda_kernel_launch_params params(dim3(1152), dim3(128), 0, ctx->stream());
+    auto kernel = a.res ? inkling_output_step<true> : inkling_output_step<false>;
+    ggml_cuda_kernel_launch(kernel, params, (const nv_bfloat162 *) w->data, (const float2 *) x->data, a);
+    return 3+rest;
+}
+
+template<int N>
+static __global__ void inkling_matvec(const nv_bfloat162 * w, const float2 * x, float * dst, int rows) {
+    const int row = blockIdx.x*4 + threadIdx.x/32;
+    if (row >= rows) {
+        return;
+    }
+    const float dot = inkling_dot<N>(w + row*(N/2), x);
+    if (threadIdx.x % 32 == 0) {
+        dst[row] = dot;
+    }
+}
+
+bool ggml_cuda_try_inkling_matvec(ggml_backend_cuda_context & ctx, const ggml_tensor * w, const ggml_tensor * x, ggml_tensor * dst) {
+    const bool vocab = w->ne[0] == 2304 && w->ne[1] == 200058;
+    const bool output = w->ne[0] == 3072 && w->ne[1] == 2304;
+    if ((!vocab && !output) || !inkling_low_power() || w->type != GGML_TYPE_BF16 || x->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 ||
+            !ggml_is_matrix(w) || !ggml_is_vector(x) || !ggml_is_vector(dst) ||
+            !ggml_is_contiguous(w) || !ggml_is_contiguous(x) || !ggml_is_contiguous(dst) ||
+            uintptr_t(w->data) % 16 || uintptr_t(x->data) % 16) {
+        return false;
+    }
+    const int rows = int(w->ne[1]);
+    const ggml_cuda_kernel_launch_params params(dim3((rows + 3)/4), dim3(128), 0, ctx.stream());
+    if (vocab) {
+        ggml_cuda_kernel_launch(inkling_matvec<2304>, params, (const nv_bfloat162 *) w->data,
+                (const float2 *) x->data, (float *) dst->data, rows);
+    } else {
+        ggml_cuda_kernel_launch(inkling_matvec<3072>, params, (const nv_bfloat162 *) w->data,
+                (const float2 *) x->data, (float *) dst->data, rows);
+    }
+    return true;
+}
+
+// All independent projections have 2304 columns. Keep the 256-thread
 // MMVF accumulation order and its reduction tree, including zero padding.
-template<int offset>
+template<int offset, bool low_power, bool conv>
 static __global__ void inkling_projections(
         inkling_projection q, inkling_projection g, inkling_projection k,
-        inkling_projection v, inkling_projection r, inkling_projection sink) {
-    const int row = offset + blockIdx.x;
+        inkling_projection v, inkling_projection r, inkling_projection sink,
+        inkling_projection k_conv, inkling_projection v_conv) {
+    const int row = offset + (low_power ? 4*blockIdx.x + threadIdx.x/32 : blockIdx.x);
     const int tid = threadIdx.x;
     const inkling_projection p = row < 3072 ? q : row < 6144 ? g : row < 7168 ? k :
-                                 row < 8192 ? v : row < 8576 ? r : sink;
+                                 row < 8192 ? v : row < 8576 ? r :
+                                 !conv || row < 8600 ? sink : row < 8632 ? k_conv : v_conv;
     const int first = row < 3072 ? 0 : row < 6144 ? 3072 : row < 7168 ? 6144 :
-                      row < 8192 ? 7168 : row < 8576 ? 8192 : 8576;
+                      row < 8192 ? 7168 : row < 8576 ? 8192 :
+                      !conv || row < 8600 ? 8576 : row < 8632 ? 8600 : 8632;
     const nv_bfloat162 * w = p.weights + (row - first)*1152;
+    if constexpr (low_power) {
+        const float dot = inkling_dot<2304>(w, p.input);
+        if (tid % 32 == 0) {
+            p.output[row - first] = dot;
+        }
+        return;
+    }
     float sum = 0.0f;
 #pragma unroll
     for (int col = tid; col < 1152; col += 256) {
@@ -1794,21 +2267,22 @@ static __global__ void inkling_projections(
 }
 
 static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph * graph, int i) {
-    constexpr int rows[] = {3072, 3072, 1024, 1024, 384, 24};
-    if (graph->nodes[i]->ne[0] != rows[0] || i + 6 > graph->n_nodes ||
+    const int count = ggml_cuda_inkling_projection_count(graph->nodes + i, graph->n_nodes - i);
+    if (!count ||
             ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X || !ctx->stream_context().concurrent_events.empty()) {
         return 0;
     }
-    inkling_projection p[6];
-    int outputs[6];
-    for (int j = 0; j < 6; ++j) {
+    bool low_power = inkling_low_power();
+    inkling_projection p[8] = {};
+    int outputs[8];
+    for (int j = 0; j < count; ++j) {
         const ggml_tensor * dst = graph->nodes[i+j];
         if (dst->op != GGML_OP_MUL_MAT || !(dst->flags & GGML_TENSOR_FLAG_COMPUTE) ||
-                dst->type != GGML_TYPE_F32 || !ggml_is_vector(dst) || dst->ne[0] != rows[j] || !ggml_is_contiguous(dst)) {
+                dst->type != GGML_TYPE_F32 || !ggml_is_vector(dst) || !ggml_is_contiguous(dst)) {
             return 0;
         }
         const ggml_tensor * w = dst->src[0], * x = dst->src[1];
-        if (w->type != GGML_TYPE_BF16 || !ggml_is_matrix(w) || w->ne[0] != 2304 || w->ne[1] != rows[j] ||
+        if (w->type != GGML_TYPE_BF16 || !ggml_is_matrix(w) || w->ne[0] != 2304 || w->ne[1] != dst->ne[0] ||
                 x->type != GGML_TYPE_F32 || !ggml_is_vector(x) || x->ne[0] != 2304 ||
                 !ggml_is_contiguous(w) || !ggml_is_contiguous(x) || !w->buffer || ggml_backend_buffer_get_type(w->buffer) != ggml_backend_cuda_buffer_type(ctx->device) ||
                 (uintptr_t(w->data) % alignof(nv_bfloat162)) || (uintptr_t(x->data) % alignof(float2))) {
@@ -1816,13 +2290,25 @@ static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph 
         }
         for (int b = 0; b < j; ++b) {
             const uintptr_t a0 = uintptr_t(p[b].output), a1 = uintptr_t(dst->data);
-            if ((a0 < a1 + sizeof(float)*rows[j] && a1 < a0 + sizeof(float)*rows[b]) ||
+            if ((a0 < a1 + sizeof(float)*dst->ne[0] && a1 < a0 + sizeof(float)*graph->nodes[i+b]->ne[0]) ||
                     graph->nodes[i+b] == x || graph->nodes[i+b] == w) {
                 return 0;
             }
         }
+        low_power = low_power && uintptr_t(w->data) % 16 == 0 && uintptr_t(x->data) % 16 == 0;
         outputs[j] = i+j;
         p[j] = {(const nv_bfloat162 *) w->data, (const float2 *) x->data, (float *) dst->data};
+    }
+    auto launch = [&](auto offset, int rows, auto with_conv) {
+        constexpr bool conv = decltype(with_conv)::value;
+        constexpr int start = decltype(offset)::value;
+        const auto kernel = low_power ? inkling_projections<start, true, conv> : inkling_projections<start, false, conv>;
+        const ggml_cuda_kernel_launch_params params(dim3(low_power ? rows/4 : rows), dim3(low_power ? 128 : 256), 0, ctx->stream());
+        ggml_cuda_kernel_launch(kernel, params, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+    };
+    if (count == 8 && ggml_cuda_check_fusion_memory_ranges(graph, i, 8, outputs, 8, nullptr, true)) {
+        launch(std::integral_constant<int, 0>{}, 8664, std::true_type{});
+        return 7;
     }
     if (!ggml_cuda_check_fusion_memory_ranges(graph, i, 6, outputs, 6, nullptr, true)) {
         // V can reuse the storage that held the K input. Separate the two
@@ -1831,14 +2317,11 @@ static int try_inkling_projections(ggml_backend_cuda_context * ctx, ggml_cgraph 
             !ggml_cuda_check_fusion_memory_ranges(graph, i+3, 3, outputs+3, 3, nullptr, true)) {
             return 0;
         }
-        const ggml_cuda_kernel_launch_params first(dim3(7168), dim3(256), 0, ctx->stream());
-        const ggml_cuda_kernel_launch_params last(dim3(1432), dim3(256), 0, ctx->stream());
-        ggml_cuda_kernel_launch(inkling_projections<0>, first, p[0], p[1], p[2], p[3], p[4], p[5]);
-        ggml_cuda_kernel_launch(inkling_projections<7168>, last, p[0], p[1], p[2], p[3], p[4], p[5]);
+        launch(std::integral_constant<int, 0>{}, 7168, std::false_type{});
+        launch(std::integral_constant<int, 7168>{}, 1432, std::false_type{});
         return 5;
     }
-    const ggml_cuda_kernel_launch_params params(dim3(8600), dim3(256), 0, ctx->stream());
-    ggml_cuda_kernel_launch(inkling_projections<0>, params, p[0], p[1], p[2], p[3], p[4], p[5]);
+    launch(std::integral_constant<int, 0>{}, 8600, std::false_type{});
     return 5;
 }
 #endif
@@ -1895,6 +2378,7 @@ int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggml_cgrap
         case GGML_OP_UNARY:
             return try_inkling_ctrl_prefill(cuda_ctx, cgraph, i);
         case GGML_OP_MUL_MAT:
+            if (int n = try_inkling_output_step(cuda_ctx, cgraph, i)) { return n; }
             return try_inkling_projections(cuda_ctx, cgraph, i);
 #endif
         case GGML_OP_CONCAT:

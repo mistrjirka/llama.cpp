@@ -8,9 +8,8 @@ __device__ __forceinline__ uint32_t n2_coefficients(const int * codes, uint32_t 
     const uint32_t pattern = (index >> 10) & 15u;
     uint32_t neg, raw;
     if constexpr (staged) {
-        neg = codes[1024 + pattern];
-        raw = codes[index & 1023];
-        raw = __funnelshift_r(raw, raw, (index >> 14)*8);
+        neg = codes[pattern];
+        raw = codes[16 + (index & 1023) + ((index >> 14) << 10)];
     } else {
         const uint32_t sign = (pattern * 0x10204080u) & 0x80808080u;
         asm("prmt.b32 %0,%1,0,0xba98;" : "=r"(neg) : "r"(sign));
@@ -33,8 +32,9 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
     constexpr int tiles = C / 576, rows = 2304;
     static_assert(rows % (F*W) == 0);
     // A single token reuses the same 1024 tuples across many rows.
-    // Stage only rotation zero and rotate the four bytes on demand.
-    __shared__ int table[1024 + 16];
+    // Cache all four rotations after the 16 sign masks. Each dot then
+    // uses one lookup instead of rotating the bytes for every state.
+    __shared__ int table[16 + 4*1024];
     if constexpr (staged) {
         // Expand each four-bit sign pattern to four 0x00/0xff bytes
         // once per block. The low bit in each byte supplies the carry.
@@ -42,9 +42,9 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
             const uint32_t sign = (threadIdx.x * 0x10204080u) & 0x80808080u;
             uint32_t mask;
             asm("prmt.b32 %0,%1,0,0xba98;" : "=r"(mask) : "r"(sign));
-            table[1024 + threadIdx.x] = mask;
+            table[threadIdx.x] = mask;
         }
-        for (int i = threadIdx.x; i < 1024; i += W*32) { table[i] = codes[i]; }
+        for (int i = threadIdx.x; i < 4096; i += W*32) { table[16+i] = codes[i]; }
         __syncthreads();
     }
     const int lane = threadIdx.x & 31;
@@ -58,7 +58,8 @@ __global__ void int_expert_rows(const uint8_t * __restrict__ packed,
     // Decode them from the same window. Each packed tile has 144
     // states, so a group of three never crosses a tile boundary.
     static_assert(C % (32*3*4) == 0);
-#pragma unroll 1
+    // Unroll the three or six iterations for the single-token layout.
+#pragma unroll (staged ? C/384 : 1)
     for (int group = lane; group < C/12; group += 32) {
         const int tile = group/48, local = 3*(group%48);
         const int bit = (local + 1)*rate;

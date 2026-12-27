@@ -1808,3 +1808,397 @@ for the complete long request. Peak sampled GPU use remained
 1,052 and four respectively with first-token times of 1.954 and
 0.274 seconds. All saved answers matched. The verifier matched all
 384 full score vectors including partial rollbacks.
+
+### Fresh request latency against Fermion on the RTX 3060
+
+Use `bench_long.py URL --fresh-only 8000` for one fresh request. The other targets are 256, 2000 and 100000. The client asks the server to disable prompt reuse and checks the reported cache count. Two repeated 8k Fermion requests reused all 8,065 input tokens even with `cache_prompt=false`. Both are excluded. The default extension and return sequence still requests normal cache behavior.
+
+The table uses the native modules at 1815cf4, one slot, a 101,376-token capacity in both servers, compact 4-bit global KV and no drafting. Native used integer expert decoding, GPU embeddings, 2,048-token batches, backend sampling, in-slot checkpoints and no separate host prompt store. All fresh requests returned the requested identifier and 128 tokens. Native tokenization counted one extra prompt token. At 8k the native numbers are medians of three fresh requests. The other figures are single measurements. The first short request includes first-use setup.
+
+| Approximate prompt | Native prompt tokens/s | Fermion prompt tokens/s | Native generation tokens/s | Fermion generation tokens/s | Native request s | Fermion request s |
+|---|---:|---:|---:|---:|---:|---:|
+| 256 | 286 | 272 | 48.70 | 51.54 | 3.506 | 3.405 |
+| 2k | 974 | 1020 | 47.40 | 50.11 | 4.793 | 4.551 |
+| 8k | 1161 | 1159 | 46.11 | 49.15 | 9.700 | 9.546 |
+| 100k | 951 | 931 | 35.62 | 37.81 | 108.314 | 110.323 |
+
+Prompt rate divides the input count by client time to first content. Generation measures 127 intervals from first to last content. Request time also includes closing the stream. At 100k the first token arrived 2.218 s sooner on native. Generation subsequently took 0.206 s longer. This comparison excludes model loading and switching conversations through the host prompt store.
+
+The following differences are native minus Fermion in milliseconds per generated token. Positive values cost time on native. The client rows use unprofiled runs. The kernel estimates compare a separate native trace with earlier no-draft Fermion traces at the same prompt lengths and a 327,680-token capacity. Kernel boundaries differ across implementations. Count simultaneous GPU work once when calculating total active time.
+
+| Component | 8k | 100k |
+|---|---:|---:|
+| Expert products, rotation, routing and reduction | 0.360 | 0.465 |
+| Local attention | 0.132 | 0.157 |
+| Global attention and KV store | 0.065 | 0.237 |
+| Loop controller | 0.196 | 0.204 |
+| Projections and vocabulary | 0.109 | 0.117 |
+| Preparation and depth mixing | -0.030 | -0.006 |
+| Copies including device copies | 0.036 | 0.037 |
+| Other operations and overlap adjustment | 0.087 | 0.089 |
+| Total active GPU difference | 0.955 | 1.300 |
+| Client difference | 1.341 | 1.622 |
+| Difference outside the active GPU estimate | 0.386 | 0.322 |
+
+The residual includes measurement bias. For example, at 8k the traced native and Fermion intervals were 22.454 and 22.070 ms. Without tracing they were 21.687 and 20.346 ms. Even Fermion active GPU time alone measured 0.042 ms above its unprofiled client interval. Adding raw CPU timings or profiler gaps to GPU durations would overstate the actual request time.
+
+A second trace recorded whole CUDA graphs at the matched 101,376-token capacity. At 8k the 16 native graphs took 21.136 ms combined per steady step versus 20.184 ms for one Fermion graph. The 0.952 ms difference agrees with the active GPU estimate. Gaps between native graphs took 0.056 ms. These measurements exclude the first and last native steps, which ran outside the captured graphs. On the untraced native server the first and last intervals together added about 0.14 ms per step averaged over this request. The last interval crossed 8,192 tokens. This overhead depends on request length and position.
+
+The graph-traced client difference was 1.116 ms, including the two unusual steps. It was 0.225 ms smaller than the untraced client difference. The graph trace also changes CPU scheduling costs. Do not assign this entire difference to launch overhead or count graph time on top of individual kernels.
+
+| Live tensor group | Native | Fermion |
+|---|---|---|
+| Embedding and output | Two BF16 matrices of 200058 by 2304 | Same shape and type |
+| 48 controller input matrices | F32, 54 MiB | BF16, 27 MiB |
+| 96 controller gain and forget matrices | F32, 54 MiB | Same shape and type |
+| Main rolling KV allocation | F16, 3072 positions, 480 MiB | BF16, 1024 positions, 160 MiB |
+| Main global KV allocation | 528 bytes per position per K or V layer, 816.75 MiB | Packed bytes 792 MiB plus F16 scales 24.75 MiB |
+
+These figures compare the named allocations only. The Fermion tensor snapshot also contained 256-position local arrays and prompt-sized global arrays. It did not enumerate all allocations owned by compiled code. The native rolling allocation includes a 2,048-token microbatch in addition to the 1,024-token window. The SM86 decode kernel skips groups of 32 masked keys. The reserved size alone cannot predict reads per token.
+
+### Controller storage experiment
+
+The native loader expands 48 tensors of 64 by 4,608 BF16 values to F32. Retaining those original BF16 values saved 27 MiB in the model buffer (3104.16 to 3077.16 MiB). Each matrix participates twice during generation, reducing logical weight reads by 54 MiB per token. This does not measure physical DRAM traffic. Gain and forget weights stayed F32.
+
+The first experimental kernel accepted BF16 input weights and F32 gain and forget weights. The single-token input kernel still used 40 registers with zero compiler spills. Traced controller time fell from 1.057 to 0.902 ms per generated token at 8k. All five responses and 384 rollback comparisons passed. However, the separate cross-build test caught 32 different score vectors out of 48, all following the 11- and 12-token prompts. Request text and internal rollback checks alone would have missed this change.
+
+A second version explicitly converted the weights to F32 on the GPU before matrix multiplication for batches above nine tokens. This restored all 48 original score vectors and passed 384 rollback checks. Five complete responses matched. The comparison uses the staged native server with the same settings as above.
+
+| Metric at 8k, median of three fresh requests | Baseline | Explicit conversion |
+|---|---:|---:|
+| Time to first content, s | 6.9454 | 6.9640 |
+| Generation, tokens/s | 46.11 | 46.57 |
+| Mean interval within a request, ms | 21.687 | 21.472 |
+| Median interval within a request, ms | 21.485 | 21.325 |
+| Complete request, s | 9.7002 | 9.6914 |
+
+The change reduced the median request time by 9 ms. Paired differences ranged from 14 ms faster to 11 ms slower. At 2k the request took 3 ms longer. The 8k improvement in the median token interval was 0.160 ms. The difference in the mean also includes occasional slow steps. The experiment remains outside the default model path. It needs a separate long-context comparison and coverage of nine-token prompt batches before promotion.
+
+### Single-token INT8 experts on the RTX 3060
+
+The router ranks 128 experts while the gate transform prepares the same input for any selection. These operations now run in two independent thread blocks in one launch. The expert products follow on the same stream. The single-token kernels also copy all four existing coefficient rotations to shared memory and unroll the three or six iterations of their inner loop. This removes a byte rotation from each lookup. Multi-token batches still use separate launches and the original product loop.
+
+The following figures cover 48 expert calls per generated token at 8k. They come from separate GPU traces of the staged native server with the settings above.
+
+| Work, ms per generated token | Before | After |
+|---|---:|---:|
+| Select experts and transform input | 0.3431 | 0.1747 |
+| Gate and up products | 3.8021 | 3.6843 |
+| Down product | 2.0170 | 1.9308 |
+| Whole expert path including router matrix, activation and sum | 6.8380 | 6.4664 |
+
+The earlier Fermion trace measured 6.4779 ms for the corresponding group at a different capacity. The 0.012 ms difference is too small to rank the implementations. Native launches fell from 1,446 to 1,398 per token. The measured transfer counts in bytes were unchanged in both directions. Each product block uses 16,448 bytes of shared memory, up from 4,160. Gate and up use 40 registers per thread, up from 39. Down still uses 40. The compiler reported zero spill loads and stores. Other GPUs may schedule fewer blocks concurrently.
+
+The staged expert change reproduced all 48 original score vectors and passed 384 rollback checks. The comparison keeps the controller weights in F32 and preserves the existing in-slot checkpoints.
+
+| Prompt | Generation before, tokens/s | Experts changed | Experts and experimental controller | Fermion |
+|---|---:|---:|---:|---:|
+| 257 | 48.24 | 49.09 | 49.91 | 51.54 |
+| 2k | 47.08 | 47.77 | 48.59 | 50.11 |
+| 8k | 46.30 | 47.09 | 47.38 | 49.15 |
+| 100k | 35.62 | 36.03 | 36.17 | 37.81 |
+
+These runs used separate server processes. The native baseline was repeated for the three smaller prompts. The 100k baseline and Fermion results are from the comparison above. At 8k the median full request took 9.674, 9.691, 9.660 and 9.546 s respectively. At 100k it took 108.314, 108.312, 108.375 and 110.323 s. The combined experiment matched all six baseline responses. Its long prompt took 115 ms longer to reach the first token than the baseline, outweighing the 54 ms generation saving. This is a single sample. The experimental controller remains separate.
+
+After the expert change, the 8k generation difference was 0.890 ms per token. Active GPU time accounts for an estimated 0.600 ms, including 0.206 for the controller, 0.191 for attention and 0.110 for projections. The remaining 0.291 ms includes trace bias. In the unprofiled runs the first and last token intervals increased native mean latency by 0.134 ms compared with the inner 125 intervals. Fermion showed less than 0.001 ms of equivalent overhead. These intervals include GPU work, so their cost can overlap the GPU estimate.
+
+A separate timed run covered 125 steady 8k intervals with graph replay. From completion of the previous long synchronization to entry into the next graph launch, the native path averaged 288 microseconds.
+
+| Consecutive phase | Mean microseconds |
+|---|---:|
+| Server and sampling until decode entry | 72.5 |
+| Decode entry to input preparation | 56.2 |
+| Input preparation to scheduler entry | 12.9 |
+| Scheduler entry to backend dispatch | 112.5 |
+| Backend dispatch to first graph launch | 34.3 |
+
+The scheduler made 11 tensor writes and three stream synchronizations per interval. Time spent in transfer calls and waits is included in the rows above. Asynchronous operations can overlap host work. These are native timings with instrumentation. They cannot be treated as savings relative to Fermion without an equivalent host trace.
+
+### Alternating the expert change in one process
+
+One warmup preceded eight fresh 8,066-token prompts in the order ABBA BAAB. A used the previous selector, rotation and integer products. B used the updated source modules. Both used the F32 controller and identical prompt code. The harness selected the version during prompt processing and logged the choice on graph construction. Each adjacent pair used both versions. All nine answers matched byte for byte and the eight measured requests each reported zero cached tokens and generated 128 tokens.
+
+| Median over four requests per version | A | B |
+|---|---:|---:|
+| Prompt tokens/s to first content | 1154.57 | 1155.19 |
+| Generation tokens/s | 46.25 | 47.00 |
+| Generation interval, ms | 21.620 | 21.277 |
+| Complete request, s | 9.731 | 9.686 |
+
+The complete request improved in all four pairs by 37, 44, 54 and 46 ms. Mean time to first content differed by only 0.2 ms across versions. The earlier 17 ms regression in separate processes did not repeat under this control. The change removed about 27% of the 8k generation latency difference to the earlier fresh Fermion request. This test does not establish a prompt speedup.
+
+The rebuilt expert test matched 151 existing reference outputs. With serial routing enabled, it also matched every single-token INT8 result against batch sizes 2 through 9 for all 24 layers, including repeated inputs and a zero input.
+
+### Comparing per-token CPU work with Fermion
+
+On the RTX 3060, a CUDA driver callback recorded the entry and exit times of copies, waits and graph launches in both servers. The timer starts when the previous token result is available. Fermion blocked inside its four-byte result copy. Native blocked in the stream synchronization after queuing its result copies. Both waits include GPU execution time. It stops at entry into the first graph launch for the next token. The measured interval includes server work and input preparation. It excludes execution of the graph itself. Use uninstrumented requests for throughput. Enabling the callbacks raised Fermion's 8k median stream interval from about 20.35 to 20.83 ms. A native 8k trace overlapped a build on the four-core host and was discarded for latency comparison.
+
+Fermion used one four-byte upload, one graph replay, one four-byte readback and one stream synchronization in each of 126 steady steps at all four lengths. Its median time before graph launch was 115, 117, 111 and 109 microseconds at 256, 2k, 8k and 32k. The previous native path made 11 uploads, 16 graph launches, three readbacks and five stream synchronizations in a typical step. These counts include the final result wait. The graph count alone is a poor estimate of overhead because the GPU can execute earlier graphs while the CPU submits later ones.
+
+### Controller and input changes
+
+For the compact CUDA model, keep the 48 controller input matrices in their original BF16 representation and leave the gain and forget matrices in F32. This reduced the model buffer from 3,104.16 to 3,077.16 MiB. CPU loads and runs with CUDA fusion explicitly disabled retain the previous storage. The on-disk files stay unchanged. Ordinary batches larger than eight tokens explicitly expand the weight to F32 on device before multiplication. A nine-token verifier batch with one output per token uses the same arithmetic as single-token decoding. This resolves the nine-token boundary left open in the controller experiment above.
+
+With `GGML_CUDA_PACK_KQ_MASK=1`, the SM86 backend can pass single-token attention masks, relative positions and small input values as kernel arguments. A sequence of 32-bit words is represented by its starting word, increment and length. The CPU verifies each word and the GPU writes the original bits into the existing tensors. A successful launch owns the argument values and needs no synchronization to protect the old host inputs. The launch still transfers arguments over PCIe. No per-token allocation, extra controller cache or change to checkpointing is needed.
+
+This path requires one graph split, one copy slot, disjoint destinations and at most 24 ranges. Unsupported shapes, irregular inputs beyond the range limit, device inputs and graph capture use the existing copies. The new kernel compiled to 16 registers with no spills on SM86. The mask upload test checks immediate reuse of the host buffers, negative zero, a hole in the positions, descending ranges and rejection without partial writes.
+
+One warmup and eight fresh 8k prompts alternated the old and new input path in the order ABBA BAAB in a single process. Both versions used the compact controller. Each response contained 128 tokens. All answers matched, with no reported cache reuse.
+
+| 8k metric | Individual copies | Inputs passed by value |
+|---|---:|---:|
+| Unprofiled prompt tokens/s | 1158.17 | 1158.15 |
+| Unprofiled generation tokens/s | 47.457 | 47.626 |
+| Unprofiled mean token interval, median request in ms | 21.072 | 20.997 |
+| Unprofiled complete request, median in s | 9.641 | 9.631 |
+| Traced median time to first graph launch each step, microseconds | 375 | 289 |
+| Explicit uploads per steady step | 11 | 0 |
+| Stream waits per steady step | 5 | 2 |
+
+The four paired request savings were 10.4, 10.4, 11.9 and 9.1 ms. The two traces ran after the unprofiled comparisons and each covered 125 steady steps. The number of graph launches and result copies remained 16 and three. The new path saved 86 microseconds before graph launch under tracing and 75 microseconds per generated token without tracing. The remaining traced difference of 178 microseconds relative to Fermion includes the new input kernel launch and some instrumentation overhead. It is not a direct estimate of recoverable time. Native also spent about 0.137 ms per token on the two slow boundary intervals in this request, averaged over 127 intervals.
+
+To compare builds, use `test_verify.py --score-digests` on both with the same inputs and compare the lines beginning with `digest`. The expanded cases use prompts of 5, 11, 12, 1, 8, 9, 10 and 16 tokens, with 12 generated tokens each. This checks the full score vectors, including cases where the selected token stays unchanged despite different scores.
+
+### Integrated comparison after both fixes
+
+The rebuilt base library, CUDA backend entry points, compact model loader, graph builder and kernels ran in the staged server. All six responses matched the reference native answers byte for byte. Generation uses 127 intervals per response and prompt throughput uses time to first content. Drafting and the separate RAM prompt store were off. In-slot checkpoints remained on. Context capacity was 101,376 on both sides. The previous native and Fermion columns use their earlier unprofiled results. The 8k native values are medians of three fresh requests. Each other measurement was a single request.
+
+| Prompt | Previous native generation | New native generation | Fermion generation | New native prompt | Fermion prompt | New native request in s | Fermion request in s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 257 | 49.09 | 50.08 | 51.54 | 323 | 272 | 3.332 | 3.405 |
+| 2k | 47.77 | 48.76 | 50.11 | 979 | 1020 | 4.709 | 4.551 |
+| 8k | 47.09 | 47.53 | 49.15 | 1162 | 1159 | 9.605 | 9.546 |
+| 32k | | 44.08 | | 1139 | | 31.126 | |
+
+Throughput is in tokens per second. The short case includes first-use setup. Only traced Fermion data was collected at 32k, so there is no clean comparison there. At 8k the mean latency difference from Fermion fell from 0.890 to 0.692 ms per generated token. The first and last native intervals added 0.138 ms on average, leaving a steady difference of about 0.554 ms. The last interval crossed position 8,192. This is specific to prompt and response length. The 178 microseconds of traced host difference above cannot be added to GPU estimates as an independent cost.
+
+The initial mixed-library test process crashed during teardown. The existing CUDA library created cuBLAS handles with version 12 and the first rebuilt module referenced version 13 for destruction. Relinking the module against cuBLAS 12 and cuBLASLt 12 resolved the crash. The verifier then exited normally under the debugger, with 96 identical reference score vectors and 768 successful rollback comparisons. The earlier failed process was excluded from performance results. For staged builds, match the cuBLAS major version across all modules sharing handles.
+
+### Where the remaining time goes on RTX 3060
+
+The comparison uses fresh inventory prompts, one slot, a 101,376-token capacity, 4-bit global KV, temperature zero, no thinking and no drafting. Native uses the staged compact controller, integer experts, packed inputs, GPU sampling and in-slot checkpoints. The separate host prompt store was off. The two servers count the prompt differently by one token. All twelve replies returned the requested identifier with zero reported prefix hits. The generated explanations differ. The measurements below are individual client runs without CUDA tracing.
+
+| Prompt lengths, native / Fermion | Output limit | Prompt tokens/s, native / Fermion | Generated tokens/s, native / Fermion | Total seconds, native / Fermion |
+|---|---:|---:|---:|---:|
+| 257 / 256 | 128 | 311 / 267 | 49.82 / 51.64 | 3.377 / 3.420 |
+| 8066 / 8065 | 128 | 1158 / 1153 | 47.42 / 49.24 | 9.647 / 9.572 |
+| 8176 / 8175 | 128 | 1163 / 1165 | 47.52 / 49.24 | 9.702 / 9.597 |
+| 7854 / 7853 | 512 | 1155 / 1155 | 47.70 / 49.36 | 17.512 / 17.171 |
+| 8368 / 8367 | 128 | 1144 / 1143 | 47.51 / 49.25 | 9.988 / 9.898 |
+| 32163 / 32162 | 256 | 1138 / 1091 | 44.07 / 45.64 | 34.044 / 35.055 |
+
+Prompt rate includes time to first content. Generation uses the reported completion count minus one divided by time from first to last content. In the 512-token case Fermion stopped at 511 reported tokens with 510 content events. The interval comparison uses the first 509 intervals common to both streams. The shortest prompt includes first use. At 32k native reached first content 1.210 s earlier and returned the complete request 1.010 s earlier.
+
+| Native excess, ms per streamed interval | Overall | Ordinary steps | First step and cache size changes | Following steps |
+|---|---:|---:|---:|---:|
+| 8066 | 0.780 | 0.649 | 0.126 | 0.004 |
+| 8176 | 0.738 | 0.595 | 0.133 | 0.010 |
+| 7854 | 0.667 | 0.615 | 0.048 | 0.004 |
+| 8368 | 0.742 | 0.604 | 0.127 | 0.011 |
+| 32163 | 0.779 | 0.704 | 0.070 | 0.006 |
+
+For the last two columns, subtract the mean ordinary difference from each affected interval and divide the sum by the full comparison length. A separate native run recorded CUDA events and CPU timers. At 8066 it measured 124 replays, two direct steps and one capture with 16 executable updates. The first step and position 8192 took 29.15 ms each on average against 20.88 ms for a replay. Time before submission rose from 0.196 to 7.144 ms. Of the latter, 1.55 ms elapsed from decode entry to scheduler allocation, 4.04 ms inside graph splitting and allocation, and 1.38 ms inside the CUDA backend before issue. The GPU span rose from 20.66 to 21.97 ms. Host submission overlaps that span. A 5.33 ms capture submission on the following step increased the interval by only 0.75 ms.
+
+The global cache rounds the used length up to 256. The mask and relative position shapes participate in the graph reuse check. At 7854 the native run switched to direct execution at the beginning and again at positions 7936 and 8192. The local attention length stayed at 3072. Reusing the graph requires valid shapes and addresses for every input. Enlarging the padded length can change the reduction order and the visible cache after restore.
+
+**Steady GPU comparison.** Whole-graph traces at the same capacity cover the interval from first graph start to completion of the final result copy. The native trace uses 123 interior replays and the earlier Fermion trace uses 125. This includes token selection even though Fermion does it outside the graph.
+
+| Time per step in ms | Native | Fermion | Difference |
+|---|---:|---:|---:|
+| Inside the execution graphs | 20.627 | 20.184 | +0.442 |
+| Between graphs | 0.055 | 0 | +0.055 |
+| End of last graph through last result copy | 0.013 | 0.027 | -0.014 |
+| Full span | 20.694 | 20.211 | +0.483 |
+
+For the 8066 case, the 0.780 ms gap includes about 0.130 ms for unusual steps and an estimated 0.483 ms in this GPU span. That leaves about 0.166 ms outside the estimate. The residual includes host scheduling, run variation and profiler bias. The native event run measured an ordinary interval of 20.875 ms against 20.958 ms in the untraced run. That variation alone is half the residual. Native timers measured 70 microseconds before decode, 57 for graph preparation, 12 for inputs, 25 for scheduling and 33 for dispatch. Dispatch included 28 microseconds scanning for custom capture resources, even on replay. The 64 microseconds submitting graphs overlap GPU work.
+
+Individual kernel traces are a second view of the same work. The Fermion kernel trace used a larger capacity, so use the differences to rank targets. The native trace counted 1397 kernel calls per token against 1059. Differences in operation grouping make individual labels approximate.
+
+| Active GPU work in ms per token | Native | Fermion | Difference |
+|---|---:|---:|---:|
+| Local attention | 0.896 | 0.767 | +0.130 |
+| Global attention and cache writes | 0.716 | 0.654 | +0.062 |
+| Projections and vocabulary | 10.602 | 10.494 | +0.108 |
+| Controller | 0.914 | 0.861 | +0.053 |
+| Experts and routing | 6.472 | 6.478 | -0.006 |
+| Preparation and depth mixing | 1.110 | 1.130 | -0.020 |
+| Explicit copies including device copies | 0.008 | 0.011 | -0.003 |
+| Other operations and overlap adjustment | 0.085 | -0.006 | +0.091 |
+| Active time after removing overlap | 20.804 | 20.388 | +0.416 |
+
+**PCIe and power.** Both servers ran at Gen3 x1. The native 8k trace had no explicit host uploads during generation, three four-byte result copies per step and one 800,232-byte copy within GPU memory. Fermion transferred four bytes in each direction per step. The native GPU still receives commands and by-value inputs. During eight repeated 8k requests, median device receive and transmit rates were about 18 to 19 and 7 MB/s respectively during generation. The first 8k prompt after startup peaked above 830 MB/s received. The next eight fresh requests averaged 18 to 20 MB/s received during prompt processing. Only 8.63 MB of explicit CUDA uploads taking 11 ms appeared in the first 8k prompt trace. Link counters include all device traffic. They cannot identify what caused the initial bursts or how much time overlapped other work.
+
+At 8066 and 8065, generation power averaged 162 and 137 W. The memory controller reported busy time of 81.6% and 82.0%. Memory clocks were both 7301 MHz. At 32k the corresponding power was 169 and 139 W and the core clocks averaged 1816 and 1845 MHz. Across eight additional 8k generation runs, 2 of 106 samples flagged the software power cap. None flagged thermal throttling or hardware slowdown. These readings were taken about 200 ms apart and can miss brief events. Memory busy time does not measure bytes moved. No hardware counters for DRAM bytes, cache hit rates or warp stalls were available to this user.
+
+**Two checks against misleading improvements.** Reducing the sampler list to temperature alone saved about 35 microseconds of traced work after the vocabulary projection. The full vocabulary maximum uses one CUDA block per row. The two maximum searches together cost 43 microseconds. The complete default and shortened paths took about 103 and 68 microseconds after the projection, including copies. One warmup followed by eight fresh requests in ABBA BAAB order returned identical text. Mean generation was 47.40 versus 47.32 tokens/s. The shorter chain also bypasses filters, so these results do not justify a default change.
+
+The main local attention kernel took 0.838 ms across 40 layers against 0.654 ms in Fermion. Its combine step saved 0.055 ms relative to Fermion. Both main kernels used 128 threads per block. Native used 151 registers per thread against 128 in Fermion. An isolated build requesting four resident blocks per multiprocessor compiled to 128 registers with zero spills. The scheduler then used 4, 9 and 9 cache splits instead of 3, 7 and 7 for 512, 2048 and 3072 keys. This changed 43,147 of 64,512 values, with maximum absolute error 2.98e-8. Keeping the original split counts restored all bytes. A 96-register version spilled 12 bytes of stores and 8 bytes of loads per thread according to the compiler.
+
+| Keys | Original 151 registers, microseconds | 128 registers with original splits, microseconds |
+|---|---:|---:|
+| 512 | 11.33 | 11.50 |
+| 2048 | 21.13 | 19.94 |
+| 3072 | 21.31 | 20.72 |
+
+Each entry is the median of six window medians, with 100 timed launches per window. The separate fully masked case was included in correctness checks. The 3072-key difference projects to about 0.024 ms across 40 layers. This is a standalone estimate. The smaller case slowed down. These experiments left the server defaults and checkpoint behavior unchanged.
+
+### CUDA graph replay and capture on RTX 3060
+
+The earlier one-graph result combined two different costs. In the original three 8k runs per configuration, the median of the per-request mean CPU launch times dropped from 55 to 11 microseconds with one graph. The corresponding time from the final launch returning to synchronization completing rose from 21.251 to 21.275 ms. Median steady periods were 21.594 and 21.580 ms. The capture step rose from 22.131 to 26.752 ms. With one graph, all capture and update work must finish before the GPU can start. Most of the extra CPU launches with 16 graphs run while the GPU is busy.
+
+A second experiment used the compact controller and packed inputs above. The server changed policy only between fresh requests. CUDA events measured the span from just before replay or capture to the end of execution. Host timers measured how long submission took within that span. The table uses medians at 8176 prompt tokens with 128 generated tokens. It excludes warmup, requests overlapping compilation, and new graph instantiations for the update measurements. Each remaining policy has at least 123 replays but only one to four updates. Treat small differences as estimates.
+
+| Policy | CPU submission, us | GPU replay, ms | First launch submitted during update, ms | Update through GPU completion, ms |
+|---|---:|---:|---:|---:|
+| 16 graphs, target 512 nodes each | 65.1 | 20.666 | 0.534 | 21.315 |
+| One whole graph | 17.8 | 20.638 | 5.393 | 26.019 |
+| Four graphs, target 2048 nodes each | 27.3 | 20.630 | 1.523 | 22.164 |
+| Three graphs, target 512 then 1536 then the remaining nodes | 24.4 | 20.631 | 0.528 | 21.155 |
+
+With 7854 prompt tokens and 512 generated tokens, two alternating pairs gave 47.60 tokens/s for 16 graphs and 47.51 for one. The median GPU replay difference favored one graph by 0.012 ms. Its update took 4.90 ms longer. In these requests the server captured three times, including after crossing positions 7936 and 8192. The single graph would need about 400 ordinary replays per update to cover that cost at the observed rate, while a cache size change occurs every 256 positions. This estimate depends on context, driver and host.
+
+**Integrated comparison.** A separate server ran without CUDA events or activity tracing. Every request used the same staged modules and a fresh prompt, with no draft and no prefix hits. A test selector changed policy before capture. The candidate kept the first 512-node chunk, aimed for 1536 more nodes in the second and captured the remainder together. Existing limits on cuts through fused nodes, concurrent streams and asynchronous operations still apply. The other change skips a search for custom callbacks when replaying an existing graph. That search cost about 26 microseconds on the 7891-node graph. During capture or direct evaluation it can stop after finding a callback with a release handler.
+
+One warmup preceded eight requests in ABBA BAAB order. Each request had 8066 prompt tokens and 128 generated tokens. These are arithmetic means.
+
+| Metric | Original 16 graphs | Three graphs and scan skipped |
+|---|---:|---:|
+| Prompt tokens/s | 1160.75 | 1161.66 |
+| Generated tokens/s | 47.425 | 47.660 |
+| Mean interval in ms | 21.086 | 20.982 |
+| Median interval within each request in ms | 20.897 | 20.820 |
+| Complete request in seconds | 9.6273 | 9.6087 |
+
+The four paired request savings were 12.1, 35.9, 6.4 and 20.1 ms. The two largest gains included more CPU scheduling delays on the baseline. The other two pairs saved 58 and 67 microseconds per generated token. The median interval within each request fell by 69 to 81 microseconds in all pairs. The sample is small. A change of policy can also force graph instantiation on the first step after a switch.
+
+At 8176 prompt tokens, the first generated step and position 8192 both have a following capture. Repeating the original comparison in ABBA order on this prompt gave 47.408 tokens/s for 16 graphs versus 47.204 for one. The one-graph version had a 16 microsecond advantage in the mean of within-request median intervals, yet increased mean request time by 8.4 ms.
+
+Keeping the scan optimization in both builds isolated the remaining difference. In two further pairs at 8176, 16 graphs averaged 47.572 tokens/s and three averaged 47.557. The three-graph schedule reduced the median content interval by 19 and 15 microseconds, but that did not produce a repeatable full-request gain. The principal reason to use three here is lower CPU submission time while preserving early GPU execution. Fewer launches alone do not account for the overall 8k gain.
+
+The three-chunk default is limited to SM86 with a capture-capable custom callback processing one row of width 2304. An explicit `GGML_CUDA_GRAPH_CHUNK_SIZE` overrides it. Set it to 512 to keep the previous chunk size with the scan optimization, or 0 to capture the whole graph. Replay skips the callback scan regardless of chunk size. No cache lengths, input buffers, checkpoints or arithmetic changed.
+
+For a new timing comparison, use `bench_long.py URL --fresh-only 8100 --intervals`. Compare with `--fresh-only 8000`. The latter reaches the cache boundary at the final interval and misses the following capture cost. The new `content_intervals_ms` array reports gaps between streamed content events. Check its length against the reported completion count minus one before assigning events to individual tokens. Stream buffering can distort an individual interval.
+
+**Tracing bias.** A separate CUDA activity trace counted 16, 1, 3, 1 and 16 graphs in successive fresh requests. The median time between completion of the last result copy and the next graph start was 0.367 and 0.377 ms in the two 16-graph runs, 0.724 and 0.755 ms in the one-graph runs, and 0.368 ms with three graphs. The gap between graphs within one step was 0.060 to 0.067 ms with 16 and 0.005 ms with three. These are measurements under tracing. Without tracing, the ordinary step means were 20.930 ms for 16 graphs and 20.935 ms for one in the 8176 comparison. Adding the profiled spaces between graphs to the measured host launch time would overstate what fewer launches can save.
+
+**Correctness.** All 41 streamed responses across the event, timing and tracing runs matched the earlier native text byte for byte. The separately compiled default implementation reproduced the 96 original serial score vectors and passed 960 batched prediction and rollback comparisons with widths 2 through 9. Two extra prompts of lengths 249 and 505 crossed cache boundaries during the 12 generated steps. The extra cases compare against serial execution within the new build.
+
+### Decode power and cache experiments on the RTX 3060
+
+Set `GGML_CUDA_INKLING_LOW_POWER=1` before starting the process to use one warp per output row instead of eight for selected single-token BF16 products on SM86. The default retains the faster schedule. The alternative reads eight weights at once per lane, keeps the same summation order and removes the barrier between warps. It requires contiguous tensors and 16-byte aligned inputs. The grouped projections use 44 registers per thread instead of 26. The vocabulary and output products use 44 and 43 respectively. The compiler reported no spills. No precision, cache, checkpoint or transfer settings change.
+
+**Fresh requests.** These runs used the three-graph schedule, one slot at capacity 101376, no drafting, no separate host prompt store and in-slot checkpoints enabled. A test selector changed kernels in the same process. Each number is the mean for that variant, excluding the warmup. The 8k tests bracketed the changes with baseline requests. The 32k comparison used one request per variant. Prompt rate includes time to first content.
+
+| Prompt + output | Schedule | Runs | Prompt tokens/s | Generated tokens/s | GPU W during generation | Request s |
+|---|---|---:|---:|---:|---:|---:|
+| 8066 + 128 | Default | 4 | 1159.4 | 47.710 | 166.9 | 9.619 |
+| 8066 + 128 | Low power | 3 | 1158.7 | 47.552 | 151.8 | 9.632 |
+| 7854 + 512 | Default | 2 | 1154.5 | 47.798 | 168.0 | 17.494 |
+| 7854 + 512 | Low power | 2 | 1154.3 | 47.687 | 152.1 | 17.520 |
+| 32163 + 256 | Default | 1 | 1136.9 | 44.283 | 169.0 | 34.051 |
+| 32163 + 256 | Low power | 1 | 1136.5 | 44.235 | 157.4 | 34.065 |
+
+NVML power samples taken about 100 ms apart exclude the first 1.04 s and last 80 ms of generation. For the 512-token runs the independent cumulative energy reading gave lower absolute values, equivalent to 149.5 and 136.5 W. Both methods show about 9% savings. These are GPU estimates. Earlier Fermion results used the sampled power method and a separate process. The closest long run was 7853 + 511 at 49.36 tokens/s and 137.2 W. The 32k run was 45.64 tokens/s and 141.5 W.
+
+In the 512-token runs the power cap flag appeared in 35% of default samples and none of the low-power samples. Both averaged 1837 MHz core and 7301 MHz memory. At 32k the flag dropped from 100% to zero and the core rose from 1829 to 1837 MHz. Removing this limit did not speed up generation. Prompt power was about 160 W in both 512-token configurations.
+
+In separate 8066-token tests, switching only grouped projections, only vocabulary or only output products gave 159.9, 162.1 and 163.8 W respectively. A CUDA activity trace confirmed all three switches. Total time in the projection and matrix-vector kernels rose from 10.600 to 10.649 ms per token. The 48 output products accounted for 0.018 ms of that increase. The 512-token client measurement also increased by 0.049 ms per interval. The trace has its own overhead.
+
+**Cache controls.** A synthetic 65536 by 2304 BF16 matrix streamed 340.8 and 340.5 GB/s of useful weights with the two schedules at the same clock. A separate 8600-row test took about 117.6 microseconds with either schedule. Bypassing the first-level cache did not improve it. Reusing only 128 unique rows (576 KiB) reduced the times to 54.3 and 40.6 microseconds. The real 37.8 MiB matrix exceeds the 2.25 MiB second-level cache. These are useful bytes divided by time. Hardware counters for DRAM traffic and cache hits were restricted.
+
+The global attention test ran the single-token kernel on synthetic data with 1025 bias bins. The current row contains 512 bytes of indices and 16 bytes of scales. Every second row starts 16 bytes into a 32-byte sector. The repeat run below reports medians of four timing windows in microseconds per layer. Each alternative produced identical partial sums.
+
+| Positions | Current | Separate scales by token | Separate scales by head | Both arrays by head |
+|---:|---:|---:|---:|---:|
+| 8192 | 82.29 | 83.13 | 82.27 | 81.13 |
+| 32768 | 279.76 | 276.00 | 272.76 | 272.93 |
+| 99840 | 818.90 | 806.67 | 798.23 | 797.62 |
+
+Across eight layers the scale-by-head difference projects to less than 0.001, 0.056 and 0.165 ms per token. The first run gave 0.008, 0.055 and 0.160 ms. These estimates omit cache writes, restores and all other kernels. Repeating identical data over just 128 physical rows instead of the full 8192 rows cut the same arithmetic from 81.89 to 76.46 microseconds in a separate control. Three alternative lookup methods using scalar shared memory or warp shuffles were slower. The cache format is unchanged.
+
+**Checks.** All 27 fresh requests including warmup and tracing reproduced the earlier native text. The separately compiled opt-in path matched 96 reference score vectors byte for byte and passed 960 batched prediction and rollback checks. The two extra boundary cases used the new serial path as their reference.
+
+**Where the remaining time goes.** The 7854 and 7853 prompts had 509 comparable streamed intervals. Dividing by the same event count gives 20.922 ms native and 20.299 ms Fermion. Of the 0.622 ms difference, 0.565 ms came from ordinary intervals and 0.057 ms from the first interval, cache boundaries and their immediate successors. This partitions the client times by position. The earlier 49.36 Fermion figure uses the reported completion count, one more than its number of streamed events. The matched rate is 49.26 tokens/s.
+
+The default native trace spent 5.772 ms per token on input projections against 5.696 ms in the earlier larger-capacity Fermion trace. Native used 29 full groups averaging 118.78 microseconds, 19 split groups averaging 120.35 microseconds and 16 small 32-row products totaling 40.75 microseconds. Fermion used 40 groups of 8600 rows averaging 118.58 microseconds and eight of 8664 rows averaging 119.14 microseconds. The two full groups have almost identical time per row. The excess is concentrated in the splits and small products. Pooling them requires keeping the input to each product alive until its last read. A split currently prevents overwriting a key input. Output projection time was 2.123 vs 2.091 ms and vocabulary time 2.705 vs 2.706 ms. These are parts of the steady GPU work and must not be added to the client gap.
+
+**Input width control.** The one-warp test used identical BF16-representable values stored as either F32 or BF16. It did not time packing. Across two runs per width in ABBA order, the 8600-row product took 117.65 vs 117.64 microseconds and the 65536-row stream reached 340.5 vs 340.7 GB/s of useful weights. For 2304 rows of width 3072 the time fell from 43.85 to 43.44 microseconds. Across 48 products that projects to 0.019 ms per token before packing costs. All test rows matched. This does not establish that rounding arbitrary native F32 activations is safe.
+
+### Projection lifetimes and local attention on the RTX 3060
+
+An address trace found 19 cases where the V output reused part of the K input. In 15 cases they started at the same address. In four the output started 256 bytes before the input. The original split kept the two products in order. The CUDA allocator now holds the input vectors through the final output of the group. The launch still checks the allocated ranges and can split or fall back. The two 32-row convolution products use the K and V inputs of full attention. They now follow the other six projections in the single-token graph so the CUDA backend can compute all eight in one launch. No tensor copies or host transfers are needed.
+
+For indexed FP16 attention on SM86, the single-query kernel with 24 query heads, eight KV heads and 2048 to 3072 keys now requests four resident blocks per multiprocessor. It still uses the occupancy of the original kernel to choose the number of splits. This preserves the summation order. The compiler used 128 registers instead of 151 and reported no spills. The grouped projections still use 26 registers in the default path and 44 with the optional low-power schedule.
+
+**Traces.** The previous trace had 29 whole groups, 19 split groups and 16 small products per token. The new trace had 40 groups of 8600 rows and eight of 8664 rows. Kernel launches fell from 1397 to 1362. Input projections went from 5.772 to 5.698 ms per token. The earlier Fermion trace gave 5.696 ms at a different context capacity. Local attention alone fell from 0.830 to 0.784 ms within the new trace, while its combine step rose from 0.058 to 0.082 ms. The two steps together saved about 0.021 ms. Tracing affects latency.
+
+**Untraced measurements.** The same process alternated settings before each fresh prompt. The baseline uses the new graph order with storage reuse, separate 32-row products and the original attention kernel. In a separate baseline process with the previous graph order, two 8066-token requests averaged 47.78 tokens/s. All runs used the three-graph schedule, no prefix hits, no draft, no separate host prompt store and the existing in-slot checkpoints.
+
+| Prompt + output | Variant | Runs | Prompt tokens/s | Generated tokens/s | GPU W during generation | Request s |
+|---|---|---:|---:|---:|---:|---:|
+| 8066 + 128 | Baseline | 4 | 1159.0 | 47.782 | 167.0 | 9.6176 |
+| 8066 + 128 | Hold inputs | 2 | 1157.9 | 47.797 | 166.3 | 9.6236 |
+| 8066 + 128 | Hold inputs and group all products | 2 | 1157.8 | 47.794 | 166.7 | 9.6244 |
+| 8066 + 128 | Both changes plus local attention | 4 | 1157.5 | 48.013 | 167.8 | 9.6138 |
+| 7854 + 512 | Baseline | 2 | 1152.8 | 47.860 | 168.4 | 17.4904 |
+| 7854 + 512 | All changes | 2 | 1150.9 | 48.058 | 168.6 | 17.4578 |
+
+The mean of median ordinary intervals in the first four rows was 20.782, 20.757, 20.729 and 20.679 ms. The two projection-only variants had larger outliers. On the longer requests, generation saved 44 ms but time to first content increased by 11 ms. The two pairs saved 22.8 and 42.4 ms overall. The first 509 intervals common to both servers left a gap of 0.509 ms per token to Fermion, including 0.061 ms from the first step, cache boundaries and their immediate successors.
+
+**Checks and remaining differences.** All 32 fresh native responses across the baseline, trace, alternating tests and separately compiled final modules matched the previous native text byte for byte. The final modules reproduced all 96 reference score vectors and passed 960 prediction and rollback checks. The verifier still used 163.1722 MiB of GPU compute buffers and 10.0489 MiB on the host. A standalone test of 21 local windows reproduced 64512 floats exactly, including masked, wrapped and shuffled cases. The extended fusion test compared both normal and low-power modes against the previous backend. All 22161120 output bytes matched for each. The low-power option remains off by default.
+
+The separately compiled modules reached 48.08 generated tokens/s at 7854 + 512. A single 32163 + 256 request reached 1137 prompt and 44.33 generated tokens/s in 34.035 s. Earlier Fermion results were 1091 and 45.64 tokens/s in 35.055 s. The prompt processing advantage already existed before these changes. Neither single run isolates the effect at 32k.
+
+In a separate diagnostic at 8066 + 128, the client requested only the temperature sampler at temperature zero. In two pairs the mean of the median ordinary intervals fell from 20.694 to 20.664 ms. The average including all intervals fell by only 0.012 ms. One simplified run had an interior interval of 24.994 ms. Removing other samplers could affect token selection when penalties or filters matter. The sampler configuration is unchanged.
+
+With the new kernels, traced local attention including its merge still cost about 0.100 ms per token more than the earlier Fermion trace. Global attention and cache writes cost about 0.060 ms more. Active GPU time after removing overlap was 20.660 versus 20.388 ms. The two traces used different capacities. They cannot explain every part of the untraced gap or measure host time by subtraction.
+
+### Grouping Q, K and V controllers and preparing local attention on SM86
+
+With a single token, the three independent controllers each compute a rank-64 gate, apply the gate and normalize 2304 values. One grid dimension now selects the branch at each of those three stages. The original graph reuses a single gate address and can overwrite an input with the last result. The grouped kernels instead use 28,416 bytes of temporary GPU pool storage for all gates and rows. They finish reading all inputs before writing any normalized result. The single feed-forward controller retains its own path.
+
+The local attention kernel updates the four-tap histories and writes normalized keys and values directly into the existing FP16 cache. One block loads all 128 channels of each head, then one warp reduces them in the original order. Each position weight load serves four heads. An earlier version that had one warp load a whole head took 4.64 microseconds per layer in a standalone test, versus 4.48 for the original two kernels. A block per head took 3.39 and sharing weights brought it to 2.72. The final controller and local kernels used at most 40 registers per thread, with no compiler-reported spills.
+
+**Integrated tests on the RTX 3060.** The server used the existing three-graph policy, one slot at capacity 101376, 4-bit global KV, integer expert products, temperature zero, ordinary in-slot checkpoints and no separate host prompt cache. Drafting was off. The test switched paths before each fresh prompt. Prompt speed uses client time to first content. Generation uses all 127 intervals for the shorter responses and the first 509 intervals common to both servers for the longer ones. Each native entry averages two requests, ordered ABCCBA for 128 outputs and ACCA for 512. The Fermion measurements came from a separate earlier run with one fewer input token and 510 content events on the longer request.
+
+| Prompt + requested output | Path | Prompt tokens/s | Generated tokens/s | Request s |
+|---|---|---:|---:|---:|
+| 8066 + 128 | A, previous build | 1163.1 | 48.05 | 9.579 |
+| 8066 + 128 | B, group controllers | 1163.6 | 48.53 | 9.549 |
+| 8066 + 128 | C, both changes | 1163.9 | 48.67 | 9.540 |
+| 8065 + 128 | Fermion | 1153.3 | 49.24 | 9.572 |
+| 7854 + 512 | A, previous build | 1159.7 | 47.98 | 17.423 |
+| 7854 + 512 | C, both changes | 1161.2 | 48.73 | 17.250 |
+| 7853 + 512 | Fermion | 1155.3 | 49.26 | 17.170 |
+
+For the longer responses, the baseline interval means were 20.766 and 20.918 ms, versus 20.495 and 20.545 ms with both changes. The remaining gap to the earlier Fermion run was 0.221 ms per token. Mean sampled board power during generation after the first 0.3 s was 164.6 versus 167.2 W. Both runs peaked at 11186 MiB in that window. Temperature and clock changes can affect this small sample.
+
+In separate 8066-token traces, the kernel count fell from 1362 to 1218 to 1184 per token. Controller work plus weighted normalization fell from 1.109 to 0.886 ms. Local preparation fell from 0.196 to 0.135 ms. The union of active GPU intervals fell from 20.630 to 20.384 ms. Explicit host transfers remained three 4-byte result copies per token. Transfers embedded in graph commands are outside this count.
+
+**All 40 local layers.** The trace above still used the fallback in six layers. An earlier address dump showed six cases where the 3072-element query output overlapped the 384 position features. The last change keeps the feature projection live through the query store. The runtime still checks addresses before fusion. A separate ABBA test with the controller grouping always active measured 48.53 generated tokens/s with original local preparation and 48.77 with the fused preparation plus the allocation dependency. All local pairs took the fused path in the latter setting. The two comparisons ran at different clocks and do not isolate the small incremental effect of the allocation dependency.
+
+**Cache behavior.** The extension request reused 8062 tokens from an 8066-token inventory prompt and changed the requested identifier. Time to first content was 1.180 s before and 1.179 s after the changes. Recomputing the whole extended prompt took 7.897 and 7.876 s. Both modes returned the new identifier. The explanation differed between cached and freshly processed prompts after 186 characters, including on the previous build. For each mode the previous and optimized text matched byte for byte.
+
+**Final modules.** Removing the test switches and enabling both changes with the allocation dependency gave 48.86 and 48.73 generated tokens/s for 7854 + 512. The mean interval across the first 509 intervals in each run was 20.495 ms, versus 20.299 ms in Fermion. The remaining difference was 0.195 ms per token. Mean prompt speed was 1157.4 tokens/s, with 166.0 W of sampled board power during generation and a sampled peak of 11184 MiB. The two requests finished in 17.249 and 17.269 s. A separate 8066 + 128 request took 9.522 s and generated 48.69 tokens/s. These final numbers are a separate process check, so the alternating tests above are preferable for attributing gains.
+
+Both versions of the allocation policy passed 960 prediction and partial rollback checks and reproduced all 120 previous serial score digests. The expanded standalone test compared 44,426,944 bytes per run against the previous backend, with identical results in normal and low-power modes. All 27 fresh inventory responses at the three original prompt lengths matched the previous native text, excluding the extension requests described above.
+
+### Attention output and history update on the RTX 3060
+
+For one token, the attention output matrix produces 2304 values. Two warps compute each value from 3072 input elements and preserve the original summation order. One thread combines the value with its three previous samples, writes the result and shifts the history. This removes one launch in each of 48 layers. The SM86 path requires contiguous aligned inputs and a single history slot. The original operations still run for batched inputs, extra consumers, exposed intermediates or unsafe memory overlap. Checkpoint storage and the position of the state update are unchanged.
+
+**Matched measurements.** The server used 7854 prompt tokens, 512 requested outputs, no drafting, 4-bit global KV, a capacity of 101376 and normal in-slot checkpoints. A was the previous build. B used two warps per output. D used one. Two processes tested ABDDBA and BAAB after a warmup. Generation uses the first 509 intervals common to the earlier Fermion run. Board power uses samples from 1.04 seconds after first content to 80 ms before last content. Prompt speed includes time to first content.
+
+| Path | Requests | Prompt tokens/s | Generated tokens/s | GPU W | J/generated token | Request s |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 4 | 1147.5 | 48.78 | 167.9 | 3.44 | 17.320 |
+| B | 4 | 1147.1 | 48.89 | 165.7 | 3.39 | 17.299 |
+| D | 2 | 1148.2 | 48.66 | 165.6 | 3.40 | 17.343 |
+
+B saved 1, 58, 77 and 47 microseconds per token in the four paired comparisons. Clock and temperature varied. Average core clocks were 1833 MHz for A and 1838 MHz for B. Sampled peak usage during generation was 11184 MiB in both. The small timing difference includes the effects of power limits.
+
+**Following operation.** In separate 8066-token traces, the projection and history update took 2205, 2143 and 2139 microseconds per token for A, B and D. Including the next operation gave 2341, 2287 and 2317. D gave up about 41 microseconds of its gain in the next operation. A synthetic test that alternated the consumer input between the projection result and an independent vector did not reproduce the earlier 0.7 microsecond penalty per layer. Bypassing L1 for the weights also had little effect on consumer time. These controls do not establish the cause. The trace showed three explicit four-byte device-to-host copies per step as before.
+
+**Expert power.** Four isolated runs with real weights and synthetic inputs replayed 48 expert calls in 6.50 to 6.57 ms. Power averaged 169 W and the power limit was active throughout the steady samples. This is a separate workload. It does not measure the expert share of the difference from Fermion.
+
+**Validation.** The final kernels used 44 registers per thread, 64 bytes of shared memory per block and no compiler-reported spills. Both residual variants compiled to the same GPU instructions as B. The standalone subgraph tests compared results and history byte for byte with the previous build. The final module matched all 120 reference score vectors and passed 960 prediction and partial rollback checks.

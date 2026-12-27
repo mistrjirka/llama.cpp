@@ -313,7 +313,17 @@ ggml_tensor * llama_model_inkling2::graph::control(ggml_tensor * cur, ggml_tenso
     // cur and message as two rows of one rms_norm, then side by side: [norm(cur); norm(message)]
     ggml_tensor * gate = ggml_concat(ctx0, rows(cur), rows(message), 1);
     gate = ggml_reshape_2d(ctx0, ggml_rms_norm(ctx0, gate, 1e-6f), 2*n_embd, n_tokens);
-    gate = build_lora_mm(loop.ctrl_down[ctrl], gate);
+    ggml_tensor * down = loop.ctrl_down[ctrl];
+    // Match the fused controller's batch limit. A nine-token prefill
+    // uses the ordinary F32 product, unlike nine single-row verifier outputs.
+    if (down->type == GGML_TYPE_BF16 && loop.ctrl_gain[ctrl]->type == GGML_TYPE_F32 &&
+            static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(0)) {
+        const bool verify_nine = n_tokens == 9 && model.neutrino_draft_taps && n_outputs == n_tokens;
+        if (n_tokens > 8 && !verify_nine) {
+            down = ggml_cast(ctx0, down, GGML_TYPE_F32);
+        }
+    }
+    gate = build_lora_mm(down, gate);
 
     ggml_tensor * gain   = ggml_tanh(ctx0, build_lora_mm(loop.ctrl_gain[ctrl],   gate));
     ggml_tensor * forget = ggml_tanh(ctx0, build_lora_mm(loop.ctrl_forget[ctrl], gate));
@@ -411,7 +421,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
         ggml_tensor * sink_proj = build_lora_mm(layer.attn_sink_proj, inputs[0]);
         ggml_tensor * gate = n2_bf16(build_lora_mm(layer.wqkv_gate, inputs[0]),8);
 
-        // Schedule the six independent projections together for native single-token decode.
+        ggml_tensor * k_conv = is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_k_conv_proj, inputs[1]),4);
+        ggml_tensor * v_conv = is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_v_conv_proj, inputs[2]),4);
+        // Full attention has two more independent products for the short convolutions.
         if (n_tokens == 1 && static_cast<const llama_model_inkling2 &>(model).get_compact_moe_layer(0)) {
             for (auto * input : inputs) {
                 ggml_build_forward_expand(gf, input);
@@ -419,11 +431,13 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
             for (auto * proj : { Qcur, gate, k_proj, v_proj, Rcur, sink_proj }) {
                 ggml_build_forward_expand(gf, proj);
             }
+            if (!is_swa) {
+                ggml_build_forward_expand(gf, k_conv);
+                ggml_build_forward_expand(gf, v_conv);
+            }
         }
-        ggml_tensor * Kcur = convolve(k_proj, layer.attn_k_conv,
-                is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_k_conv_proj, inputs[1]),4), state, history, recr, 0);
-        ggml_tensor * Vcur = convolve(v_proj, layer.attn_v_conv,
-                is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_v_conv_proj, inputs[2]),4), state, history, recr, n_embd_k_gqa);
+        ggml_tensor * Kcur = convolve(k_proj, layer.attn_k_conv, k_conv, state, history, recr, 0);
+        ggml_tensor * Vcur = convolve(v_proj, layer.attn_v_conv, v_conv, state, history, recr, n_embd_k_gqa);
         Kcur=n2_bf16(Kcur,4); Vcur=n2_bf16(Vcur,4);
 
         Qcur = clip(ggml_reshape_3d(ctx0, Qcur, n_embd_head, n_head,    n_tokens), layer.attn_q_clip, hparams.f_qk_clip);

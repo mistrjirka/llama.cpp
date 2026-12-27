@@ -3,6 +3,7 @@
 #include <cuda_runtime.h>
 #include <cmath>
 #include "n2-index.cuh"
+#include "select-routes.cuh"
 
 static __device__ __forceinline__ float bf16_rne(float f) {
  unsigned v=__float_as_uint(f);
@@ -39,10 +40,9 @@ static __device__ __forceinline__ void pack_rotated(const float (&v)[9], n2_quan
 }
 
 template<int H, bool compact, bool activate = false, bool pack = false>
-__global__ void rotate_kernel(const float * __restrict__ input,const float * __restrict__ signs,
- const float * __restrict__ q,float * __restrict__ output,int nt) {
- const int lane=threadIdx.x, row=blockIdx.x;
- if(row>=nt)return;
+static __device__ __forceinline__ void rotate_row(const float * __restrict__ input,const float * __restrict__ signs,
+ const float * __restrict__ q,float * __restrict__ output,int row) {
+ const int lane=threadIdx.x;
  __shared__ float cross[9][H];
  float x[9];
  #pragma unroll
@@ -98,6 +98,30 @@ __global__ void rotate_kernel(const float * __restrict__ input,const float * __r
  }
  if constexpr(pack) pack_rotated<H>(rotated, reinterpret_cast<n2_quant_input *>(output)[row]);
 }
+template<int H, bool compact, bool activate = false, bool pack = false>
+__global__ void rotate_kernel(const float * __restrict__ input,const float * __restrict__ signs,
+ const float * __restrict__ q,float * __restrict__ output,int nt) {
+ if (blockIdx.x < nt) rotate_row<H, compact, activate, pack>(input, signs, q, output, blockIdx.x);
+}
+
+// The ranking and the input transform are independent until the expert product.
+// Keep each in its own block so the transform can use block-wide barriers.
+static __global__ void route_rotate(const float * raw, const float * bias, int * ids, float * weights,
+                                    float scale, const float * input, const float * signs, const float * q, float * output) {
+    if (blockIdx.x == 0) {
+        n2::select_routes(raw, bias, ids, weights, 1, scale);
+    } else {
+        rotate_row<256, false, false, true>(input, signs, q, output, 0);
+    }
+}
+
+extern "C" int n2_route_rotate_int8(const float * raw, const float * bias, int * ids, float * weights, float scale,
+                                     const void * input, const void * signs, const void * q, void * output, void * stream) {
+    route_rotate<<<2, 256, 0, (cudaStream_t) stream>>>(raw, bias, ids, weights, scale, (const float *) input,
+        (const float *) signs, (const float *) q, (float *) output);
+    return int(cudaGetLastError());
+}
+
 extern "C" int original_trellis_rotate(const void *src,const void *sign,const void *q,void *dst,int h,int nt,void *stream){
  if(!src||!sign||!q||!dst||nt<=0)return -1;
  if(h==128)rotate_kernel<128,false><<<nt,128,0,(cudaStream_t)stream>>>((const float*)src,(const float*)sign,(const float*)q,(float*)dst,nt);

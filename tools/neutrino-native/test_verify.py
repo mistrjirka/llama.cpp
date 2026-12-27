@@ -1,6 +1,7 @@
 """Compare every target logit after batching and partial rollback. No draft model required."""
 import argparse
 import ctypes as C
+import hashlib
 import json
 from pathlib import Path
 
@@ -12,6 +13,8 @@ def main():
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--capacity", type=int, default=4096)
     parser.add_argument("--tokens", type=int, default=16)
+    parser.add_argument("--score-digests", action="store_true",
+                        help="Print a digest of every serial score vector for comparison across builds")
     args = parser.parse_args()
     if args.tokens < 10:
         parser.error("Use at least 10 tokens to test the largest batch and its successor")
@@ -67,6 +70,8 @@ def main():
             for _ in range(args.tokens):
                 tokens.append(evaluate(tokens[-1:])[0])
                 reference.append(scores(0))
+                if args.score_digests:
+                    print("digest", index, hashlib.sha256(reference[-1]).hexdigest(), flush=True)
                 keep(1)
             for width in range(2, 10):
                 if start(prompt) != tokens[0]:

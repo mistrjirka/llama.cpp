@@ -158,7 +158,7 @@ static Tensor transpose(Tensor t,bool flip=false){
  return out;
 }
 static std::vector<float> floats(Tensor t){t=as_f32(std::move(t));return copy_vec<float>(t.bytes.data(),t.bytes.size());}
-ModelData::ModelData(const std::string& original,const std::string& numeric):impl(new Impl(original,numeric)){
+ModelData::ModelData(const std::string& original,const std::string& numeric, bool compact_controller):impl(new Impl(original,numeric)){
  auto& w=impl->wire;auto& c=impl->numeric;auto cfg=c.hdr.at("coefficients").at("config");
  check(cfg["hidden_size"]==2304&&cfg["num_hidden_layers"]==24&&cfg["num_key_value_heads"]==8&&cfg["num_attention_heads"]==24&&cfg["head_dim"]==128&&cfg["vocab_size"]==200058,"unsupported architecture");
  route_scale=cfg["route_scale"];expert_codebook=c.array<float>("coeff:exp_cb");
@@ -203,7 +203,7 @@ ModelData::ModelData(const std::string& original,const std::string& numeric):imp
    put(b+"loop_msg_query.weight",std::move(slice),{4,C},true);
    for(auto pair:std::array<std::pair<const char*,const char*>,4>{{{"q","q"},{"k","k"},{"v","v"},{"mlp","ffn"}}}){
     std::string q=s+pair.first+"_message_gate.",y=b+"loop_"+pair.second+"_ctrl_";
-    put(y+"down.weight",take(q+"down_proj.weight"),{64,2*C},true);
+    put(y+"down.weight",take(q+"down_proj.weight"),{64,2*C},!compact_controller);
     put(y+"gain.weight",take(q+"message_gate_proj.weight"),{C,64},true);
     put(y+"forget.weight",take(q+"forget_gate_proj.weight"),{C,64},true);
    }

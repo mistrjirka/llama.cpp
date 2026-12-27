@@ -3023,6 +3023,38 @@ void ggml_cuda_fusion_add_alloc_deps(ggml_backend_cuda_context * cuda_ctx, ggml_
         ggml_cuda_gather_ssm_conv_state(cgraph, i, params);
         ggml_cuda_gather_gdn_prologue(cgraph, i, params);
     }
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+    if (ggml_cuda_info().devices[cuda_ctx->device].cc == GGML_CUDA_CC_AMPERE_GA10X) {
+        for (int i = 0; i + 5 < cgraph->n_nodes; ++i) {
+            ggml_tensor ** nodes = cgraph->nodes + i;
+            // Local decode computes the position bias and Q in parallel.
+            // Keep the 384 position features alive through the Q store.
+            // Otherwise a 3072-element Q output can reuse their storage.
+            if (i + 10 < cgraph->n_nodes && nodes[0]->op == GGML_OP_MUL &&
+                    nodes[0]->ne[0] == 16 && nodes[0]->ne[1] == 24 && ggml_is_matrix(nodes[0]) &&
+                    nodes[0]->src[0]->op == GGML_OP_RESHAPE && nodes[0]->src[0]->src[0]->op == GGML_OP_MUL_MAT &&
+                    nodes[1]->op == GGML_OP_L2_NORM && nodes[2]->op == GGML_OP_SCALE &&
+                    nodes[3]->op == GGML_OP_RESHAPE && nodes[4]->op == GGML_OP_PAD &&
+                    nodes[5]->op == GGML_OP_MUL_MAT && nodes[6]->op == GGML_OP_SUB &&
+                    nodes[7]->op == GGML_OP_RESHAPE && nodes[8]->op == GGML_OP_MUL &&
+                    nodes[9]->op == GGML_OP_L2_NORM && nodes[10]->op == GGML_OP_SCALE &&
+                    nodes[10]->ne[0] == 128 && nodes[10]->ne[1] == 24 && ggml_is_matrix(nodes[10]) &&
+                    nodes[1]->src[0] == nodes[0] && nodes[2]->src[0] == nodes[1] && nodes[5]->src[1] == nodes[2] &&
+                    nodes[6]->src[0] == nodes[5] && nodes[8]->src[0] == nodes[7] &&
+                    nodes[9]->src[0] == nodes[8] && nodes[10]->src[0] == nodes[9]) {
+                params->add_alloc_dep(params->user_data, nodes[0]->src[0]->src[0], nodes[10]);
+            }
+            const int count = ggml_cuda_inkling_projection_count(nodes, cgraph->n_nodes - i);
+            if (count) {
+                // A later output must not reuse a vector still being read by a sibling block.
+                for (int j = 0; j < count - 1; ++j) {
+                    params->add_alloc_dep(params->user_data, nodes[j]->src[1], nodes[count - 1]);
+                }
+                i += count - 1;
+            }
+        }
+    }
+#endif
     for (int i = 0; i + 5 < cgraph->n_nodes; ++i) {
         if (cgraph->nodes[i]->op != GGML_OP_MUL_MAT_ID) {
             continue;

@@ -2447,6 +2447,47 @@ static void ggml_backend_sched_prefetch_inputs(ggml_backend_sched_t sched, int s
     }
 }
 
+// Some backends can consume a small group of CPU inputs by value. Only
+// use this for a single split with no pipelining or earlier device output.
+// Returning false must leave all destinations untouched. On success no
+// queued work may retain a reference to any of the host input buffers.
+static bool ggml_backend_sched_try_input_batch(ggml_backend_sched_t sched, ggml_backend_sched_split * split) {
+    constexpr int limit = 16;
+    const int id = split->backend_id;
+    if (sched->n_splits != 1 || sched->n_copies != 1 || split->n_inputs < 2 || split->n_inputs > limit ||
+        !sched->fast_async_host_input[id] || sched->events[id][sched->cur_copy] || sched->n_prefetched ||
+        sched->prefetch_weights || sched->callback_eval) {
+        return false;
+    }
+    auto * backend = sched->backends[id];
+    auto * reg = ggml_backend_dev_backend_reg(ggml_backend_get_device(backend));
+    using batch_fn = bool (*)(ggml_backend_t, int, ggml_tensor **, const ggml_tensor **);
+    auto upload = reg ? reinterpret_cast<batch_fn>(ggml_backend_reg_get_proc_address(reg, "ggml_backend_upload_input_batch")) : nullptr;
+    if (!upload) {
+        return false;
+    }
+    ggml_tensor * dst[limit];
+    const ggml_tensor * src[limit];
+    int count = 0;
+    for (int i = 0; i < split->n_inputs; ++i) {
+        if (!ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[i])) {
+            continue;
+        }
+        auto * t = split->inputs[i].tensor;
+        auto * b = ggml_backend_sched_get_tensor_backend(sched, t);
+        if (ggml_backend_sched_is_host_weight(t) ||
+            ggml_backend_dev_type(ggml_backend_get_device(b)) != GGML_BACKEND_DEVICE_TYPE_CPU ||
+            !ggml_backend_buffer_is_host(t->view_src ? t->view_src->buffer : t->buffer)) {
+            return false;
+        }
+        if (ggml_nbytes(t)) {
+            dst[count] = ggml_backend_sched_split_input_copy(sched, split, i);
+            src[count++] = t;
+        }
+    }
+    return count >= 2 && upload(backend, count, dst, src);
+}
+
 static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t sched) {
     GGML_ASSERT(sched);
     struct ggml_backend_sched_split * splits = sched->splits;
@@ -2525,16 +2566,18 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
 
         // copy the input tensors to the split backend
         // the weights in host memory are copied last, so that the copy callback can read the other inputs of the split
-        bool host_read_pending = false;
-        for (int input_id = 0; input_id < split->n_inputs; input_id++) {
-            struct ggml_tensor * input = split->inputs[input_id].tensor;
-            if (!ggml_backend_sched_is_host_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
-                host_read_pending |= ggml_backend_sched_copy_input(sched, split, input_id);
+        if (!ggml_backend_sched_try_input_batch(sched, split)) {
+            bool host_read_pending = false;
+            for (int input_id = 0; input_id < split->n_inputs; input_id++) {
+                struct ggml_tensor * input = split->inputs[input_id].tensor;
+                if (!ggml_backend_sched_is_host_weight(input) && ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
+                    host_read_pending |= ggml_backend_sched_copy_input(sched, split, input_id);
+                }
             }
-        }
-        // the host data of async copies can be overwritten by later splits or by the user after this function returns
-        if (host_read_pending) {
-            ggml_backend_synchronize(split_backend);
+            // the host data of async copies can be overwritten by later splits or by the user after this function returns
+            if (host_read_pending) {
+                ggml_backend_synchronize(split_backend);
+            }
         }
         // after the copies above, which may read host memory reused by the copies of the next split
         // before the weights, whose copy callback may queue large uploads

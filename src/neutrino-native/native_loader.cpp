@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstring>
+#include <cstdlib>
 #include <set>
 #include <memory>
 #include <stdexcept>
@@ -94,8 +95,26 @@ llama_model* load_original(const char* path,llama_model_params params){
   if(params.no_alloc)throw std::runtime_error("original compact model does not support no-allocation fit estimation");
   if(params.load_mtp)throw std::runtime_error("original native speculative head is not implemented");
   if(params.n_gpu_layers>0&&params.n_gpu_layers<24)throw std::runtime_error("original compact backend requires all layers on one GPU or CPU-only");
-  owner->data=std::make_unique<ModelData>(path,(dir/"native-numeric-data.pack").string());
   owner->use_gpu=params.n_gpu_layers!=0;
+  // The compact CUDA controller reads the original BF16 input weights.
+  // Leave the CPU and explicitly unfused reference paths in F32.
+  const char * no_fusion = std::getenv("GGML_CUDA_DISABLE_FUSION");
+  const bool compact_controller = owner->use_gpu && !(no_fusion && std::atoi(no_fusion));
+  owner->data=std::make_unique<ModelData>(path,(dir/"native-numeric-data.pack").string(),compact_controller);
+  if (compact_controller) {
+   // Update the in-memory allocation metadata only. The sidecar stays unchanged.
+   auto * meta = owner->meta.get();
+   for (const auto & item : owner->data->tensors) {
+    const auto & name = item.first;
+    if (item.second.type == Tensor::BF16 && name.find("_ctrl_down.weight") != std::string::npos) {
+     const auto id = gguf_find_tensor(meta, name.c_str());
+     if (id < 0) throw std::runtime_error("missing controller tensor " + name);
+     if (gguf_get_tensor_type(meta, id) == GGML_TYPE_F32) {
+      gguf_set_tensor_type(meta, name.c_str(), GGML_TYPE_BF16);
+     }
+    }
+   }
+  }
   if(owner->use_gpu){
 #ifdef N2_WITH_CUDA
    int count=0;if(cudaGetDeviceCount(&count)!=cudaSuccess||count!=1)throw std::runtime_error("expose exactly one SM86 GPU via CUDA_VISIBLE_DEVICES");

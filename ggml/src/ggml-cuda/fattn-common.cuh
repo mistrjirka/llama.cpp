@@ -878,7 +878,8 @@ void launch_fattn(
     const int nwarps, const size_t nbytes_shared,
     const int nbatch_fa, const bool need_f16_K, const bool need_f16_V, const bool stream_k, const bool use_sparse,
     const int warp_size = WARP_SIZE, const bool async_kv_preload = false,
-    const bool prequant_q8_q = false, const bool prepack_q8_k = false
+    const bool prequant_q8_q = false, const bool prepack_q8_k = false,
+    fattn_kernel_t split_kernel = nullptr
 ) {
     constexpr int ncols = ncols1 * ncols2;
 
@@ -1127,7 +1128,8 @@ void launch_fattn(
 
     const dim3 block_dim(warp_size, nwarps, 1);
     int max_blocks_per_sm = 1; // Max. number of active blocks limited by occupancy.
-    CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&max_blocks_per_sm, fattn_kernel, block_dim.x * block_dim.y * block_dim.z, nbytes_shared));
+    // Preserve the reduction tree when changing the register budget of the compute kernel.
+    CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&max_blocks_per_sm, split_kernel ? split_kernel : fattn_kernel, block_dim.x * block_dim.y * block_dim.z, nbytes_shared));
     GGML_ASSERT(max_blocks_per_sm > 0);
     int parallel_blocks = max_blocks_per_sm;
 

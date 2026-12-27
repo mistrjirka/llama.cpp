@@ -3,6 +3,7 @@
 // runtime. All intermediates with BF16 semantics are rounded explicitly.
 #include "native_gpu.h"
 #include "n2-index.cuh"
+#include "select-routes.cuh"
 #include <cuda_runtime.h>
 #include <math_constants.h>
 #include <cublas_v2.h>
@@ -26,6 +27,7 @@ extern "C" int native_trellis_dot_lut(const void*,const void*,const void*,const 
 extern "C" int native_trellis_grouped_lut(const void*,const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 extern "C" int original_trellis_dot_grouped(const void*,const void*,const void*,const void*,const void*,const void*,const void*,void*,int,int,int,void*,void*);
 
+extern "C" int n2_route_rotate_int8(const float*, const float*, int*, float*, float, const void*, const void*, const void*, void*, void*);
 extern "C" int n2_rotate_int8(const void*,const void*,const void*,void*,int,int,bool,void*);
 extern "C" int n2_activate_rotate(const void*,const void*,const void*,void*,int,int,void*);
 extern "C" int n2_compact_rotate(const void*,const void*,const void*,void*,int,int,void*);
@@ -89,38 +91,8 @@ static __device__ __forceinline__ float bf16(float x){
 }
 static __device__ __forceinline__ float sigmoid(float x){return 1.0f/(1.0f+expf(-x));}
 __global__ void round_input(const float* x,float* y,int n){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i<n)y[i]=bf16(x[i]);}
-__device__ __forceinline__ bool better(float u,int i,float v,int j){return u>v||(u==v&&i<j);}
 __global__ void top_routes(const float* raw,const float* bias,int* ids,float* weights,int n,float scale){
- int t=(blockIdx.x*blockDim.x+threadIdx.x)/32,lane=threadIdx.x&31;if(t>=n)return;
- float score[4],rank[4];
- #pragma unroll
- for(int i=0;i<4;++i){int e=lane+32*i;score[i]=sigmoid(raw[t*128+e]);rank[i]=score[i]+bias[e];}
- float selected[8];float sum=0;
- #pragma unroll
- for(int k=0;k<8;++k){
-  float best=rank[0];int e=lane;
-  #pragma unroll
-  for(int j=1;j<4;++j){int idx=lane+32*j;if(better(rank[j],idx,best,e)){best=rank[j];e=idx;}}
-  #pragma unroll
-  for(int off=16;off;off>>=1){
-   float v=__shfl_xor_sync(0xffffffffu,best,off);int idx=__shfl_xor_sync(0xffffffffu,e,off);
-   if(better(v,idx,best,e)){best=v;e=idx;}
-  }
-  // Unroll dynamic indexing to keep the four lane candidates in registers.
-  float chosen=0.0f;
-  #pragma unroll
-  for(int j=0;j<4;++j){
-   if(j==e/32)chosen=score[j];
-   if(e==lane+32*j)rank[j]=-CUDART_INF_F;
-  }
-  float s=__shfl_sync(0xffffffffu,chosen,e%32);sum+=s;selected[k]=s;
-  if(lane==0)ids[t*8+k]=e;
-
- }
- if(lane==0){float inv=scale/sum;
- #pragma unroll
-  for(int k=0;k<8;++k)weights[t*8+k]=selected[k]*inv;
- }
+ select_routes(raw,bias,ids,weights,n,scale);
 }
 __global__ void gather_route(const float* tok,float* route,int tokens,int cols){
  int i=blockIdx.x*blockDim.x+threadIdx.x,n=tokens*8*cols;
@@ -381,12 +353,19 @@ struct GpuExperts::Impl {
    cb(cublasSgemm(s.handle,CUBLAS_OP_T,CUBLAS_OP_N,128,std::min(tile,n-off),C,&one,
       l.router.as<float>(),C,s.a.as<float>()+off*C,C,&zero,s.score.as<float>()+off*128,128),"router GEMM");
   }
-  top_routes<<<(n+3)/4,128,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
-  if (integer_batch(R)) {
-   if (size_t(R)*sizeof(n2_quant_input) > s.b.bytes) { throw std::runtime_error("Neutrino integer input too large"); }
-   ck((cudaError_t)n2_rotate_int8(s.a.p,l.gur.sign.p,l.gur.q.p,s.b.p,l.gur.H,n,false,(void*)stream),"integer gate rotation");
+  if (integer_batch(R) && size_t(R)*sizeof(n2_quant_input) > s.b.bytes) {
+   throw std::runtime_error("Neutrino integer input too large");
+  }
+  if (n == 1 && l.gur.H == 256 && integer_batch(R)) {
+   ck((cudaError_t)n2_route_rotate_int8(s.score.as<float>(), l.bias.as<float>(), s.ids.as<int>(),
+      s.weights.as<float>(), route_scale, s.a.p, l.gur.sign.p, l.gur.q.p, s.b.p, (void*)stream), "route and rotate");
   } else {
-   rotate(s,l.gur,s.a,s.b,n,aligned && R>=128);
+   top_routes<<<(n+3)/4,128,0,stream>>>(s.score.as<float>(),l.bias.as<float>(),s.ids.as<int>(),s.weights.as<float>(),n,route_scale);ck(cudaGetLastError(),"top routes");
+   if (integer_batch(R)) {
+    ck((cudaError_t)n2_rotate_int8(s.a.p,l.gur.sign.p,l.gur.q.p,s.b.p,l.gur.H,n,false,(void*)stream),"integer gate rotation");
+   } else {
+    rotate(s,l.gur,s.a,s.b,n,aligned && R>=128);
+   }
   }
   if(!aligned){gather_route<<<(R*C+block-1)/block,block,0,stream>>>(s.b.as<float>(),s.route.as<float>(),n,C);ck(cudaGetLastError(),"route gather");}
   dot(s,l.gu,aligned?s.b:s.route,s.a,R);

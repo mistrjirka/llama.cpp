@@ -7,7 +7,11 @@ import time
 import urllib.request
 
 
-def inventory():
+LENGTHS = {256: (6, 21938), 2000: (73, 74921), 8000: (296, 51863), 8100: (300, 19297), 100000: (3700, 82749)}
+
+
+def inventory(target=100000):
+    count, code = LENGTHS[target]
     rng = random.Random(170924)
     colors = "amber blue green grey white violet red ochre".split()
     towns = "Bristol Oxford Dover Bath Leeds York Exeter Lincoln".split()
@@ -17,36 +21,50 @@ def inventory():
         f"{rng.choice(towns)}, shelf {rng.randrange(10, 99)}. Reference number {rng.randrange(100000, 999999)}.\n"
         for i in range(3737)
     ]
-    rows[int(3700 * .18)] = "Record UNIQUE: the access identifier for the BIRCH research cabinet is BIRCH-82749.\n"
+    rows[int(count * .18)] = f"Record UNIQUE: the access identifier for the BIRCH research cabinet is BIRCH-{code}.\n"
     original = (
         "Read this inventory. Your task is to extract the access identifier for the BIRCH research cabinet.\n"
-        + "".join(rows[:3700])
+        + "".join(rows[:count])
         + "\nWhat is the exact access identifier of the BIRCH research cabinet? Start with the exact identifier "
         "on its own line. Then write at least 500 words explaining how a digital camera works. Begin with the lens.\n"
     )
+    if target == 8100:
+        # Put the 8192 boundary early in generation so the following capture is visible.
+        original = f"Inventory {code}. " + original
+    yield "fresh", original, f"BIRCH-{code}"
+    if target != 100000:
+        return
     extended = (
         original + "\nAdditional records:\n" + "".join(rows[3700:])
         + "\nCorrection: the NEW identifier for the BIRCH research cabinet is BIRCH-53108. Start with the NEW "
         "identifier on its own line. Then write at least 500 words explaining how a digital camera works. Begin with the sensor."
     )
-    yield "fresh", original, "BIRCH-82749"
     yield "extend", extended, "BIRCH-53108"
     yield "return", original, "BIRCH-82749"
 
 
-def run(url, model, prompt, expected):
+def cached_tokens(stats, usage):
+    counts = (stats.get("cache_n"), stats.get("cached_tokens"),
+              (usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
+    # Some servers ignore cache_prompt. Any reported hit rules out a fresh run.
+    return max((n for n in counts if isinstance(n, int) and n >= 0), default=None)
+
+
+def run(url, model, prompt, expected, fresh_only=False, intervals=False):
     request = urllib.request.Request(
         url + "/v1/chat/completions",
         headers={"Content-Type": "application/json"},
         data=json.dumps({
             "model": model, "messages": [{"role": "user", "content": prompt}],
             "max_tokens": 128, "temperature": 0, "stream": True,
+            **({"cache_prompt": False} if fresh_only else {}),
             "stream_options": {"include_usage": True},
             "chat_template_kwargs": {"enable_thinking": False},
         }).encode(),
     )
     start = time.monotonic()
     first = last = None
+    gaps_ms = []
     answer = ""
     stats = {}
     usage = {}
@@ -57,8 +75,8 @@ def run(url, model, prompt, expected):
             payload = raw[5:].strip()
             if payload == b"[DONE]":
                 break
-            event = json.loads(payload)
             now = time.monotonic()
+            event = json.loads(payload)
             usage = event.get("usage") or usage
             stats = event.get("timings") or event.get("fermion_stats") or stats
             if event.get("choices"):
@@ -66,11 +84,20 @@ def run(url, model, prompt, expected):
                 content = delta.get("content") or ""
                 if content or delta.get("reasoning_content"):
                     first = now if first is None else first
+                    if intervals and last is not None:
+                        gaps_ms.append((now - last) * 1000)
                     last = now
                 answer += content
+    end = time.monotonic()
     if first is None or not usage:
         raise RuntimeError("Missing completion or token usage")
+    cached = cached_tokens(stats, usage)
+    prompt_tokens = usage.get("prompt_tokens")
     return {
+        **({"content_intervals_ms": gaps_ms} if intervals else {}),
+        "cached_tokens": cached,
+        "fresh_prompt_tokens_s": prompt_tokens/(first - start) if cached == 0 and prompt_tokens and first > start else None,
+        "stream_s": last - first, "tail_s": end - last, "wall_s": end - start,
         "match": answer.strip().startswith(expected), "ttft_s": first - start,
         "stream_tokens_s": (usage["completion_tokens"] - 1)/(last - first) if last > first else None,
         "usage": usage, "server": stats, "answer": answer,
@@ -81,8 +108,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", help="Server root URL, without /v1")
     parser.add_argument("--model", help="Default is the first model listed by the server")
-    parser.add_argument("--check-replay", action="store_true",
-                        help="Require a cache hit on both follow-ups and an identical 128-token return")
+    parser.add_argument("--intervals", action="store_true",
+                        help="Include milliseconds between consecutive content events. One event can contain several tokens.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fresh-only", type=int, choices=LENGTHS,
+                      help="Run one uncached inventory at the approximate length and require zero reported cached tokens")
+    mode.add_argument("--check-replay", action="store_true",
+                      help="Require a cache hit on both follow-ups and an identical 128-token return")
     args = parser.parse_args()
     url = args.url.rstrip("/")
     model = args.model
@@ -91,19 +123,22 @@ def main():
             model = json.load(response)["data"][0]["id"]
     failures = []
     fresh = None
-    for case, prompt, expected in inventory():
-        result = run(url, model, prompt, expected)
+    for case, prompt, expected in inventory(args.fresh_only or 100000):
+        result = run(url, model, prompt, expected, fresh_only=args.fresh_only is not None, intervals=args.intervals)
         print(json.dumps({"case": case, **result}), flush=True)
         if not result["match"]:
             failures.append(f"{case} identifier retrieval failed")
+        if (args.check_replay or args.fresh_only) and result["usage"].get("completion_tokens") != 128:
+            failures.append(f"{case} did not generate 128 tokens")
+        if args.fresh_only:
+            if result["cached_tokens"] != 0:
+                failures.append(f"expected zero cached tokens, got {result['cached_tokens']}")
+            break
         if args.check_replay:
-            if result["usage"].get("completion_tokens") != 128:
-                failures.append(f"{case} did not generate 128 tokens")
             if case == "fresh":
                 fresh = result["answer"]
             else:
-                stats = result["server"]
-                if not (stats.get("cache_n") or stats.get("cached_tokens")):
+                if not result["cached_tokens"]:
                     failures.append(f"{case} did not report a cache hit")
                 if case == "return" and result["answer"] != fresh:
                     failures.append("fresh and cached answers differ")

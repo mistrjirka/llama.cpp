@@ -104,6 +104,54 @@ def main():
                     get(target, dst.ctypes.data, 0, dst.nbytes)
                     if not np.array_equal(src, dst):
                         raise RuntimeError(f"Incorrect attention batch for {cut=} and {dtype=}")
+        # The batched path consumes the input bytes at dispatch, even if the
+        # CPU immediately reuses the buffer. A rejected packet must do nothing.
+        dev = bind("backend_get_device", p, p)(device)
+        reg = bind("backend_dev_backend_reg", p, p)(dev)
+        fn = bind("backend_reg_get_proc_address", p, p, C.c_char_p)(reg, b"ggml_backend_upload_input_batch")
+        cc = bind("backend_reg_get_proc_address", p, p, C.c_char_p)(reg, b"ggml_backend_cuda_device_get_cc")
+        if fn and cc and C.CFUNCTYPE(C.c_int, p)(cc)(dev) == 860:
+            upload = C.CFUNCTYPE(C.c_bool, p, C.c_int, C.POINTER(p), C.POINTER(p))(fn)
+            host = bind("init", p, InitParams)(InitParams(2 << 20, None, False))
+            if not host:
+                raise RuntimeError("Cannot allocate host inputs")
+            try:
+                cpu = (p * 2)(new(host, 1, 100096, 1), new(host, 26, 100096, 1))
+                gpu = (p * 2)(row, bins)
+                arrays = []
+                for t, name, dtype in zip(cpu, (b"attn_inp_kq_mask", b"attn_inp_rel_pos"), (C.c_uint16, C.c_uint32)):
+                    bind("set_name", p, p, C.c_char_p)(t, name)
+                    ptr = bind("get_data", p, p)(t)
+                    arrays.append(np.ctypeslib.as_array((dtype * 100096).from_address(ptr)))
+                outputs = [np.empty_like(x) for x in arrays]
+                for cut in (1, 3, 32, 513, 8191, 99999, 100096):
+                    mask, rel = arrays
+                    mask.fill(0xfc00)
+                    mask[:cut] = 0
+                    mask[cut-1] = 0x8000
+                    rel.fill(1024)
+                    begin = max(0, cut-1024)
+                    rel[begin:cut] = np.arange(cut-begin, dtype=np.uint32)[::-1]
+                    rel[cut//2] = 0xffffffff
+                    expected = [x.copy() for x in arrays]
+                    if not upload(device, 2, gpu, cpu):
+                        raise RuntimeError(f"Expected a compressed upload at {cut=}")
+                    for x in arrays:
+                        x.fill(7)
+                    sync(device)
+                    for target, dst, ref in zip(gpu, outputs, expected):
+                        get(target, dst.ctypes.data, 0, dst.nbytes)
+                        np.testing.assert_array_equal(dst, ref)
+                arrays[1][:] = np.random.default_rng(108).integers(0, 2**32, 100096, dtype=np.uint32)
+                if upload(device, 2, gpu, cpu):
+                    raise RuntimeError("Incompressible input should use ordinary copies")
+                sync(device)
+                for target, dst, ref in zip(gpu, outputs, expected):
+                    get(target, dst.ctypes.data, 0, dst.nbytes)
+                    np.testing.assert_array_equal(dst, ref)
+                print("Matched seven input batches and one no-write fallback")
+            finally:
+                bind("free", None, p)(host)
         print("Matched 18 matrix, 24 single-row and 16 multi-row uploads")
     finally:
         if buffer:

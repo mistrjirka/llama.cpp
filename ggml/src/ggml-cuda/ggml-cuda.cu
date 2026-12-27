@@ -1251,6 +1251,107 @@ static void ggml_backend_cuda_buffer_memset_tensor(ggml_backend_buffer_t buffer,
 #if defined(__SSE2__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 11020
 #include <emmintrin.h>
 
+// A single-token attention mask and its relative-position indices typically
+// consist of a few constant or descending ranges. Include the small scalar
+// inputs in the same launch. Every source word is checked before enqueueing.
+// Kernel arguments are copied by value, so the CPU can reuse the input buffers.
+struct ggml_cuda_input_runs {
+    struct run {
+        uint32_t * dst;
+        uint32_t word, step, count;
+    } ranges[24];
+};
+
+static __global__ void write_input_runs(const ggml_cuda_input_runs p) {
+    const auto r = p.ranges[blockIdx.y];
+    for (unsigned i = blockIdx.x*blockDim.x + threadIdx.x; i < r.count; i += gridDim.x*blockDim.x) {
+        r.dst[i] = r.word + r.step*i;
+    }
+}
+
+static bool ggml_cuda_upload_input_batch(ggml_backend_t backend, int count, ggml_tensor ** dst, const ggml_tensor ** src) {
+    static const bool enabled = ggml_cuda_env_flag("GGML_CUDA_PACK_KQ_MASK");
+    auto * ctx = (ggml_backend_cuda_context *) backend->context;
+    if (!enabled || ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X) {
+        return false;
+    }
+    bool has_positions = false;
+    for (int j = 0; j < count; ++j) {
+        const auto * t = src[j];
+        const size_t bytes = ggml_nbytes(t);
+        const bool pos = t->type == GGML_TYPE_I32 && strstr(t->name, "attn_inp_rel_pos");
+        const bool mask = t->type == GGML_TYPE_F16 && strstr(t->name, "kq_mask");
+        has_positions |= pos;
+        if ((bytes > 8 && (!pos && !mask)) || ggml_nrows(t) != 1 || bytes > 1024*1024 || bytes%4 ||
+            !ggml_is_contiguous(t) || !ggml_is_contiguous(dst[j]) || ggml_nbytes(dst[j]) != bytes ||
+            (uintptr_t(dst[j]->data) & 3) || dst[j]->buffer->buft != ggml_backend_cuda_buffer_type(ctx->device)) {
+            return false;
+        }
+        // Parallel writes must be disjoint even if the allocator reused storage.
+        const auto a = uintptr_t(dst[j]->data);
+        for (int k = 0; k < j; ++k) {
+            const auto b = uintptr_t(dst[k]->data);
+            if (a < b + ggml_nbytes(dst[k]) && b < a + bytes) {
+                return false;
+            }
+        }
+    }
+    if (!has_positions) {
+        return false;
+    }
+
+    ggml_cuda_input_runs p = {};
+    int n = 0;
+    uint32_t longest = 0;
+    for (int j = 0; j < count; ++j) {
+        const auto * data = (const uint8_t *) src[j]->data;
+        const auto at = [data](size_t i) {
+            uint32_t x;
+            memcpy(&x, data + 4*i, 4);
+            return x;
+        };
+        for (size_t i = 0, end = ggml_nbytes(src[j])/4; i < end;) {
+            if (n == 24) {
+                return false;
+            }
+            const size_t start = i;
+            const uint32_t word = at(i++);
+            // Unsigned arithmetic also preserves signed positions and packed F16 bits.
+            const uint32_t step = i < end ? at(i++) - word : 0;
+            if (i + 4 <= end) {
+                auto pat = _mm_set_epi32(word + 5*step, word + 4*step, word + 3*step, word + 2*step);
+                const auto inc = _mm_set1_epi32(step*4);
+                for (; i+4 <= end; i+=4) {
+                    const auto v = _mm_loadu_si128((const __m128i *)(data + i*4));
+                    if (_mm_movemask_epi8(_mm_cmpeq_epi32(v, pat)) != 0xffff) {
+                        break;
+                    }
+                    pat = _mm_add_epi32(pat, inc);
+                }
+            }
+            while (i < end && at(i) == word + uint32_t(i-start)*step) {
+                ++i;
+            }
+            const uint32_t len = i-start;
+            p.ranges[n++] = { (uint32_t *) dst[j]->data + start, word, step, len };
+            longest = std::max(longest, len);
+        }
+    }
+    if (!n) {
+        return false;
+    }
+    ggml_cuda_set_device(ctx->device);
+    const auto stream = ctx->stream();
+    cudaStreamCaptureStatus capture;
+    CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
+    if (capture != cudaStreamCaptureStatusNone) {
+        return false;
+    }
+    write_input_runs<<<dim3(std::min(16u, (longest+255)/256), n), 256, 0, stream>>>(p);
+    CUDA_CHECK(cudaGetLastError());
+    return true;
+}
+
 static __global__ void expand_binary_mask(const uint16_t * packed, uint16_t * dst, size_t count) {
     const size_t i = size_t(blockIdx.x)*blockDim.x + threadIdx.x;
     if (i < count) {
@@ -2883,19 +2984,31 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
     bool                         is_concurrent_event_active = false;
     ggml_cuda_concurrent_event * concurrent_event           = nullptr;
     bool                         should_launch_concurrent_events = false;
+    // Replay only launches existing graph instances. Only evaluation and capture inspect custom callbacks.
     bool custom_capture = false;
-    for (int i=0;i<cgraph->n_nodes;++i) {
-        auto * node=cgraph->nodes[i];
-        if (node->op==GGML_OP_MAP_CUSTOM1) {
-            ggml_map_custom1_op_params p;memcpy(&p,node->op_params,sizeof(p));
-            custom_capture |= p.release != nullptr;
+    [[maybe_unused]] bool single_token_experts = false;
+    if (!use_cuda_graph || cuda_graph_update_required) {
+        for (int i = 0; i < cgraph->n_nodes; ++i) {
+            const ggml_tensor * node = cgraph->nodes[i];
+            if (node->op == GGML_OP_MAP_CUSTOM1) {
+                ggml_map_custom1_op_params p;
+                memcpy(&p, node->op_params, sizeof(p));
+                if (p.release) {
+                    custom_capture = true;
+                    single_token_experts = node->ne[0] == 2304 && ggml_nrows(node) == 1;
+                    break;
+                }
+            }
         }
     }
-
 
 #ifdef USE_CUDA_GRAPH
     ggml_cuda_graph * graph      = use_cuda_graph ? cuda_ctx->cuda_graph(graph_key) : nullptr;
     const int         chunk_size = ggml_cuda_graph_chunk_size();
+    // Start the first chunk early and capture larger chunks while the GPU runs.
+    static const bool default_chunks = std::getenv("GGML_CUDA_GRAPH_CHUNK_SIZE") == nullptr;
+    const bool grow_chunks = default_chunks && single_token_experts &&
+                             ggml_cuda_info().devices[cuda_ctx->device].cc == GGML_CUDA_CC_AMPERE_GA10X;
     int               chunk_end  = chunk_size;
     size_t            n_chunks   = 0;
 #endif // USE_CUDA_GRAPH
@@ -2996,7 +3109,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
                 if (use_cuda_graph && chunk_size > 0 && i >= chunk_end && !is_concurrent_event_active && !ggml_cuda_internal_async_open(*cuda_ctx)) {
                     ggml_cuda_graph_launch_chunk(cuda_ctx, graph, n_chunks++);
                     CUDA_CHECK(cudaStreamBeginCapture(cuda_ctx->stream(), cudaStreamCaptureModeRelaxed));
-                    chunk_end = i + chunk_size;
+                    chunk_end = grow_chunks ? (n_chunks == 1 ? i + 3*chunk_size : cgraph->n_nodes) : i + chunk_size;
                 }
 #endif // USE_CUDA_GRAPH
                 if (is_concurrent_event_active) {
@@ -4568,6 +4681,11 @@ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, con
     if (strcmp(name, "ggml_backend_cuda_device_has_d72_batch") == 0) {
         return (void *) ggml_backend_cuda_device_has_d72_batch;
     }
+#if defined(__SSE2__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 11020
+    if (strcmp(name, "ggml_backend_upload_input_batch") == 0) {
+        return (void *) ggml_cuda_upload_input_batch;
+    }
+#endif
     if (strcmp(name, "ggml_backend_handles_host_input") == 0) {
         return (void *) ggml_backend_cuda_handles_host_input;
     }

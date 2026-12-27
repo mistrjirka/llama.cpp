@@ -39,7 +39,7 @@ struct ModelData {
     std::vector<Layer> layers;
     std::vector<float> expert_codebook;
     float route_scale=8.0f;
-    explicit ModelData(const std::string& original,const std::string& numeric);
+    explicit ModelData(const std::string& original,const std::string& numeric, bool compact_controller = false);
     ~ModelData();
     ModelData(const ModelData&)=delete;
     ModelData& operator=(const ModelData&)=delete;
