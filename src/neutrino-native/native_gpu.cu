@@ -107,17 +107,14 @@ __global__ void sum_route(const float* y,const float* weight,float* out,int toke
  int i=blockIdx.x*blockDim.x+threadIdx.x;if(i>=tokens*C)return;
  int t=i/C,j=i%C;float s=0;for(int k=0;k<8;++k)s+=weight[t*8+k]*bf16(y[(t*8+k)*C+j]);out[i]=bf16(s);
 }
-// Use larger groups only on explicit request. Both buffers are sized before
-// graph capture. The aligned path supports up to 16384 routes.
-static int expert_chunk_size() {
-    static const int limit = [] {
-        const char * value = std::getenv("LLAMA_NEUTRINO_EXPERT_BATCH");
-        if (value && std::strcmp(value,"2048")==0) return 2048;
-        if (value && std::strcmp(value, "1024")==0) return 1024;
-        if (value && std::strcmp(value, "512")!=0) throw std::runtime_error("invalid LLAMA_NEUTRINO_EXPERT_BATCH");
-        return 512;
-    }();
-    return limit;
+// Size both buffers before graph capture. The aligned path supports 16384 routes.
+static int expert_chunk_size(bool long_context) {
+    const char * value = std::getenv("LLAMA_NEUTRINO_EXPERT_BATCH");
+    if (!value) return long_context ? 2048 : 512;
+    if (std::strcmp(value, "2048") == 0) return 2048;
+    if (std::strcmp(value, "1024") == 0) return 1024;
+    if (std::strcmp(value, "512") == 0) return 512;
+    throw std::runtime_error("invalid LLAMA_NEUTRINO_EXPERT_BATCH");
 }
 struct Scratch {
  cudaStream_t stream=nullptr;cublasHandle_t handle=nullptr;
@@ -127,13 +124,13 @@ struct Scratch {
  // B: rotated input -> rotated activation
  Buffer a,b,score,ids,weights,route,act,group_work,cublas_work;
  bool compact;
- Scratch(cudaStream_t s,bool fixed,bool packed_inputs):stream(s),compact(packed_inputs){
+ Scratch(cudaStream_t s,bool fixed,bool packed_inputs,int chunk_limit):stream(s),compact(packed_inputs){
   cb(cublasCreate(&handle),"create");
   try{
    cb(cublasSetStream(handle,stream),"set stream");
    cb(cublasSetMathMode(handle,CUBLAS_PEDANTIC_MATH),"set exact FP32 router math");
    if(fixed){
-    reserve(expert_chunk_size(),2304,1152);
+    reserve(chunk_limit,2304,1152);
     cublas_work.reserve(4*1024*1024);
     cb(cublasSetWorkspace(handle,cublas_work.p,cublas_work.bytes),"fixed graph workspace");
    }
@@ -223,7 +220,8 @@ struct GpuExperts::Impl {
  std::mutex forward_mutex;
  std::unique_ptr<Scratch> shared;
  std::unordered_map<cudaStream_t,std::unique_ptr<Scratch>> graphs;
- explicit Impl(const ModelData& m):route_scale(m.route_scale){
+ const int chunk_limit;
+ explicit Impl(const ModelData& m, bool long_context):route_scale(m.route_scale),chunk_limit(expert_chunk_size(long_context)){
   int current=0;ck(cudaGetDevice(&current),"current device");
   cudaDeviceProp prop{};ck(cudaGetDeviceProperties(&prop,current),"GPU properties");
   if(prop.major<8)throw std::runtime_error("native GPU backend currently targets Ampere SM86");
@@ -266,7 +264,7 @@ struct GpuExperts::Impl {
        throw std::runtime_error("requested Neutrino decode mode requires SM86");
    }
    if (aligned && prop.major == 8 && prop.minor == 6 && !(mode && std::strcmp(mode, "legacy") == 0)) {
-       const bool fast = mode && std::strcmp(mode, "int8") == 0;
+       const bool fast = mode ? std::strcmp(mode, "int8") == 0 : long_context;
        std::vector<uint32_t> bytes;
        std::vector<float> lookup;
        if (make_decode_tables(m.expert_codebook, fast, bytes, lookup)) {
@@ -277,7 +275,7 @@ struct GpuExperts::Impl {
            throw std::runtime_error("Neutrino coefficient table did not match the model");
        }
    }
-   shared=std::make_unique<Scratch>(owned_stream,false,aligned);
+   shared=std::make_unique<Scratch>(owned_stream,false,aligned,chunk_limit);
    layers.reserve(m.layers.size());for(auto& l:m.layers)layers.emplace_back(l,aligned);
   }catch(...){shared.reset();if(completion)cudaEventDestroy(completion);if(owned_stream)cudaStreamDestroy(owned_stream);throw;}
  }
@@ -333,12 +331,12 @@ struct GpuExperts::Impl {
  // A final group below 16 tokens uses ordered per-lane FMAs, while
  // larger groups use tensor cores. Never fold that tail into a large group.
  int chunk_size(int tokens) const {
-  if(!aligned) return tokens%1024==0 ? std::min(expert_chunk_size(),1024) : 512;
+  if(!aligned) return tokens%1024==0 ? std::min(chunk_limit,1024) : 512;
   if(tokens%512>0 && tokens%512<16)return 512;
-  return expert_chunk_size();
+  return chunk_limit;
  }
  void forward(Scratch& s,int li,int n,const float* input,float* output){
-  if(li<0||li>=int(layers.size())||n<=0||n>expert_chunk_size()||!input||!output)throw std::runtime_error("invalid MoE invocation");
+  if(li<0||li>=int(layers.size())||n<=0||n>chunk_limit||!input||!output)throw std::runtime_error("invalid MoE invocation");
   auto& l=layers[li];int C=l.gu.C,I=l.dn.C,R=n*8;const int block=256;
   s.reserve(n,C,I);
   auto stream=s.stream;
@@ -386,12 +384,12 @@ struct GpuExperts::Impl {
    cudaStreamCaptureStatus status;
    ck(cudaStreamIsCapturing(stream,&status),"graph scratch capture state");
    if(status!=cudaStreamCaptureStatusNone)throw std::runtime_error("graph scratch was not initialized in warmup");
-   it=graphs.emplace(stream,std::make_unique<Scratch>(stream,true,aligned)).first;
+   it=graphs.emplace(stream,std::make_unique<Scratch>(stream,true,aligned,chunk_limit)).first;
   }
   return *it->second;
  }
 };
-GpuExperts::GpuExperts(const ModelData& m):p(new Impl(m)){}
+GpuExperts::GpuExperts(const ModelData& m, bool long_context):p(new Impl(m, long_context)){}
 GpuExperts::~GpuExperts()=default;
 bool GpuExperts::enable_serial_router(){
  if (p->decode_mode == n2_decode_mode::legacy) { return false; }

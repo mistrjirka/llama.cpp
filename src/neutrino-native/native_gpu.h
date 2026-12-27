@@ -4,7 +4,7 @@ namespace n2 {
 class GpuExperts {
  struct Impl;std::unique_ptr<Impl> p;
 public:
- explicit GpuExperts(const ModelData& model);
+ explicit GpuExperts(const ModelData& model, bool long_context = false);
  ~GpuExperts();
  bool enable_serial_router();
  GpuExperts(const GpuExperts&)=delete;

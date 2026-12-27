@@ -96,6 +96,7 @@ llama_model* load_original(const char* path,llama_model_params params){
   if(params.load_mtp)throw std::runtime_error("original native speculative head is not implemented");
   if(params.n_gpu_layers>0&&params.n_gpu_layers<24)throw std::runtime_error("original compact backend requires all layers on one GPU or CPU-only");
   owner->use_gpu=params.n_gpu_layers!=0;
+  params.neutrino_long_context &= owner->use_gpu;
   // The compact CUDA controller reads the original BF16 input weights.
   // Leave the CPU and explicitly unfused reference paths in F32.
   const char * no_fusion = std::getenv("GGML_CUDA_DISABLE_FUSION");
@@ -118,7 +119,15 @@ llama_model* load_original(const char* path,llama_model_params params){
   if(owner->use_gpu){
 #ifdef N2_WITH_CUDA
    int count=0;if(cudaGetDeviceCount(&count)!=cudaSuccess||count!=1)throw std::runtime_error("expose exactly one SM86 GPU via CUDA_VISIBLE_DEVICES");
-   owner->gpu=std::make_unique<GpuExperts>(*owner->data);
+   if (params.neutrino_long_context) {
+       cudaDeviceProp prop{};
+       params.neutrino_long_context = cudaGetDeviceProperties(&prop, 0) == cudaSuccess &&
+                                      prop.major == 8 && prop.minor == 6;
+   }
+   owner->gpu=std::make_unique<GpuExperts>(*owner->data, params.neutrino_long_context);
+   if (params.neutrino_long_context) {
+       LLAMA_LOG_INFO("neutrino: SM86 long-context defaults (KV4, positional masking, full reserve, INT8 decode, 2048 expert batch, packed uploads)\n");
+   }
 #else
    throw std::runtime_error("this build lacks native CUDA expert support; use -ngl 0");
 #endif

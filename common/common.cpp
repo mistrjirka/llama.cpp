@@ -1773,6 +1773,17 @@ void common_fit_apply(common_params & params, llama_model_params & mparams, llam
         if (params.fit_params) {
             LOG_WRN("%s: automatic memory fitting does not yet account for original packed expert buffers; use explicit --ctx-size\n", __func__);
         }
+        // Expert decode tables are built before context creation. Pass the
+        // intended workload to this model only, without process-wide settings.
+        const auto & spec = params.speculative;
+        mparams.neutrino_long_context =
+                cparams.n_ctx > 131072 && cparams.n_seq_max == 1 && mparams.n_gpu_layers != 0 &&
+                cparams.type_k == GGML_TYPE_F16 && cparams.type_v == GGML_TYPE_F16 && cparams.offload_kqv &&
+                cparams.flash_attn_type != LLAMA_FLASH_ATTN_TYPE_DISABLED && !cparams.embeddings &&
+                cparams.attention_type != LLAMA_ATTENTION_TYPE_NON_CAUSAL && !mparams.load_mtp &&
+                !spec.has_dft() && !spec.has_synth() &&
+                std::all_of(spec.types.begin(), spec.types.end(), [](auto t) { return t == COMMON_SPECULATIVE_TYPE_NONE; });
+
         // Keep explicit context choices. The model's trained maximum can be
         // too large on small GPUs with standard rather than Fermion KV.
         if (cparams.n_ctx == 0) {

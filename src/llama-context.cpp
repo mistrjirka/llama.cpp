@@ -1187,7 +1187,7 @@ void llama_context::sched_reserve() {
         auto * hybrid = dynamic_cast<llama_memory_hybrid_iswa_context *>(mctx.get());
         const char * full = std::getenv("LLAMA_NEUTRINO_FULL_RESERVE");
         if (hybrid && hybrid->get_attn()->get_base()->type_k() == GGML_TYPE_I8 &&
-                (!full || std::strcmp(full, "1") != 0)) {
+                (full ? std::strcmp(full, "1") != 0 : !model.neutrino_long_context())) {
             // Match the cache's 256-cell padding. Start small before the server
             // knows the prompt length, then plan the whole prompt at once.
             const uint32_t extent = GGML_PAD(std::max(1u, neutrino_prompt_hint), 256);

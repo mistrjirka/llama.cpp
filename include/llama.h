@@ -385,6 +385,9 @@ extern "C" {
         bool no_alloc;        // only load metadata and simulate memory allocations
         bool load_mtp;        // whether to load MTP layers
 
+        // Hint for original Neutrino-2 weights. The loader also checks GPU support.
+        bool neutrino_long_context;
+
         llama_compact_moe_callback compact_moe;
         void * compact_moe_context;
         llama_compact_moe_stream_callback compact_moe_stream;

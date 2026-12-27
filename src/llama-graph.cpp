@@ -3484,7 +3484,7 @@ ggml_tensor * llm_graph_context::build_attn_mha(
         // A single causal Neutrino stream already supplies the physical key
         // positions and query positions. Let the backend compare them directly.
         const char * causal = std::getenv("LLAMA_NEUTRINO_CAUSAL");
-        if (causal && std::strcmp(causal, "1") == 0 &&
+        if ((causal ? std::strcmp(causal, "1") == 0 : model.neutrino_long_context()) &&
                 model.arch == LLM_ARCH_INKLING2_LOOP && !hparams.is_swa(il) &&
                 cparams.n_seq_max == 1 && cparams.causal_attn && !cparams.training &&
                 n_stream == 1 && ubatch.n_seqs_unq == 1 && !kv_rows && !v_mla && !k_scale && !v_scale &&
@@ -4879,6 +4879,18 @@ llm_graph_input_mem_hybrid_iswa_rel * llm_graph_context::build_inp_mem_hybrid_is
         ggml_set_input(inp->self_rel_pos_swa_compact);
         ggml_set_name(inp->self_rel_pos_compact, "attn_inp_rel_pos_compact");
         ggml_set_name(inp->self_rel_pos_swa_compact, "attn_inp_rel_pos_swa_compact");
+    }
+
+    // Mark only these inputs for compact transfers. The CUDA backend
+    // still checks their type, layout, contents and device capability.
+    if (model.neutrino_long_context()) {
+        auto & attn = *inp->inp_attn;
+        for (auto * t : {attn.self_attn_mask.raw, attn.self_attn_mask_swa.raw, inp->self_rel_pos,
+                         inp->self_rel_pos_swa, inp->self_rel_pos_compact, inp->self_rel_pos_swa_compact}) {
+            if (t) {
+                ggml_set_name(t, (std::string("n2kv_") + t->name).c_str());
+            }
+        }
     }
 
     return (llm_graph_input_mem_hybrid_iswa_rel *) res->add_input(std::move(inp));

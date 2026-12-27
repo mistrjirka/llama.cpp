@@ -1269,10 +1269,15 @@ static __global__ void write_input_runs(const ggml_cuda_input_runs p) {
     }
 }
 
+static bool pack_attention_input(const ggml_tensor * tensor) {
+    static const int mode = std::getenv("GGML_CUDA_PACK_KQ_MASK") ?
+            int(ggml_cuda_env_flag("GGML_CUDA_PACK_KQ_MASK")) : -1;
+    return mode < 0 ? std::strncmp(tensor->name, "n2kv_", 5) == 0 : mode != 0;
+}
+
 static bool ggml_cuda_upload_input_batch(ggml_backend_t backend, int count, ggml_tensor ** dst, const ggml_tensor ** src) {
-    static const bool enabled = ggml_cuda_env_flag("GGML_CUDA_PACK_KQ_MASK");
     auto * ctx = (ggml_backend_cuda_context *) backend->context;
-    if (!enabled || ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X) {
+    if (ggml_cuda_info().devices[ctx->device].cc != GGML_CUDA_CC_AMPERE_GA10X) {
         return false;
     }
     bool has_positions = false;
@@ -1281,7 +1286,7 @@ static bool ggml_cuda_upload_input_batch(ggml_backend_t backend, int count, ggml
         const size_t bytes = ggml_nbytes(t);
         const bool pos = t->type == GGML_TYPE_I32 && strstr(t->name, "attn_inp_rel_pos");
         const bool mask = t->type == GGML_TYPE_F16 && strstr(t->name, "kq_mask");
-        has_positions |= pos;
+        has_positions |= pos && pack_attention_input(t);
         if ((bytes > 8 && (!pos && !mask)) || ggml_nrows(t) != 1 || bytes > 1024*1024 || bytes%4 ||
             !ggml_is_contiguous(t) || !ggml_is_contiguous(dst[j]) || ggml_nbytes(dst[j]) != bytes ||
             (uintptr_t(dst[j]->data) & 3) || dst[j]->buffer->buft != ggml_backend_cuda_buffer_type(ctx->device)) {
@@ -1409,11 +1414,7 @@ static bool upload_binary_mask(int device, cudaStream_t stream, ggml_tensor * te
             ggml_cuda_info().devices[device].cc != GGML_CUDA_CC_AMPERE_GA10X) {
         return false;
     }
-    static const bool enabled = [] {
-        const char * mode = std::getenv("GGML_CUDA_PACK_KQ_MASK");
-        return mode && strcmp(mode, "1") == 0;
-    }();
-    if (!enabled) { return false; }
+    if (!pack_attention_input(tensor)) { return false; }
     ggml_cuda_set_device(device);
     cudaStreamCaptureStatus capture;
     CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));

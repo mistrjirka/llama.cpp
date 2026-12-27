@@ -80,7 +80,7 @@ cmake -S . -B build-neutrino -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
   -DLLAMA_BUILD_UI=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON
 cmake --build build-neutrino --target llama-server test-neutrino-long-attn -j 4
-CUDA_VISIBLE_DEVICES=0 GGML_CUDA_PDL=0 build-neutrino/bin/test-neutrino-long-attn --causal
+build-neutrino/bin/test-neutrino-long-attn --causal
 ```
 
 ### Download and prepare the model once
@@ -96,7 +96,7 @@ source .venv-neutrino/bin/activate
 uv pip install --index https://download.pytorch.org/whl/cpu \
   'torch==2.7.1+cpu' 'numpy==2.5.5' pyyaml tqdm requests
 uv pip install --no-deps 'fermion-research==0.3.29'
-CXX=g++-14 tools/neutrino-native/prepare-model.sh "$MODEL_DIR"
+tools/neutrino-native/prepare-model.sh "$MODEL_DIR"
 deactivate
 ```
 
@@ -104,15 +104,14 @@ If you already have `neutrino-2-server.weights`, put it in `$MODEL_DIR` before r
 
 ### Start the OpenAI-compatible API
 
-Use a free 12 GB card. The server stores global attention keys and values in four bits and calculates which earlier tokens each query can read from their positions. The preset uses a batch of 1,536 tokens with drafting and context shifting disabled.
+**No tuning environment variables are required.** Use one visible RTX 3060 12 GB. The native Neutrino-2 server selects the optimized settings automatically on SM86 when you request more than 131,072 tokens with one slot, GPU FlashAttention, default cache types and no drafting. Shorter contexts keep their previous defaults.
+
+The server stores global attention keys and values in four bits and calculates which earlier tokens each query can read from their positions. The preset also uses INT8 expert decoding, which can change the generated text. It reserves the full workspace at startup, packs attention inputs for transfer and processes a batch of 1,536 tokens in one expert group. Keep the explicit context and batch sizes below.
 
 ```bash
 MODEL_DIR="$HOME/models/neutrino-2"
 CHECKSUMS="$PWD/tools/neutrino-native/SHA256SUMS"
 (cd "$MODEL_DIR" && sha256sum -c "$CHECKSUMS") &&
-CUDA_VISIBLE_DEVICES=0 OMP_NUM_THREADS=4 GGML_CUDA_PACK_KQ_MASK=1 GGML_CUDA_PDL=0 \
-LLAMA_NEUTRINO_DECODE=int8 LLAMA_NEUTRINO_EXPERT_BATCH=2048 \
-LLAMA_NEUTRINO_CAUSAL=1 LLAMA_NEUTRINO_KV4=1 LLAMA_NEUTRINO_FULL_RESERVE=1 \
 build-neutrino/bin/llama-server -m "$MODEL_DIR/neutrino-2-server.weights" \
   --alias neutrino-2 -ngl 99 -np 1 -c 321536 -b 1536 -ub 1536 \
   --no-checkpoint-recurrent-prev --backend-sampling --cache-ram 0 \

@@ -4,6 +4,17 @@
 
 Powered by Neutrino, Fermion Research.
 
+**Current server defaults.** The [321,536-token command](../../README.md#start-the-openai-compatible-api)
+needs no environment settings on a single visible SM86 card. The native loader
+selects the optimized profile for one causal slot above 131,072 tokens with
+GPU FlashAttention, standard cache options and no drafting. It enables 4-bit
+global KV, position-based masking, packed transfers, full workspace reservation,
+INT8 expert decoding and a 2,048-token expert buffer. The buffer fits the
+1,536-token microbatch. The compact cache and INT8 path can affect model output.
+Shorter contexts retain the previous defaults. Earlier benchmark commands
+below pin their original settings for comparison. Explicit environment
+overrides remain available for diagnostics.
+
 The independent loader reads the unchanged FERMV510 checkpoint, verifies its
 payload SHA-256 checksums, maps exact decoded backbone tensors into llama.cpp's
 Inkling2 graph, and evaluates the original expert banks without requantization.
@@ -2454,7 +2465,7 @@ Prompt processing averaged 517 versus 637 tokens/s. Within the first and last 50
 
 ### Compute causal visibility from positions on the RTX 3060
 
-With `LLAMA_NEUTRINO_CAUSAL=1`, eligible global prompt layers use the existing
+In the long-context profile, eligible global prompt layers use the existing
 list of key and query positions. Empty cells and cells owned by another
 sequence have position -1. A key contributes only if its position is nonnegative
 and no greater than the query position. This also handles holes and out-of-order
@@ -2467,7 +2478,7 @@ The local window, cache representation and single-token generation path are
 unchanged. The optimization requires a single visible SM86 CUDA GPU, a
 single causal Neutrino-2 slot, KV4, compact relative positions, FlashAttention
 and no draft taps. The standard path remains available for other shapes,
-including batches below 64 queries. Leave the variable unset to compare.
+including batches below 64 queries. Set `LLAMA_NEUTRINO_CAUSAL=0` for a dense-mask comparison.
 
 Build and run the standalone comparison on the supported device. It checks
 14 shapes and layouts against the explicit mask, including partial tiles,
@@ -2475,19 +2486,15 @@ shuffled positions and missing cells. The outputs must be bitwise identical.
 
 ```sh
 cmake --build build-neutrino --target test-neutrino-long-attn
-CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/test-neutrino-long-attn --causal
+build-neutrino/bin/test-neutrino-long-attn --causal
 ```
 
-To repeat the large-context measurement with a staged server, retain the
-host input embeddings and use the same test prompt and sampling as above.
+To repeat the large-context measurement, start the server with the
+[README command](../../README.md#start-the-openai-compatible-api) and run
+the following in a second terminal.
 
 ```sh
-CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_CAUSAL=1 LLAMA_NEUTRINO_KV4=1 \
-LLAMA_NEUTRINO_DECODE=int8 LLAMA_NEUTRINO_FULL_RESERVE=1 \
-LLAMA_NEUTRINO_EXPERT_BATCH=2048 GGML_CUDA_PACK_KQ_MASK=1 GGML_CUDA_PDL=0 \
-llama-server -m "$MODEL" --alias neutrino-2 -ngl 99 -np 1 -c 321536 -b 1536 -ub 1536 \
-    --cache-ram 0 --no-checkpoint-recurrent-prev --backend-sampling \
-    --no-context-shift --timeout 2500 --jinja --fit off --no-warmup --no-ui
+NATIVE_URL=http://127.0.0.1:8080
 python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --replay-length 300000 \
     --cold-start --check-replay --sampling matched --seed 20261227 --max-tokens 64
 ```

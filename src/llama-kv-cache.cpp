@@ -275,7 +275,10 @@ llama_kv_cache::llama_kv_cache(
     if (model.arch == LLM_ARCH_INKLING2_LOOP && kv4 && std::strcmp(kv4, "0") && std::strcmp(kv4, "1")) {
         throw std::runtime_error("LLAMA_NEUTRINO_KV4 must be 0 or 1");
     }
-    const bool n2kv = model.arch == LLM_ARCH_INKLING2_LOOP && !n_swa && kv4 && std::strcmp(kv4, "1") == 0;
+    const bool auto_kv4 = model.neutrino_long_context() && n_seq_max == 1 && offload && !v_trans &&
+            !other && !mmap_dir && !model.neutrino_draft_taps && type_k == GGML_TYPE_F16 && type_v == GGML_TYPE_F16;
+    const bool n2kv = model.arch == LLM_ARCH_INKLING2_LOOP && !n_swa &&
+            (kv4 ? std::strcmp(kv4, "1") == 0 : auto_kv4);
     if (n2kv) {
         if (hparams.n_layer() != 48 || !offload || v_trans || n_stream != 1 || other || mmap_dir ||
                 type_k != GGML_TYPE_F16 || type_v != GGML_TYPE_F16) {
