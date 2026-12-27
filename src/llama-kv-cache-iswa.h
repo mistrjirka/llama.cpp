@@ -140,6 +140,10 @@ public:
     const llama_kv_cache_context * get_base() const;
     const llama_kv_cache_context * get_swa()  const;
 
+    void limit_base_reserve(uint32_t limit) {
+        static_cast<llama_kv_cache_context *>(ctx_base.get())->limit_reserve_kv(limit);
+    }
+
 private:
     //llama_kv_cache_iswa * kv;
 

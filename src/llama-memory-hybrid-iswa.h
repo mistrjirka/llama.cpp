@@ -128,6 +128,10 @@ public:
     const llama_kv_cache_iswa_context * get_attn() const;
     const llama_memory_recurrent_context * get_recr() const;
 
+    void limit_base_reserve(uint32_t limit) {
+        static_cast<llama_kv_cache_iswa_context *>(ctx_attn.get())->limit_base_reserve(limit);
+    }
+
 private:
     // the index of the next ubatch to process
     size_t i_next = 0;

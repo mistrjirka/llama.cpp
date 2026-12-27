@@ -5,6 +5,7 @@
 #include "llama-kv-cells.h"
 #include "llama-memory.h"
 
+#include <algorithm>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -434,6 +435,13 @@ public:
     llama_kv_cache::slot_info layer_slice_slots(uint32_t offset, uint32_t count) const;
     uint32_t layer_slice_n_kv(const llama_ubatch & ubatch) const;
     void set_layer_view_n_kv(uint32_t value) { n_kv = value; }
+
+    // Restrict the planning view only. Never truncate a live attention history.
+    void limit_reserve_kv(uint32_t limit) {
+        GGML_ASSERT(ubatches.empty() && limit > 0);
+        n_kv = std::min<uint32_t>(n_kv, limit);
+        n_kv_rows = std::min(n_kv_rows, limit);
+    }
 
     // some shorthands
     using slot_info_vec_t  = llama_kv_cache::slot_info_vec_t;

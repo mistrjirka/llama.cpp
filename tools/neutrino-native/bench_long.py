@@ -141,12 +141,12 @@ def main():
     mode.add_argument("--fresh-only", type=int, choices=LENGTHS,
                       help="Run one uncached inventory at the approximate length and require zero reported cached tokens")
     mode.add_argument("--check-replay", action="store_true",
-                      help="Require a cache hit on both follow-ups and an identical greedy return")
+                      help="Require two cache hits and identical return text. Use greedy or a fixed seed.")
     args = parser.parse_args()
     if args.max_tokens < 1:
         parser.error("--max-tokens must be positive")
-    if args.check_replay and args.sampling not in (None, "greedy"):
-        parser.error("--check-replay requires greedy sampling for the exact text comparison")
+    if args.check_replay and args.sampling not in (None, "greedy") and args.seed is None:
+        parser.error("--check-replay requires --seed when sampling is not greedy")
     sampling = args.sampling or ("greedy" if args.check_replay else "server")
     url = args.url.rstrip("/")
     model = args.model

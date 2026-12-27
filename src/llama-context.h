@@ -58,6 +58,7 @@ struct llama_context {
     //   - changing attention type
     //   - etc.
     void sched_reserve();
+    void set_neutrino_prompt_hint(uint32_t n_tokens);
 
     void synchronize();
 
@@ -584,4 +585,6 @@ private:
     mutable int32_t n_eval   = 0; // number of eval calls
 
     mutable int32_t n_reused = 0; // number of times the previous graph was reused
+
+    uint32_t neutrino_prompt_hint = 0;
 };

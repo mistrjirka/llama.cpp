@@ -1,5 +1,6 @@
 #include "llama-context.h"
 #include "llama-memory-hybrid.h"
+#include "llama-memory-hybrid-iswa.h"
 #include "llama-layer-first.h"
 
 #include "ggml.h"
@@ -1084,6 +1085,24 @@ void llama_context::sched_sync_family() {
     }
 }
 
+void llama_context::set_neutrino_prompt_hint(uint32_t n_tokens) {
+    if (!model.neutrino_native_owner || cparams.n_seq_max != 1 || cparams.n_outputs_max != 1) {
+        return;
+    }
+    // Near capacity a small cached extension would otherwise replace both
+    // large compute buffers just to cover the last fraction of a batch.
+    const uint32_t remaining = cparams.n_ctx - std::min(n_tokens, cparams.n_ctx);
+    const uint32_t hint = remaining < cparams.n_ubatch ? cparams.n_ctx : n_tokens;
+    if (hint > neutrino_prompt_hint) {
+        neutrino_prompt_hint = hint;
+        sched_need_reserve = true;
+    }
+}
+
+void llama_neutrino_prompt_hint(llama_context * ctx, uint32_t n_tokens) {
+    ctx->set_neutrino_prompt_hint(n_tokens);
+}
+
 void llama_context::sched_reserve() {
     // the contexts that share the compute buffers must be done with them, before this context uses or grows them
     sched_sync_family();
@@ -1101,7 +1120,7 @@ void llama_context::sched_reserve() {
     const int64_t t_start_us = ggml_time_us();
 
     const uint32_t n_seqs = cparams.n_seq_max;
-    const uint32_t n_tokens = std::min(cparams.n_ctx, cparams.n_ubatch);
+    uint32_t n_tokens = std::min(cparams.n_ctx, cparams.n_ubatch);
 
     const size_t max_nodes = this->graph_max_nodes();
 
@@ -1152,6 +1171,26 @@ void llama_context::sched_reserve() {
         mctx = memory->init_full();
         if (!mctx) {
             throw std::runtime_error("failed to initialize memory module");
+        }
+    }
+
+    // The global mask and expanded K/V scale with history. Size the synthetic
+    // reserve graph for the longest prompt seen, leaving the real cache and
+    // every live batch intact. The scheduler can still grow on longer inputs.
+    if (model.neutrino_native_owner && n_seqs == 1 && cparams.n_outputs_max == 1 &&
+            !model.no_alloc() && !moe_cache && !sched_child && ctx_children.empty() &&
+            !cparams.training && !cparams.pipeline_parallel && cparams.ctx_type == LLAMA_CONTEXT_TYPE_DEFAULT) {
+        auto * hybrid = dynamic_cast<llama_memory_hybrid_iswa_context *>(mctx.get());
+        const char * full = std::getenv("LLAMA_NEUTRINO_FULL_RESERVE");
+        if (hybrid && hybrid->get_attn()->get_base()->type_k() == GGML_TYPE_I8 &&
+                (!full || std::strcmp(full, "1") != 0)) {
+            // Match the cache's 256-cell padding. Start small before the server
+            // knows the prompt length, then plan the whole prompt at once.
+            const uint32_t extent = GGML_PAD(std::max(1u, neutrino_prompt_hint), 256);
+            n_tokens = std::min(n_tokens, extent);
+            hybrid->limit_base_reserve(extent);
+            LLAMA_LOG_INFO("%s: Neutrino KV4 prompt reserve: batch = %u, history = %u, capacity = %u\n",
+                    __func__, n_tokens, hybrid->get_attn()->get_base()->get_n_kv(), cparams.n_ctx);
         }
     }
 

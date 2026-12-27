@@ -2252,7 +2252,7 @@ The profiled GPU totals differ by only 7 and 76 microseconds. Tracing changed th
 
 Fermion Neutrino-2 0.3.29 uses temperature 0.6 and top-p 0.95 when the request omits both fields. The running server confirmed 0.6 and drafting off. At zero temperature its generation loop can use the best token directly. At positive temperature it requests scores. Its Python sampler can take a shortlist and filters scores below the maximum minus 18 times temperature before applying top-p. At 0.6 that cutoff is 10.8. The runtime can also accept a token sampled upstream. The untraced tests do not establish which path each step used.
 
-The benchmark leaves sampling up to the server by default. For a comparison use an empty slot on each server and the following options. Native means the llama-server filter order with explicit temperature and top-p. Matched means temperature followed by top-p, with no top-k cap or minimum probability filter. It approximates the Fermion policy. The cutoff, random generators and results can differ. The exact replay check still requests greedy sampling. Use `--sampling greedy` only to reproduce older timings.
+The benchmark leaves sampling up to the server by default. For a comparison use an empty slot on each server and the following options. Native means the llama-server filter order with explicit temperature and top-p. Matched means temperature followed by top-p, with no top-k cap or minimum probability filter. It approximates the Fermion policy. The cutoff, random generators and results can differ. The replay check defaults to greedy sampling and accepts an explicit sampling policy with a fixed seed. Use `--sampling greedy` only to reproduce older timings.
 
 ```sh
 python3 tools/neutrino-native/bench_long.py "$FERMION_URL" --fresh-only 7800 --max-tokens 512 --seed 20261227 --intervals
@@ -2320,3 +2320,33 @@ Each of the five timed native outputs matched the corresponding pre-change text.
 The sampling test covers the normal chain, a cloned token-only chain and a chain that leaves the final choice to the CPU. The Neutrino verifier preserved 120 serial score digests and passed all 960 token and score comparisons after partial rollback with batch widths 2 through 9. The timed server kept in-slot checkpoints enabled and the separate host prompt cache disabled.
 
 The staged server used `GGML_CUDA_PDL=0` throughout for the mixed CUDA runtime setup. A separate GPU graph test built the gather and its launch check together and used the default launch settings. Contiguous and padded sources matched the CPU reference exactly for 1, 255, 256, 257, 1025 and 200058 indices.
+
+### Sizing KV4 prompt workspace on the RTX 3060
+
+The server used to reserve temporary memory for a batch of 2048 tokens attending to all 101376 positions, even at startup. The measured GPU compute buffer was 1416.68 MiB. The global half-precision attention mask alone has a worst-case size of 396 MiB. Expanding one layer's packed keys and values for prompt attention takes another 396 MiB at full length. These are temporary tensors in the graph, separate from the persistent 816.75 MiB packed cache.
+
+The server now reports the prompt length before the first batch. For native Neutrino KV4 with a single slot and one output, the reservation graph uses the largest prompt seen so far, rounded up to 256 positions. It starts at 256 before the first request. With less than one microbatch of capacity left, it reserves for the full context. The live cache, checkpoint contents, attention extent and microbatch limit are unchanged. The scheduler can grow beyond the estimate. A shorter prompt after a long one reuses the larger allocation. Less free memory at growth time can cause an allocation failure later than startup. Set `LLAMA_NEUTRINO_FULL_RESERVE=1` before launch to reserve for the entire context up front.
+
+**Measurements.** All native runs used the staged SM86 libraries, GPU embeddings, one slot at capacity 101376, batch and microbatch 2048, full-vocabulary sampling at temperature 0.6 then top-p 0.95 and no drafting. In-slot checkpoints stayed enabled. The separate host prompt cache was disabled. The table shows total sampled GPU memory during generation, including the same 358 MiB starting usage. The 8k results average the peaks of two 512-token runs. The 32k case is one 256-token run. Fermion uses its own defaults as above.
+
+| Prompt | Before MiB | After MiB | Saved MiB | Fermion MiB | Native prompt tokens/s before → after | Native generation tokens/s before → after |
+|---|---:|---:|---:|---:|---:|---:|
+| 257 | 10770 | 9510 | 1260 | 8130 | 331 → 328 | 51.27 → 51.28 |
+| 7854 | 11192 | 10430 | 762 | 8550 | 1156 → 1144 | 48.74 → 48.77 |
+| 32163 | 11192 | 10588 | 604 | 9082 | 1139 → 1134 | 44.82 → 44.84 |
+
+The compute buffer alone measured 78.17 MiB at initialization and 156.58, 655.32 and 813.42 MiB on the three prompt sizes. The corresponding pinned host buffer at 8k went from 426.49 to 61.14 MiB. The global and local cache allocations remained 816.75 and 480 MiB. First content took 6.865 versus 6.797 s at 8k and 28.362 versus 28.247 s at 32k. These runs show a small prompt cost and no material change in generation speed. In a separate edit test, short requests ran after the 32k prompt and retained the 813.42 MiB compute allocation.
+
+**Alternatives.** Deferring all prompt allocations until each individual batch needed them reduced workspace but required repeated growth. The 32k prompt took 29.370 s to first content. Moving the 879.16 MiB BF16 input table to the host in this version reduced usage another 878 MiB to 9552 MiB at 8k and 9708 MiB at 32k. Prompt rates fell from 1130 to 1107 and from 1095 to 1074 tokens/s respectively on PCIe Gen3 x1. The host placement test used the per-batch version, so those numbers do not predict the combined result with the final reservation policy. The embedding placement default is unchanged.
+
+**Remaining memory.** At 8k the in-slot snapshots used 499.36 MiB for one short and three full checkpoints. The two latest snapshots were two tokens apart. They are separate restore points. The rolling cache reserves 320 MiB more than Fermion’s main local array to allow for a 2048-token prompt batch. The aligned expert streams occupy 4041.74 MiB by calculation from each expert’s actual bit rate, including 140.37 MiB for alignment and wraparound data. These components do not explain the entire difference. The Fermion tensor inventory does not include every compiled allocation.
+
+**Replay.** In the edit test before the near-capacity adjustment, seven responses matched the control text byte for byte, including both 8k seeds and separate fresh and cached runs of the edited prompt. The cached edit reused 8062 tokens on both builds. It took 1.222 s to first content versus 1.194 s before the change. On both builds the cached and fresh versions of the edited answer differed after 155 characters. Each version matched its respective control and retrieved the updated identifier. This test checks for a change in behavior across builds.
+
+The final build reproduced all four short benchmark responses. A 99613-token prompt reused 30 tokens and grew the GPU compute buffer to 1416.68 MiB. Total sampled usage reached 11192 MiB. Extending to 100661 tokens and returning to the original prompt each restored 99609 tokens. The original 128-token answer returned byte for byte. All three responses matched the earlier version that reserved only to the next 256 positions. With that version the extension grew the workspace by just 8.01 MiB but took 253.73 ms to reserve. Planning the last microbatch up front reduced this to 16.67 ms and time to first content from 2.209 s to 1.959 s in one paired run. Returning to the original took 0.279 s.
+
+The long replay check now accepts an explicit nonzero sampling policy with a fixed seed. It still checks that both follow-ups reuse cached tokens and that returning to the original prompt reproduces the initial answer.
+
+```sh
+python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --check-replay --sampling matched --seed 20261227 --max-tokens 128
+```

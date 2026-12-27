@@ -2412,6 +2412,11 @@ private:
             }
         }
 
+        // The entire prompt is known here, before the first microbatch.
+        if (!slot.can_speculate() && task.need_sampling()) {
+            llama_neutrino_prompt_hint(ctx_tgt, task.n_tokens());
+        }
+
         // initialize samplers
         if (task.need_sampling()) {
             try {

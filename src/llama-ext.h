@@ -255,6 +255,10 @@ LLAMA_API uint32_t llama_model_n_tokens_delay(const struct llama_model * model);
 // each sequence is paired with an unconditional one at n_seq_max / 2 + seq_id, in a unified KV cache
 LLAMA_API bool llama_model_classifier_free_guidance(const struct llama_model * model);
 
+// Hint for sizing temporary prompt buffers on a single-slot Neutrino KV4 server.
+// Does not resize the cache or limit the number of tokens that can be decoded.
+LLAMA_API void llama_neutrino_prompt_hint(llama_context * ctx, uint32_t n_tokens);
+
 // A slot-local partial checkpoint. The regular envelope stays on the host.
 // Materialize the tensor ranges before persisting it or sharing across slots.
 struct llama_local_snapshot;
