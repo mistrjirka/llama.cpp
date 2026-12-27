@@ -194,6 +194,18 @@ public:
     std::vector<uint32_t> get_layer_ids() const;
     ggml_tensor * get_k_storage(int32_t il) const;
 
+    // Only the single-stream, non-transposed local cache can share rows.
+    struct snapshot_index {
+        struct range {
+            size_t begin, end, stored;
+        };
+        std::unordered_map<const ggml_tensor *, std::vector<range>> rows;
+        std::weak_ptr<ggml_backend_buffer> source;
+        std::vector<uint8_t> dirty;
+    };
+    snapshot_index * local_snapshot_index();
+    bool is_window_tensor(const ggml_tensor * tensor) const;
+
     const llama_kv_cells & get_cells(llama_seq_id seq_id) const;
 
     // The stream holding seq_id's cells.
@@ -390,6 +402,7 @@ private:
     stream_copy_info sc_info;
 
     std::vector<kv_layer> layers;
+    std::unique_ptr<snapshot_index> snapshot_rows;
 
     // model layer id -> KV cache layer id
     std::unordered_map<int32_t, int32_t> map_layer_ids;

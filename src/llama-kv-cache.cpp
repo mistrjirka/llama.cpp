@@ -721,7 +721,28 @@ void llama_kv_cache::init_rotation(const char * name_tag) {
     }
 }
 
+llama_kv_cache::snapshot_index * llama_kv_cache::local_snapshot_index() {
+    if (!model.neutrino_native_owner || !n_swa || n_seq_max != 1 || n_stream != 1 ||
+            v_trans || other || layer_rotation) {
+        return nullptr;
+    }
+    if (!snapshot_rows) {
+        snapshot_rows = std::make_unique<snapshot_index>();
+    }
+    return snapshot_rows.get();
+}
+
+bool llama_kv_cache::is_window_tensor(const ggml_tensor * tensor) const {
+    for (const auto & layer : layers) {
+        if (layer.k_stream[0] == tensor || layer.v_stream[0] == tensor) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void llama_kv_cache::clear(bool data) {
+    snapshot_rows.reset();
     for (uint32_t s = 0; s < n_stream; ++s) {
         v_cells[s].reset();
         v_heads[s] = 0;
@@ -1237,6 +1258,9 @@ llama_kv_cache::slot_info_vec_t llama_kv_cache::prepare(const std::vector<llama_
 }
 
 bool llama_kv_cache::update(llama_context * lctx, bool do_shift, const stream_copy_info & sc_info) {
+    if (do_shift || !sc_info.empty()) {
+        snapshot_rows.reset();
+    }
     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
     if (other) {
         return true;
@@ -1547,6 +1571,14 @@ void llama_kv_cache::apply_ubatch(const slot_info & sinfo, const llama_ubatch & 
     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
     if (other) {
         return;
+    }
+
+    // Mark physical writes, including wrapped rows and replacements at the
+    // same position. Tentative allocations can only reduce the reuse rate.
+    if (snapshot_rows && !snapshot_rows->dirty.empty()) {
+        for (auto idx : sinfo.idxs[0]) {
+            snapshot_rows->dirty[idx] = 1;
+        }
     }
 
     // keep track of the max sequence position that we would overwrite with this ubatch
@@ -3527,6 +3559,7 @@ bool llama_kv_cache::state_read_meta(llama_io_read_i & io, uint32_t strm, uint32
 }
 
 bool llama_kv_cache::state_read_data(llama_io_read_i & io, uint32_t strm, uint32_t cell_count, const slot_info & sinfo) {
+    snapshot_rows.reset();
     auto & cells = v_cells[strm];
 
     // batch the scatter reads per contiguous run of destination indices
@@ -3726,6 +3759,7 @@ void llama_kv_cache::state_clear(llama_seq_id seq_id) {
 
 // the cleared ranges mirror the write pattern of state_read_data() - keep both in sync
 void llama_kv_cache::state_clear(llama_seq_id seq_id, uint32_t strm, const slot_info & sinfo) {
+    snapshot_rows.reset();
     if (seq_id == -1) {
         clear(true);
         return;

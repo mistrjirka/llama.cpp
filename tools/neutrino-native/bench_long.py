@@ -8,7 +8,7 @@ import urllib.request
 
 
 LENGTHS = {256: (6, 21938), 2000: (73, 74921), 7800: (288, 48731), 8000: (296, 51863),
-           8100: (300, 19297), 32000: (1190, 30794), 100000: (3700, 82749)}
+           8100: (300, 19297), 32000: (1190, 30794), 100000: (3700, 82749), 300000: (11150, 82749)}
 
 
 def inventory(target=100000):
@@ -20,7 +20,7 @@ def inventory(target=100000):
     rows = [
         f"Record {i:05d}: an inventory of {rng.choice(colors)} {rng.choice(objects)} units in "
         f"{rng.choice(towns)}, shelf {rng.randrange(10, 99)}. Reference number {rng.randrange(100000, 999999)}.\n"
-        for i in range(3737)
+        for i in range(count + 37)
     ]
     rows[int(count * .18)] = f"Record UNIQUE: the access identifier for the BIRCH research cabinet is BIRCH-{code}.\n"
     original = (
@@ -33,10 +33,10 @@ def inventory(target=100000):
         # Cross 8192 early at 8100, or cross both 7936 and 8192 with 512 outputs at 7800.
         original = f"Inventory {code}. " + original
     yield "fresh", original, f"BIRCH-{code}"
-    if target != 100000:
+    if target not in (100000, 300000):
         return
     extended = (
-        original + "\nAdditional records:\n" + "".join(rows[3700:])
+        original + "\nAdditional records:\n" + "".join(rows[count:])
         + "\nCorrection: the NEW identifier for the BIRCH research cabinet is BIRCH-53108. Start with the NEW "
         "identifier on its own line. Then write at least 500 words explaining how a digital camera works. Begin with the sensor."
     )
@@ -85,7 +85,7 @@ def run(url, model, prompt, expected, fresh_only=False, intervals=False, *,
     answer = ""
     stats = {}
     usage = {}
-    with urllib.request.urlopen(request, timeout=1200) as response:
+    with urllib.request.urlopen(request, timeout=2500) as response:
         for raw in response:
             if not raw.startswith(b"data:"):
                 continue
@@ -142,7 +142,13 @@ def main():
                       help="Run one uncached inventory at the approximate length and require zero reported cached tokens")
     mode.add_argument("--check-replay", action="store_true",
                       help="Require two cache hits and identical return text. Use greedy or a fixed seed.")
+    parser.add_argument("--replay-length", type=int, choices=(100000, 300000),
+                        help="Approximate length for the original, edit and return sequence (default 100000)")
+    parser.add_argument("--cold-start", action="store_true",
+                        help="Require zero cached tokens on the first request of a replay")
     args = parser.parse_args()
+    if args.replay_length and args.fresh_only:
+        parser.error("--replay-length and --fresh-only select different workloads")
     if args.max_tokens < 1:
         parser.error("--max-tokens must be positive")
     if args.check_replay and args.sampling not in (None, "greedy") and args.seed is None:
@@ -155,17 +161,18 @@ def main():
             model = json.load(response)["data"][0]["id"]
     failures = []
     fresh = None
-    for case, prompt, expected in inventory(args.fresh_only or 100000):
-        result = run(url, model, prompt, expected, fresh_only=args.fresh_only is not None, intervals=args.intervals,
+    for case, prompt, expected in inventory(args.fresh_only or args.replay_length or 100000):
+        cold = case == "fresh" and (args.fresh_only is not None or args.cold_start)
+        result = run(url, model, prompt, expected, fresh_only=cold, intervals=args.intervals,
                      sampling=sampling, seed=args.seed, max_tokens=args.max_tokens)
         print(json.dumps({"case": case, **result}), flush=True)
         if not result["match"]:
             failures.append(f"{case} identifier retrieval failed")
         if (args.check_replay or args.fresh_only) and result["usage"].get("completion_tokens") != args.max_tokens:
             failures.append(f"{case} did not generate {args.max_tokens} tokens")
+        if cold and result["cached_tokens"] != 0:
+            failures.append(f"expected zero cached tokens, got {result['cached_tokens']}")
         if args.fresh_only:
-            if result["cached_tokens"] != 0:
-                failures.append(f"expected zero cached tokens, got {result['cached_tokens']}")
             break
         if args.check_replay:
             if case == "fresh":

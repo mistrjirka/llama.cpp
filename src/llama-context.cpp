@@ -1099,6 +1099,10 @@ void llama_context::set_neutrino_prompt_hint(uint32_t n_tokens) {
     }
 }
 
+bool llama_neutrino_is_native(const llama_context * ctx) {
+    return ctx && ctx->get_model().neutrino_native_owner != nullptr;
+}
+
 void llama_neutrino_prompt_hint(llama_context * ctx, uint32_t n_tokens) {
     ctx->set_neutrino_prompt_hint(n_tokens);
 }
@@ -4088,10 +4092,98 @@ private:
 // Keep tensor bytes at their serialized offsets. Saving and restoring can
 // split a logical range at different cell boundaries. No pointers to KV
 // cells survive the copy. Only a single, ordinary CUDA buffer is eligible.
+// A full checkpoint can lend immutable rows to a neighboring checkpoint.
+// An incremental checkpoint never lends its own rows, so there is no chain.
 struct llama_local_snapshot {
-    ggml_backend_buffer_ptr buffer;
+    struct piece {
+        size_t begin, end, stored;
+        bool shared;
+    };
+    std::shared_ptr<ggml_backend_buffer> storage;
+    std::shared_ptr<ggml_backend_buffer> base;
+    std::vector<piece> pieces;
     size_t size = 0;
     std::vector<std::pair<size_t, size_t>> spans;
+
+    ggml_backend_buffer_t buffer_for(const piece & p) const {
+        return p.shared ? base.get() : storage.get();
+    }
+
+    static llama_kv_cache * get_window(llama_memory_t memory) {
+        const auto * mode = std::getenv("LLAMA_NEUTRINO_GPU_CHECKPOINTS");
+        auto * hybrid = dynamic_cast<llama_memory_hybrid_iswa *>(memory);
+        return hybrid && !(mode && std::strcmp(mode, "full") == 0) ?
+                hybrid->get_mem_attn()->get_swa() : nullptr;
+    }
+
+    template<class Entries>
+    size_t plan(const Entries & entries, ggml_backend_buffer_type_t buft, llama_kv_cache::snapshot_index * index) {
+        if (index) {
+            base = index->source.lock();
+            if (base && ggml_backend_buffer_get_type(base.get()) != buft) {
+                base.reset();
+            }
+        }
+        if (!base || ggml_backend_buffer_get_size(base.get()) > size) {
+            return size;
+        }
+
+        // Match physical tensor offsets, independent of how the circular
+        // window was split into contiguous ranges in either envelope.
+        size_t used = 0;
+        for (const auto & e : entries) {
+            if (!e.size) { continue; }
+            const size_t stride = e.tensor->nb[1];
+            const auto it = index->rows.find(e.tensor);
+            size_t cursor = e.offset;
+            auto append = [&](size_t end, bool shared, size_t offset) {
+                if (end <= cursor) { return; }
+                const size_t begin = e.data_offset + (cursor - e.offset);
+                pieces.push_back({begin, begin + (end - cursor), offset, shared});
+                if (!shared) { used += end - cursor; }
+                cursor = end;
+            };
+            if (it != index->rows.end() && stride && e.offset % stride == 0 && e.size % stride == 0 &&
+                    (e.offset + e.size)/stride <= index->dirty.size()) {
+                for (const auto & old : it->second) {
+                    size_t i = std::max(cursor, old.begin);
+                    const size_t end = std::min(e.offset + e.size, old.end);
+                    while (i < end) {
+                        if (index->dirty[i/stride]) {
+                            i += stride;
+                            continue;
+                        }
+                        append(i, false, used);
+                        const size_t first = i;
+                        do { i += stride; } while (i < end && !index->dirty[i/stride]);
+                        append(i, true, old.stored + (first - old.begin));
+                    }
+                }
+            }
+            append(e.offset + e.size, false, used);
+        }
+
+        // A small overlap would pin a large allocation on eviction.
+        return used && used <= size/4 ? used : size;
+    }
+
+    // Index the actual destination of a restore. Its physical row order
+    // can differ from the original capture, even for the same token IDs.
+    template<class Entries>
+    void remember(const Entries & entries, llama_kv_cache * window, llama_kv_cache::snapshot_index & index) const {
+        index = {};
+        if (base) { return; }
+        index.source = storage;
+        index.dirty.assign(window->get_size(), 0);
+        for (const auto & e : entries) {
+            const size_t stride = e.tensor->nb[1];
+            if (e.size && window->is_window_tensor(e.tensor) && stride &&
+                    e.offset % stride == 0 && e.size % stride == 0 &&
+                    (e.offset + e.size)/stride <= index.dirty.size()) {
+                index.rows[e.tensor].push_back({e.offset, e.offset + e.size, e.data_offset});
+            }
+        }
+    }
 
     static ggml_tensor bytes(ggml_backend_buffer_t buf, void * data, size_t n) {
         ggml_tensor t = {};
@@ -4108,7 +4200,7 @@ struct llama_local_snapshot {
     }
 
     template<class Entries>
-    bool transfer(const Entries & entries, bool save) {
+    bool transfer(const Entries & entries, bool save, llama_kv_cache * window) {
         if (entries.empty()) { return false; }
         auto * buft = ggml_backend_buffer_get_type(entries.front().tensor->buffer);
         auto * dev = ggml_backend_buft_get_device(buft);
@@ -4129,7 +4221,17 @@ struct llama_local_snapshot {
             }
         }
         if (ranges.empty()) { return false; }
+        auto * index = window ? window->local_snapshot_index() : nullptr;
         if (save) {
+            spans = std::move(ranges);
+            const size_t allocation = plan(entries, buft, index);
+            if (allocation == size) {
+                base.reset();
+                pieces.clear();
+                for (const auto & span : spans) {
+                    pieces.push_back({span.first, span.second, span.first, false});
+                }
+            }
             size_t available, total;
             ggml_backend_dev_memory(dev, &available, &total);
             // On a dedicated 12 GiB card the full context may leave less
@@ -4137,39 +4239,58 @@ struct llama_local_snapshot {
             // even when the operator explicitly selects a tighter reserve.
             const char * mode = std::getenv("LLAMA_NEUTRINO_GPU_CHECKPOINTS");
             const size_t reserve_mib = mode && std::strcmp(mode, "compact") == 0 ? 512 : 1024;
-            if (available < size + (reserve_mib << 20)) { return false; }
-            buffer.reset(ggml_backend_buft_alloc_buffer(buft, size));
-            if (!buffer) { return false; }
-            spans = std::move(ranges);
-        } else if (ranges != spans || ggml_backend_buffer_get_type(buffer.get()) != buft) {
+            if (available < allocation + (reserve_mib << 20)) { return false; }
+            storage = ggml_backend_buffer_ptr(ggml_backend_buft_alloc_buffer(buft, allocation));
+            if (!storage) { return false; }
+            if (base) {
+                LLAMA_LOG_DEBUG("%s: shared local checkpoint, private %.3f of %.3f MiB\n",
+                        __func__, allocation / 1048576.0, size / 1048576.0);
+            }
+        } else if (ranges != spans || ggml_backend_buffer_get_type(storage.get()) != buft) {
             return false;
         }
 
-        auto * base = static_cast<uint8_t *>(ggml_backend_buffer_get_base(buffer.get()));
         std::vector<ggml_tensor> slices;
         std::vector<const ggml_tensor *> src;
         std::vector<ggml_tensor *> dst;
-        slices.reserve(2*entries.size());
+        // The intersections of two ordered partitions have at most m+n
+        // pieces. Keep all slice addresses stable until the batched copy.
+        slices.reserve(2*(entries.size() + pieces.size()));
+        size_t j = 0;
         for (const auto & e : entries) {
-            if (!e.size) { continue; }
-            slices.push_back(bytes(e.tensor->buffer, static_cast<uint8_t *>(e.tensor->data) + e.offset, e.size));
-            auto * live = &slices.back();
-            slices.push_back(bytes(buffer.get(), base + e.data_offset, e.size));
-            auto * stored = &slices.back();
-            src.push_back(save ? live : stored);
-            dst.push_back(save ? stored : live);
+            size_t off = e.data_offset;
+            while (off < e.data_offset + e.size) {
+                while (j < pieces.size() && pieces[j].end <= off) { ++j; }
+                if (j == pieces.size() || pieces[j].begin > off) { return false; }
+                const auto & p = pieces[j];
+                const size_t n = std::min(p.end, e.data_offset + e.size) - off;
+                if (!save || !p.shared) {
+                    auto * buf = buffer_for(p);
+                    auto * data = static_cast<uint8_t *>(ggml_backend_buffer_get_base(buf));
+                    slices.push_back(bytes(e.tensor->buffer, static_cast<uint8_t *>(e.tensor->data) +
+                            e.offset + (off - e.data_offset), n));
+                    auto * live = &slices.back();
+                    slices.push_back(bytes(buf, data + p.stored + (off - p.begin), n));
+                    auto * stored = &slices.back();
+                    src.push_back(save ? live : stored);
+                    dst.push_back(save ? stored : live);
+                }
+                off += n;
+            }
         }
         ggml_backend_tensor_copy_n(src.data(), dst.data(), src.size());
+        if (index) { remember(entries, window, *index); }
         return true;
     }
 };
 
 void llama_local_export(const llama_local_snapshot * snapshot, uint8_t * envelope, size_t size) {
     GGML_ASSERT(snapshot && size == snapshot->size);
-    auto * buf = snapshot->buffer.get();
-    auto all = llama_local_snapshot::bytes(buf, ggml_backend_buffer_get_base(buf), size);
-    for (const auto & span : snapshot->spans) {
-        ggml_backend_tensor_get(&all, envelope + span.first, span.first, span.second - span.first);
+    for (const auto & p : snapshot->pieces) {
+        auto * buf = snapshot->buffer_for(p);
+        auto all = llama_local_snapshot::bytes(buf, ggml_backend_buffer_get_base(buf),
+                                               ggml_backend_buffer_get_size(buf));
+        ggml_backend_tensor_get(&all, envelope + p.begin, p.stored, p.end - p.begin);
     }
 }
 
@@ -4179,14 +4300,15 @@ void llama_local_free(llama_local_snapshot * snapshot) {
 
 class llama_io_write_host : public llama_io_write_i {
 public:
-    llama_io_write_host(uint8_t * p, size_t len, llama_local_snapshot * local = nullptr)
-        : ptr(p), base_ptr(p), buf_size(len), local(local) {}
+    llama_io_write_host(uint8_t * p, size_t len, llama_local_snapshot * local = nullptr,
+            llama_memory_t memory = nullptr)
+        : ptr(p), base_ptr(p), buf_size(len), local(local), memory(memory) {}
 
     ~llama_io_write_host() {
         if (local) {
             // A failed attempt falls back in update_tgt(). Never download
             // the same checkpoint here and again in the regular writer.
-            if (!local->transfer(winfos, true)) { local->buffer.reset(); }
+            if (!local->transfer(winfos, true, local->get_window(memory))) { local->storage.reset(); }
             return;
         }
         if (winfos.empty()) {
@@ -4254,17 +4376,19 @@ private:
     };
     std::vector<write_info> winfos;
     llama_local_snapshot * local;
+    llama_memory_t memory;
 };
 
 class llama_io_read_host : public llama_io_read_i {
 public:
-    llama_io_read_host(const uint8_t * p, size_t len, llama_local_snapshot * local = nullptr)
-        : ptr(p), base_ptr(p), buf_size(len), local(local) {}
+    llama_io_read_host(const uint8_t * p, size_t len, llama_local_snapshot * local = nullptr,
+            llama_memory_t memory = nullptr)
+        : ptr(p), base_ptr(p), buf_size(len), local(local), memory(memory) {}
 
     ~llama_io_read_host() {
         std::vector<uint8_t> fallback;
         if (local && !rinfos.empty()) {
-            if (local->transfer(rinfos, false)) { return; }
+            if (local->transfer(rinfos, false, local->get_window(memory))) { return; }
             // Only tensor spans are read below. Keep the original
             // checkpoint immutable if the destination layout changed.
             fallback.resize(local->size);
@@ -4339,6 +4463,7 @@ private:
     };
     std::vector<read_info> rinfos;
     llama_local_snapshot * local;
+    llama_memory_t memory;
 };
 
 class llama_io_write_file : public llama_io_write_i {
@@ -4891,7 +5016,7 @@ size_t llama_context::state_seq_get_data(llama_seq_id seq_id, uint8_t * dst, siz
                 dst, size, mem_storage[seq_id], sched.get(),
                 (flags & LLAMA_STATE_SEQ_FLAGS_ASYNC_DEVICE) != 0);
     } else {
-        io = std::make_unique<llama_io_write_host>(dst, size, snapshot);
+        io = std::make_unique<llama_io_write_host>(dst, size, snapshot, get_memory());
     }
 
     try {
@@ -4906,7 +5031,7 @@ size_t llama_context::state_seq_get_data(llama_seq_id seq_id, uint8_t * dst, siz
 }
 
 size_t llama_context::state_seq_set_data(llama_seq_id seq_id, const uint8_t * src, size_t size, llama_state_seq_flags flags, llama_local_snapshot * snapshot) {
-    std::unique_ptr<llama_io_read_i> io = std::make_unique<llama_io_read_host>(src, size, snapshot);
+    std::unique_ptr<llama_io_read_i> io = std::make_unique<llama_io_read_host>(src, size, snapshot, get_memory());
 
     try {
         if (flags & LLAMA_STATE_SEQ_FLAGS_ON_DEVICE) {
@@ -6462,7 +6587,7 @@ llama_local_snapshot * llama_local_capture(llama_context * ctx, llama_seq_id seq
     auto local = std::make_unique<llama_local_snapshot>();
     local->size = size;
     const auto flags = LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY;
-    if (ctx->state_seq_get_data(seq, envelope, size, flags, local.get()) != size || !local->buffer) {
+    if (ctx->state_seq_get_data(seq, envelope, size, flags, local.get()) != size || !local->storage) {
         return nullptr;
     }
     if (mode && std::strcmp(mode, "check") == 0) {

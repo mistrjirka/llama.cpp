@@ -1636,8 +1636,9 @@ private:
                 std::min(n_ctx_seq, params_base.kv_unified_per_slot) : n_ctx_seq;
 
             if (n_ctx_capped > n_ctx_train) {
-                SRV_WRN("the slot context (%d) exceeds the training context of the model (%d) - capping\n",
-                        n_ctx_capped, n_ctx_train);
+                SRV_WRN("the slot context (%d) exceeds the training context of the model (%d) - %s\n",
+                        n_ctx_capped, n_ctx_train, extended_neutrino_slot() ?
+                        "using explicit Neutrino context, quality beyond training length is unverified" : "capping");
             }
         }
 
@@ -6074,7 +6075,14 @@ private:
         });
     }
 
-    // context size of a single slot, capped by --kv-unified-per-slot and by the training context of the model
+    // The original Neutrino weights use relative positions. Only honor
+    // extrapolation on explicit, single-slot, target-only requests.
+    bool extended_neutrino_slot() const {
+        return params_base.n_ctx > 0 && params_base.n_parallel == 1 && !ctx_dft && !spec &&
+               llama_neutrino_is_native(ctx_tgt);
+    }
+
+    // Always respect the allocated pool and any explicit per-slot limit.
     int n_ctx_slot() const {
         int res = llama_n_ctx_seq(ctx_tgt);
 
@@ -6082,7 +6090,7 @@ private:
             res = std::min(res, params_base.kv_unified_per_slot);
         }
 
-        return std::min(res, llama_model_n_ctx_train(model_tgt));
+        return extended_neutrino_slot() ? res : std::min(res, llama_model_n_ctx_train(model_tgt));
     }
 
     server_response_reader get_response_reader() {

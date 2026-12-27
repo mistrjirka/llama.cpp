@@ -503,7 +503,8 @@ for a single sliding-window slot without drafting. Full serialized sizes
 still count toward the checkpoint cap. The fast path requires a finite
 cap of at most 512 MiB and at least 1 GiB free after allocation. It falls
 back to host storage for ineligible buffers or insufficient memory.
-Set `LLAMA_NEUTRINO_GPU_CHECKPOINTS=0` to disable it or use `check` to
+Set `LLAMA_NEUTRINO_GPU_CHECKPOINTS=full` for independent GPU snapshots,
+`0` to disable GPU snapshots, or `check` to
 compare each exported snapshot byte for byte with host serialization.
 
 A switch to an unrelated conversation still exports the previous state
@@ -2350,3 +2351,93 @@ The long replay check now accepts an explicit nonzero sampling policy with a fix
 ```sh
 python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --check-replay --sampling matched --seed 20261227 --max-tokens 128
 ```
+
+### Sharing unchanged sliding-window rows between GPU checkpoints
+
+At 7854 tokens the server saves checkpoints at 7850 and 7852. Each includes the 1024 most recent local keys and values across 40 layers. Each row uses 2048 bytes for the key and another 2048 for the value per layer. Only two new rows per layer are needed in the second checkpoint. The 1022 unchanged rows account for 159.6875 MiB.
+
+A single-stream Neutrino cache now records which physical rows have received writes since the last full GPU checkpoint. A later checkpoint can reference untouched ranges in that immutable allocation. New rows and the recurrent state always get private storage. A restore discards the old index. Restoring a full GPU checkpoint rebuilds it from the actual destination rows. Clearing, shifting and stream copying invalidate the index. Tentative writes also mark the rows as changed. Neither sequence length nor a token match suffices to share a row.
+
+Both restore points retain their own metadata. Export reconstructs the original byte layout and a restore can target different physical ranges. The second checkpoint owns a reference to the first allocation, so evicting the first checkpoint leaves the second usable. A shared checkpoint cannot be the source of another shared checkpoint. The original memory stays allocated until both references are gone. The code only shares when the private payload fits in a quarter of the logical size and the source allocation is no larger than the new checkpoint. The host budget and eviction policy still use the full size.
+
+Set `LLAMA_NEUTRINO_GPU_CHECKPOINTS=full` to keep independent GPU allocations. The existing `check` mode compares each export with CPU serialization and deliberately transfers data over PCIe. Exclude that mode from timings. In a diagnostic run before adding reuse after restore, 17 exports matched across 2,013,740,324 bytes.
+
+The standalone test checks a growing window, a pair that straddles the end of a 1536-cell ring, and a wrapped pair. It compares each exported and restored snapshot to the original bytes, then restores the original prefix and writes two different tokens to the same rows. It frees the original checkpoint, clears the live state and verifies both branches again.
+
+```sh
+cmake --build build-neutrino --target test-neutrino-snapshots
+LLAMA_NEUTRINO_KV4=1 build-neutrino/bin/test-neutrino-snapshots "$MODEL"
+```
+
+The test passed at 253, 1535 and 1920 tokens. Each two-token branch allocation measured 3.969 MiB in each case. Its logical size was 43.505 MiB for the first pair and 163.670 MiB for the other two.
+
+**RTX 3060 measurements.** The server used the staged SM86 libraries and the same settings as the previous workspace test, including temperature 0.6, top-p 0.95, GPU embeddings, one slot at capacity 101376, in-slot checkpoints enabled, host prompt cache disabled and no draft. The default comparison uses batch and microbatch 2048. The 8k result averages two seeded requests of 512 generated tokens. The 32k result uses one 256-token response. Memory is total sampled GPU usage during generation in MiB. Prompt rate uses time to first content.
+
+| Prompt | Before MiB | Shared MiB | Fermion MiB | Prompt tokens/s before → shared | Generated tokens/s before → shared |
+|---|---:|---:|---:|---:|---:|
+| 257 | 9510 | 9470 | 8130 | 328 → 328 | 51.28 → 51.04 |
+| 7854 | 10430 | 10270 | 8550 | 1144 → 1147 | 48.77 → 48.80 |
+| 32163 | 10588 | 10428 | 9082 | 1134 → 1134 | 44.84 → 44.96 |
+
+All seven short and medium outputs matched the control, including the cached and fresh versions of an edited question. An exact repeat of the 9114-token prompt restored the shared checkpoint at 9112 and reproduced the answer in 0.078 s to first content. A different edit reused 8062 tokens and briefly reached 10588 MiB before settling at 10428 MiB.
+
+With a 99613-token request, extending to 100661 and returning to the original, all three outputs matched the prior implementation. The two follow-ups each restored 99609 tokens. An early version saved 160 MiB during the first response but lost the saving on return because it did not rebuild the row index after restore. The final implementation used 11032 MiB during the first and returning responses. The extension still reached 11192 MiB. Its checkpoint at 100657 was evicted before the capture at 100659. The two surviving older windows did not overlap enough to share. Time to first content was 104.456, 1.959 and 0.280 s respectively.
+
+**Smaller sliding windows.** The server must retain 1024 preceding tokens while processing a complete microbatch. The standard ring stores 3072 positions across 40 layers. The following experiments used the initial sharing implementation before tracking the rows of restored checkpoints. Each row for a smaller batch is a single seeded run.
+
+| Batch / microbatch | Window MiB | 8k workspace MiB | 8k total MiB | 32k total MiB | 8k prompt tokens/s | 32k prompt tokens/s |
+|---|---:|---:|---:|---:|---:|---:|
+| 2048 / 2048 | 480 | 655 | 10270 | 10428 | 1147 | 1134 |
+| 1536 / 1536 | 400 | 490 | 10024 | 10220 | 1095 | 1110 |
+| 2048 / 1024 | 320 | 326 | 9774 | 9948 | 1041 | 1043 |
+
+Both smaller configurations returned the required identifiers but changed the sampled text. They changed the order of attention reductions, prompt segmentation and intermediate checkpoint positions. The default batch settings remain unchanged.
+
+**Why the smaller batch slowed down.** A separate CUDA trace used the same 8066-token prompt on all three runs. The last row is a diagnostic build that retains the large local ring at a smaller microbatch. Times cover request submission to first content. GPU busy time counts overlapping activities once. Kernel columns sum the activity durations. These traces had no reported dropped records.
+
+| Microbatch | Local positions | First content ms | GPU busy ms | Packed experts ms | FP16 attention ms | Dense products ms | Host uploads ms |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2048 | 3072 | 7081 | 6738 | 3219 | 906 | 1152 | 11 |
+| 1024 | 2048 | 7693 | 7398 | 3940 | 770 | 1204 | 9 |
+| 1024 | 3072 | 7799 | 7487 | 3945 | 850 | 1205 | 11 |
+
+With half as many tokens per batch, fewer tokens share each expert’s weights. The largest group drops from 192 to 128 routes and the 32-route kernels alone increase from 527 to 1121 ms. The packed expert family adds 721 ms. FP16 attention saves 136 ms. Restoring the large ring at fixed microbatch adds 80 ms of attention and only 5 ms of expert work. All three retrieved the identifier. The two normal configurations matched their respective untraced answers. The forced ring changed the sampled text. This control isolates the cost of smaller batches at 8k and does not measure the 300k split.
+
+### Neutrino-2 at 321536 positions on a 12 GiB RTX 3060
+
+The server used to allocate the requested cache and then cap the slot at the training length of 131072. The first 299867-token request returned HTTP 400. An explicit larger context now works on a single native Neutrino target slot without speculative decoding. Limits from the actual allocation and an explicit per-slot cap still apply. The model metadata stays unchanged. Successful retrieval in this test does not establish accuracy on arbitrary inputs beyond 131072 positions.
+
+The Fermion 0.3.29 comparison server reported 321536 positions, temperature 0.6, one slot and drafting off. In the comparison process the command used `--ctx 321536 --kv compact --parallel 1 --no-spec`. Its status endpoint reported 2884108288 bytes of KV. The tensor inventory accounts for exactly 2750.50 MiB. Both implementations reserve the same global cache of 2590.50 MiB. Each token uses 8 layers × 2 tensors × 8 heads × (64 packed bytes + 2 scale bytes) = 8448 bytes. For the local layers Fermion has 160 MiB of BF16 tensors. Native uses 240 MiB of FP16 at microbatch 512 and 480 MiB at 2048. These are main arrays. Fermion also has allocations outside the tensor inventory.
+
+One of Fermion’s two BF16 vocabulary tables (200058 × 2304, 879.16 MiB each) is mapped host memory according to the CUDA driver, although both are visible to CUDA. The long native test likewise kept the input table on the host. At startup Fermion had 48 GPU allocations whose sizes exactly matched the 48 expert payloads calculated from the weight file, totaling 3901.37 MiB. The aligned native format uses 4041.74 MiB. At 8k with the smaller 101376-token capacity, GPU embedding placement, expert layout and main local arrays account for 879.16 + 140.37 + 320 MiB of the 1720 MiB difference. The remaining 380 MiB is a net difference including temporary buffers, checkpoints and allocator overhead. These figures cannot be applied directly to a 300k request.
+
+For the long native run, keep the input embeddings on the host, reserve the entire workspace at startup to avoid a late allocation failure, and limit expert scratch to the physical batch size. The separate host prompt cache is off. In-slot checkpoints remain enabled with the normal fallback to host memory. The staged build also set `GGML_CUDA_PDL=0` for the installed CUDA runtimes.
+
+```sh
+LLAMA_NEUTRINO_KV4=1 LLAMA_NEUTRINO_DECODE=int8 LLAMA_NEUTRINO_FULL_RESERVE=1 \
+LLAMA_NEUTRINO_EXPERT_BATCH=512 GGML_CUDA_PACK_KQ_MASK=1 GGML_CUDA_PDL=0 \
+llama-server -m "$MODEL" --alias neutrino-2 -ngl 99 -np 1 -c 321536 -b 2048 -ub 512 \
+    --cache-ram 0 --no-checkpoint-recurrent-prev --backend-sampling \
+    --no-context-shift --timeout 2500 --jinja --fit off --no-warmup --no-ui
+python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --replay-length 300000 \
+    --cold-start --check-replay --sampling matched --seed 20261227 --max-tokens 64
+```
+
+**Measured on the same GPU.** Each server processed short requests and a 32k prompt before the three requests below. The first long request reported zero cached tokens on both. The benchmark inserted one identifier 18% of the way through the records, then appended a correction inside the same user message and finally sent the original message again. Both returned the right identifier in all three cases and each reproduced its own original 64-token answer. Native used temperature 0.6 followed by top-p 0.95 and Fermion used its defaults. The inputs were identical text. Chat formatting added one token on native.
+
+| Request | Native / Fermion prompt tokens | Native / Fermion reused tokens | Native / Fermion seconds to first content | Native / Fermion output tokens/s |
+|---|---:|---:|---:|---:|
+| Original | 299867 / 299866 | 0 / 0 | 579.65 / 470.57 | 23.96 / 24.37 |
+| Edited | 300918 / 300917 | 299863 / 0 | 5.09 / 471.46 | 23.92 / 24.28 |
+| Original again | 299867 / 299866 | 299863 / 0 | 1.12 / 469.06 | 23.97 / 24.33 |
+
+Fermion reported a cold cache on both follow-ups, failing the replay check for this edit pattern. This says little about appending a new chat turn. The server still had 32162-position packed tensors after the last request. The inventory does not establish a general reuse limit. Native restored the same 163.67 MiB checkpoint twice. With less than 1 GiB free, the existing memory guard kept these checkpoints in host memory. The two restores took about 230 ms each on PCIe Gen3 ×1. Sharing GPU checkpoints did not produce the 300k result.
+
+| Total sampled GPU memory | Native MiB | Fermion MiB | Native minus Fermion MiB |
+|---|---:|---:|---:|
+| Peak during first 300k prompt | 11536 | 12018 | −482 |
+| Generating after that prompt | 11528 | 10478 | +1050 |
+
+The starting usage was 358 MiB. GPU samples were about 145 ms apart and can miss shorter peaks. Fermion released 1540 MiB between peak and generation. Native retained its 1725.80 MiB compute allocation. At full capacity, expanding one layer of packed keys and values to FP16 takes 1256 MiB and the 512-row FP16 attention mask takes 314 MiB. Single-token decode reads packed keys and values directly. Reducing the reserved prompt buffers could improve generation memory, but shrinking and growing them on edits could cost latency.
+
+Prompt processing averaged 517 versus 637 tokens/s. Within the first and last 50k tokens, native prompt throughput fell from about 772 to 381 tokens/s. GPU activity stayed above 98% and the memory controller busy fraction rose from 37% to 62%. The next measurement should separate long attention from unpacking and mask preparation. These counters alone cannot attribute the 109 s difference. This was a single run per engine with GPU memory polling and CUDA allocation tracing on Fermion. It cannot resolve a small generation speed difference reliably.
