@@ -2202,3 +2202,46 @@ B saved 1, 58, 77 and 47 microseconds per token in the four paired comparisons. 
 **Expert power.** Four isolated runs with real weights and synthetic inputs replayed 48 expert calls in 6.50 to 6.57 ms. Power averaged 169 W and the power limit was active throughout the steady samples. This is a separate workload. It does not measure the expert share of the difference from Fermion.
 
 **Validation.** The final kernels used 44 registers per thread, 64 bytes of shared memory per block and no compiler-reported spills. Both residual variants compiled to the same GPU instructions as B. The standalone subgraph tests compared results and history byte for byte with the previous build. The final module matched all 120 reference score vectors and passed 960 prediction and partial rollback checks.
+
+### Matched Fermion traces on the RTX 3060
+
+**Scope.** Both servers used one slot, capacity 101376, 4-bit global KV, a fresh inventory prompt, temperature zero and no drafting. Native used the staged SM86 libraries with the output kernel from `757f3f7`, 2048-token batches, backend sampling, packed masks and in-slot checkpoints. The separate host prompt cache was off. No checkpoint format or sampling defaults changed. The tokenizer or template produced one additional native input token. Both engines returned the requested identifier, but their generated text differed. This affects expert selection. These results do not describe the V100.
+
+**Client timing without tracing.** The 7854-token native test ran the default sampler, temperature alone twice, then the default again after one warmup. All four responses matched byte for byte and reported zero cached tokens. Fermion is the earlier single 7853-token request at the same capacity. Use the first 509 intervals common to all runs. Power is the mean sampled board power from 1.04 seconds after first content until 80 ms before last content.
+
+| Path | Prompt tokens/s | Generated tokens/s | Mean interval, ms | GPU W |
+|---|---:|---:|---:|---:|
+| Native default | 1155.9 | 48.95 | 20.429 | 164.5 |
+| Native temperature only | 1158.3 | 49.01 | 20.403 | 165.3 |
+| Fermion | 1155.3 | 49.26 | 20.299 | 137.2 |
+
+The default gap was 130 microseconds per token. The difference on ordinary steps was 77. The first two intervals contributed another 19 and the intervals at positions 7936 and 8192 plus their successors contributed 35, rounded independently. This is a partition by position. It does not isolate checkpoint cost. The previous four native runs averaged 48.89 tokens/s. The two paired sampler savings were 19 and 34 microseconds. Removing filters can change results with penalties or other sampling settings.
+
+**GPU work.** Separate CUDA activity traces recorded all three grid dimensions, threads, registers and shared memory. One short warmup preceded 8066 + 128 and 32163 + 256 on native, 8065 + 128 and 32162 + 256 on Fermion. Times below are summed microseconds per generated token across all layers after the first token. The two 8k runs used 1845 MHz core and 7301 MHz memory. At 32k the core averaged 1837 and 1845 MHz respectively.
+
+| Work | Native 8k | Fermion 8k | Native 32k | Fermion 32k |
+|---|---:|---:|---:|---:|
+| Local preparation, scan and merge | 984 | 856 | 1039 | 857 |
+| Global preparation including cache writes | 125 | 66 | 126 | 66 |
+| Global scan | 652 | 611 | 2198 | 2209 |
+| Global merge | 38 | 41 | 101 | 44 |
+| Expert activation, rotation and packing | 280 | 208 | 281 | 208 |
+| Router and expert input preparation | 517 | 604 | 518 | 604 |
+| Expert reduction and output history | 126 | 120 | 127 | 120 |
+| Controllers, normalization and depth mixing | 1269 | 1588 | 1272 | 1588 |
+| Sampling after vocabulary projection through result copies | 103 | 26 | 103 | 26 |
+| All GPU work including unlisted operations, overlap removed | 20359 | 20352 | 22029 | 21953 |
+
+The profiled GPU totals differ by only 7 and 76 microseconds. Tracing changed the time between GPU operations differently in each engine. Subtracting these totals from untraced client timings cannot measure the CPU gap.
+
+**Where to test next.**
+
+1. Local attention has the largest measured loss. Both scan kernels use 128 threads and 128 registers per thread. Native schedules seven splits for each of 24 query heads. Fermion schedules 14 by eight blocks with 6240 shared bytes per block. That fits exactly three heads times four warps times 130 floats. This suggests sharing each key and value load across three heads. The trace cannot prove the indexing. Native currently schedules related heads near each other in separate blocks. Its scan took 786 and 867 microseconds, versus 653 and 654. Its faster merge recovered part of the difference. Test sharing loads while retaining the original seven-way sum order. Compare wrapped windows, masked keys, output bytes and the next kernel.
+2. Global preparation has the clearest fusion opportunity. Fermion runs five kernels per layer including one `k_kv_post_store`. Native runs nine. Clipping keys, normalizing values and making two packed writes cost 51 microseconds per token together, versus 17 for the single Fermion operation. Preserve the intermediate rounding and existing 528-byte row. Fermion passes two byte pointers and two half pointers to the scan. The signatures alone cannot establish physical layout.
+3. Global merging grows with context. Native writes one 520-byte partial per query head per 128 cache positions. At 32k this is 252 or 254 partials per head, about 25 MB per token across eight layers before rereading them. Fermion keeps 14 by eight scan blocks at both lengths. Test the merge separately. Changing split count can change floating-point results.
+4. Both engines already combine activation, rotation and packing. Fermion uses 288 threads, 39 registers per thread and 4608 shared bytes per block. Native uses 128, 40 and 4624. Test a wider block before adding more fusion. Fermion combines expert reduction with history in 40 layers and uses extra steps in eight. It makes 32 fewer launches overall here, but the measured difference for that whole region is only 6 to 7 microseconds.
+5. Fermion selects a vocabulary maximum in about 18 microseconds. Native default also runs top-k and probability filters. Using only temperature reduced native work after projection from 43 to 10 activities and 103 to 69 microseconds. It still copied 800232 bytes on device, padded the scores and ran a 1024-thread maximum taking about 41 microseconds. A direct path needs guards for filters, probabilities and ties.
+
+**Power.** At 8k the grouped input products took 5.697 ms per token in both engines. Native used 8600 blocks of 256 threads for a local layer. Fermion used 2150 blocks of 128. Vocabulary projection likewise took 2.705 and 2.706 ms with 200058 by 256 and 50015 by 128 respectively. That gives native about eight times as many launched threads for similar work. It does not imply eight times the memory traffic. The earlier one-warp control reduced power at a small speed cost. These traces cannot attribute the full 27 W board difference to a kernel.
+
+**Prompt processing.** At 32k the traced time to first content was 28.339 s native versus 29.346 s Fermion. Native expert products took 12.08 versus 13.74 s. Native issued 5984 F32 to BF16 conversions totaling 496 ms. The model feeds the same input to the query, relative feature, sink and gate projections. Test retaining one BF16 conversion through those reads. The trace cannot identify how many conversions have identical inputs. Explicit host uploads were 79.58 MiB in 107 ms versus 0.245 MiB in 0.024 ms. Native ran 32 mask expansions, and the 32 largest uploads totaled 77.90 MiB. Test generating regular causal masks on device with a fallback for irregular rows. During generation the default native trace instead showed three four-byte result copies and no explicit upload. Fermion had one four-byte upload and one four-byte result. Kernel arguments and embedded transfers are outside those copy counts.
