@@ -199,6 +199,17 @@ static __global__ void k_get_rows_kq(
     }
 }
 
+// Top-p sampling gathers one score per sorted index. Assign one thread per
+// scalar instead of launching a whole row block for a single element.
+static __global__ void k_get_rows_scalar_f32(const float * src, const int32_t * indices, float * dst, int64_t n) {
+    ggml_cuda_pdl_lc();
+    const int64_t i = int64_t(blockIdx.x)*blockDim.x + threadIdx.x;
+    ggml_cuda_pdl_sync();
+    if (i < n) {
+        dst[i] = src[indices[i]];
+    }
+}
+
 template<typename src0_t, typename dst_t>
 static __global__ void k_get_rows_float(
         const src0_t * src0_ptr, const int32_t * src1_ptr, dst_t * dst_ptr,
@@ -383,6 +394,16 @@ static void get_rows_cuda_float(
     GGML_ASSERT(ne12 > 0);
     GGML_ASSERT(ne11 <= std::numeric_limits<uint32_t>::max() / ne12);
     const uint3 ne12_fdv = init_fastdiv_values(ne12);
+
+    if constexpr (std::is_same<src0_t, float>::value && std::is_same<dst_t, float>::value) {
+        if (ne00 == 1 && ne11 == 1 && ne12 == 1 && ne10 >= CUDA_GET_ROWS_BLOCK_SIZE &&
+                nb01 == sizeof(float) && nb10 == sizeof(int32_t) && nb1 == sizeof(float)) {
+            const dim3 grid((ne10 + CUDA_GET_ROWS_BLOCK_SIZE - 1) / CUDA_GET_ROWS_BLOCK_SIZE);
+            const ggml_cuda_kernel_launch_params params(grid, block_dims, 0, stream);
+            ggml_cuda_kernel_launch(k_get_rows_scalar_f32, params, src0_d, src1_d, dst_d, ne10);
+            return;
+        }
+    }
 
     if constexpr (std::is_same<src0_t, dst_t>::value) {
         constexpr int VEC = 16 / sizeof(dst_t);

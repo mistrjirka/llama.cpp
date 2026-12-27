@@ -1,4 +1,5 @@
 #include "ggml.h"
+#include "ggml-backend.h"
 #include "llama.h"
 
 #ifdef NDEBUG
@@ -335,7 +336,43 @@ static void test_perf() {
     BENCH(llama_sampler_init_xtc    (1.0f, 0.1f, 1, 1),       data, 32);
 }
 
+static void test_backend_outputs(bool token_only, bool select_token) {
+    auto * chain = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(chain, llama_sampler_init_top_k(8));
+    if (select_token) {
+        llama_sampler_chain_add(chain, llama_sampler_init_dist(42));
+    }
+    if (token_only) {
+        llama_sampler_chain_set_token_only(chain, true);
+    }
+    auto * sampler = llama_sampler_clone(chain);
+    llama_sampler_free(chain);
+    GGML_ASSERT(sampler->iface->backend_init(sampler, ggml_backend_cpu_buffer_type(), 1));
+
+    auto * ctx = ggml_init({ ggml_graph_overhead() + 128*ggml_tensor_overhead(), nullptr, true });
+    auto * gf = ggml_new_graph(ctx);
+    llama_sampler_data data = {};
+    data.logits = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 64);
+    sampler->iface->backend_apply(sampler, ctx, gf, &data);
+
+    GGML_ASSERT((data.sampled != nullptr) == select_token);
+    if (token_only && select_token) {
+        GGML_ASSERT(!data.logits && !data.probs && !data.candidates);
+        ggml_build_forward_expand(gf, data.sampled);
+        GGML_ASSERT(ggml_graph_n_nodes(gf) > 1);
+    } else {
+        // The default mode and an unfinished chain both need the filtered scores.
+        GGML_ASSERT(data.logits && data.candidates);
+        GGML_ASSERT((data.probs != nullptr) == select_token);
+    }
+    llama_sampler_free(sampler);
+    ggml_free(ctx);
+}
+
 int main(void) {
+    test_backend_outputs(false, true);
+    test_backend_outputs(true, true);
+    test_backend_outputs(true, false);
     ggml_time_init();
 
     test_dist_singleton_rng();

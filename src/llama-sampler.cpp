@@ -713,6 +713,7 @@ static struct llama_sampler * llama_sampler_chain_clone(const struct llama_sampl
     const auto * chain_src = (const llama_sampler_chain *) smpl->ctx;
 
     auto * result = llama_sampler_chain_init(chain_src->params);
+    llama_sampler_chain_set_token_only(result, chain_src->token_only);
 
     for (const auto & smpl : chain_src->samplers) {
         llama_sampler_chain_add(result, llama_sampler_clone(smpl.ptr));
@@ -807,6 +808,14 @@ static void llama_sampler_chain_backend_apply(
             smpl.ptr->iface->backend_apply(smpl.ptr, ctx, gf, data);
         }
     }
+
+    // The chosen token retains all its graph dependencies. Do not mark the
+    // entire distribution as additional outputs for a token-only consumer.
+    if (chain->token_only && data->sampled != nullptr) {
+        data->logits     = nullptr;
+        data->probs      = nullptr;
+        data->candidates = nullptr;
+    }
 }
 
 static void llama_sampler_chain_backend_set_input(struct llama_sampler * smpl) {
@@ -874,6 +883,7 @@ struct llama_sampler * llama_sampler_chain_init(struct llama_sampler_chain_param
         /* .ctx   = */ new llama_sampler_chain {
             /* .params               = */ params,
             /* .is_init              = */ false,
+            /* .token_only           = */ false,
             /* .n_nodes              = */ 0,
             /* .samplers             = */ {},
             /* .cur                  = */ {},
@@ -881,6 +891,13 @@ struct llama_sampler * llama_sampler_chain_init(struct llama_sampler_chain_param
             /* .n_sample             = */ 0,
         }
     );
+}
+
+void llama_sampler_chain_set_token_only(llama_sampler * sampler, bool token_only) {
+    GGML_ASSERT(sampler && sampler->iface == &llama_sampler_chain_i);
+    auto * chain = (llama_sampler_chain *) sampler->ctx;
+    GGML_ASSERT(!chain->is_init);
+    chain->token_only = token_only;
 }
 
 uint32_t llama_sampler_backend_n_nodes(const llama_sampler * sampler) {

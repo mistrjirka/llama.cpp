@@ -1639,6 +1639,10 @@ extern "C" {
 
     LLAMA_API struct llama_sampler * llama_sampler_chain_init(struct llama_sampler_chain_params params);
 
+    // Opt in before attaching this chain to a context. When the backend selects
+    // a token, omit the per-candidate results. CPU sampling still gets its inputs.
+    LLAMA_API void llama_sampler_chain_set_token_only(struct llama_sampler * chain, bool token_only);
+
     // important: takes ownership of the sampler object and will free it when llama_sampler_free is called
     LLAMA_API void                   llama_sampler_chain_add(      struct llama_sampler * chain, struct llama_sampler * smpl);
 

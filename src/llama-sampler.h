@@ -14,6 +14,7 @@ struct llama_sampler_chain {
 
     // has .backend_init() been called?
     bool is_init = false;
+    bool token_only = false;
 
     uint32_t n_nodes = 0;
 

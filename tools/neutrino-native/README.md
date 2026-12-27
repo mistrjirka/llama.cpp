@@ -2272,7 +2272,7 @@ python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --fresh-only 7800 --ma
 
 On the 509 intervals common to the historical zero-temperature comparison, Fermion went from 20.299 to 20.868 ms. Native with its usual filters went from 20.429 to 20.469 ms. The two temperatures were measured in different processes. At 0.6 the usual native filters keep at most 40 entries before top-p, apply min-p 0.05 and apply temperature last. The uncapped native comparison took 25.678 ms. At 32k the 0.979 s advantage to first content was smaller than the additional time spent generating 256 tokens.
 
-**Why uncapped sampling slows down.** A separate native CUDA trace used 8066 input tokens and 128 outputs with seed 20261227. The table gives mean milliseconds for the 126 complete intervals from the end of one vocabulary projection to the end of the next. The result copy span includes gaps between copies. The next input is the first GPU input preparation kernel. The last column covers the remaining model work through the next vocabulary projection.
+**Baseline cost of uncapped sampling.** A separate native CUDA trace used 8066 input tokens and 128 outputs with seed 20261227. The table gives mean milliseconds for the 126 complete intervals from the end of one vocabulary projection to the end of the next. The result copy span includes gaps between copies. The next input is the first GPU input preparation kernel. The last column covers the remaining model work through the next vocabulary projection.
 
 | Filters at 0.6 | GPU sampling before copies | Result copy span | Until next input | Model |
 |---|---:|---:|---:|---:|
@@ -2284,6 +2284,39 @@ On the 509 intervals common to the historical zero-temperature comparison, Fermi
 All four produced identical text on this prompt. A fixed cap can change the probability distribution on other prompts. The uncapped trace added 5.325 ms per step versus usual filters. The separate untraced 512-token difference was 5.209 ms. Two operations deserve attention before further layer fusion.
 
 * The GPU chooses a token, then `copy_tensor_async_rows` copies the ID and three arrays to the host. Each of the 200058 candidates has a score, probability and token ID. That is 2400700 bytes per step including the chosen token, versus 484 bytes with 40 candidates. The three large transfers took 2.916 ms combined over PCIe Gen3 x1. The host also builds candidate records in `common_sampler::set_logits` before checking the GPU token. Test returning only the chosen token when callers do not require candidates, logits or probabilities. Preserve full output for consumers that need those arrays.
-* To put scores in sorted order, the top-p sampler reshapes a vector into rows of width one. The general CUDA gather launched 200058 blocks of 256 threads. Only one thread per block writes a value. The gather took 1.966 ms. The four main radix sorting passes took 0.061 ms together. A standalone experiment on the same GPU compared the existing F32 kernel with 782 blocks assigning one thread per value. Shuffled indices took 1.88 to 1.97 ms versus 0.0114 to 0.0117 ms across two runs with two timing windows each. Ordered, shuffled and repeated indices matched the CPU reference byte for byte. The prototype used 10 registers versus 40 with no spills in either build. This test isolated contiguous single-value rows. The server still uses the original kernel.
+* To put scores in sorted order, the top-p sampler reshapes a vector into rows of width one. The general CUDA gather launched 200058 blocks of 256 threads. Only one thread per block writes a value. The gather took 1.966 ms. The four main radix sorting passes took 0.061 ms together. A standalone experiment on the same GPU compared the existing F32 kernel with 782 blocks assigning one thread per value. Shuffled indices took 1.88 to 1.97 ms versus 0.0114 to 0.0117 ms across two runs with two timing windows each. Ordered, shuffled and repeated indices matched the CPU reference byte for byte. The prototype used 10 registers versus 40 with no spills in either build. This test isolated contiguous single-value rows. This baseline used the original kernel.
 
 These are native costs. Fermion's positive-temperature run was untraced. Its exact GPU and host sampling times remain unmeasured.
+
+### Returning one token after GPU sampling
+
+When the GPU selects the token and the server needs no candidate probabilities or speculative verification, the server now requests only the chosen ID. The public sampler chain retains full results by default. Incomplete GPU chains still return inputs for CPU sampling. The CUDA gather now assigns one thread per score for at least 256 contiguous single-value F32 rows. Padded rows and other shapes use the existing path.
+
+On the same RTX 3060, a second 8066 + 128 trace showed one 4-byte result transfer per step instead of 2400700 bytes. This counts sampling results only. The two large device-to-device copies remain. Gathering all 200058 scores took 0.011 ms. The kernel compiled with 10 registers per thread and no spills. Two uncapped requests around a usual-filter request gave the following mean times per step in milliseconds.
+
+| Run | GPU sampling | Result copy | Until next input | Model |
+|---|---:|---:|---:|---:|
+| Uncapped before | 2.143 | 2.934 | 0.669 | 20.488 |
+| Uncapped after, first | 0.188 | 0.002 | 0.292 | 20.436 |
+| Uncapped after, second | 0.189 | 0.002 | 0.295 | 20.486 |
+
+**Integrated runs without tracing.** The server used staged SM86 modules and the settings in the preceding section. All native rows below use temperature 0.6 then top-p 0.95 across the full vocabulary. For the individual changes, one 7854 + 512 request with seed 20261227 took 25.647 ms/token on the control, 23.734 with only the gather and 22.385 with only the token return. Together they took 20.511 ms/token. This accounts for 5.136 ms saved versus 5.175 ms predicted by adding the individual savings.
+
+The table compares the two-seed 8k and single-seed 32k baselines above with the same prompts and seeds after both changes. Fermion uses its own defaults and receives one fewer prompt token. Prompt rate divides input tokens by time to first content. Power averages GPU readings during generation, excluding the first 1.04 s and last 0.08 s. The energy estimate multiplies that average by the mean token interval.
+
+| Prompt | Server | Prompt tokens/s | Generated tokens/s | GPU W | J/generated token | Request s |
+|---|---|---:|---:|---:|---:|---:|
+| 8k | Fermion | 1152.1 | 47.92 | 133.6 | 2.79 | 17.480 |
+| 8k | Native before | 1155.0 | 38.94 | 146.4 | 3.76 | 19.922 |
+| 8k | Native after | 1155.6 | 48.74 | 165.2 | 3.39 | 17.282 |
+| 32k | Fermion | 1098.8 | 44.39 | 138.0 | 3.11 | 35.014 |
+| 32k | Native before | 1136.9 | 36.43 | 152.3 | 4.18 | 35.291 |
+| 32k | Native after | 1138.6 | 44.82 | 169.5 | 3.78 | 33.937 |
+
+Generation now spends less time waiting on the CPU and PCIe. Average GPU power increased and estimated energy per token fell about 10%. A cross-check using differences of the GPU energy counter over the full generation window gave lower absolute readings but similar relative changes. It went from 3.49 to 3.16 J/token at 8k and from 3.86 to 3.50 at 32k. Fermion still used about 18% less energy per generated token. At 8k, peak sampled GPU memory during generation was unchanged at 11192 MiB for native versus 8550 MiB for Fermion. No clock or link settings changed.
+
+Each of the five timed native outputs matched the corresponding pre-change text. With the usual filters generation went from 48.85 to 48.93 tokens/s. Seven interleaved API probes matched the control for text, token count and probability responses, including pre-filter and post-filter scores. Requests for probabilities keep the original result transfers. With different samplers and generated sequences across engines, these small speed leads apply only to the tested prompts.
+
+The sampling test covers the normal chain, a cloned token-only chain and a chain that leaves the final choice to the CPU. The Neutrino verifier preserved 120 serial score digests and passed all 960 token and score comparisons after partial rollback with batch widths 2 through 9. The timed server kept in-slot checkpoints enabled and the separate host prompt cache disabled.
+
+The staged server used `GGML_CUDA_PDL=0` throughout for the mixed CUDA runtime setup. A separate GPU graph test built the gather and its launch check together and used the default launch settings. Contiguous and padded sources matched the CPU reference exactly for 1, 255, 256, 257, 1025 and 200058 indices.

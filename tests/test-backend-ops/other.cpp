@@ -4138,6 +4138,9 @@ void add_eval_cases_other(std::vector<std::unique_ptr<test_case>> & test_cases) 
     }
 
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 1, 8, 2, 1, 1, false));
+    // Scalar sampling scores with repeated indices, a partial block and a padded source.
+    test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 1, 64, 1025));
+    test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 1, 64, 1025, 1, 1, false, true, 1));
     // many short rows: one work-group per row pushes the launch range above INT_MAX work-items;
     // keep rows minimal (2 cols for float, one block for quants) so dst stays small
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32,  2, 64, 8500000, 1, 1, false));

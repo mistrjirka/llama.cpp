@@ -2434,7 +2434,12 @@ private:
 
             // TODO: tmp until backend sampling is fully implemented
             if (use_backend_sampling) {
-                llama_set_sampler(ctx_tgt, slot.id, common_sampler_get(slot.smpl.get()));
+                auto * chain = common_sampler_get(slot.smpl.get());
+                // Rejection sampling and probability responses consume the distribution.
+                if (!slot.can_speculate() && task.params.sampling.n_probs == 0) {
+                    llama_sampler_chain_set_token_only(chain, true);
+                }
+                llama_set_sampler(ctx_tgt, slot.id, chain);
             } else {
                 llama_set_sampler(ctx_tgt, slot.id, nullptr);
             }

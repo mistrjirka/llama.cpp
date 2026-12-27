@@ -1647,7 +1647,7 @@ bool llama_context::get_sampling_output_ith(int32_t idx, llama_sampling_output &
         out.candidates = sampling.candidates.has_data() && row < sampling.candidates_count.size() &&
                 sampling.candidates_count[row] > 0
             ? sampling.candidates.data + row*stride : sampling.token_ids_full_vocab.data();
-        if (!out.probs && !out.logits) {
+        if (!out.probs && !out.logits && out.token == LLAMA_TOKEN_NULL) {
             if (!logits.data) {
                 out = {};
                 out.token = LLAMA_TOKEN_NULL;

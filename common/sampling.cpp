@@ -634,29 +634,32 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
     auto & chain = gsmpl->chain;
     auto & cur_p = gsmpl->cur_p; // initialized by set_logits
 
-    gsmpl->set_logits(ctx, idx, batch_output ? &output : nullptr);
+    id = batch_output ? output.token : llama_get_sampled_token_ith(ctx, idx);
+    if (id != LLAMA_TOKEN_NULL) {
+        LOG_DBG("%s: Backend sampler selected token: '%d'. Will not run any CPU samplers\n", __func__, id);
+        GGML_ASSERT(!grmr    && "using grammar in combination with backend sampling is not supported");
+        GGML_ASSERT(!rbudget && "using reasoning budget in combination with backend sampling is not supported");
 
-    // Check if a backend sampler has already sampled a token in which case we
-    // return that token id directly.
-    {
-        id = batch_output ? output.token : llama_get_sampled_token_ith(ctx, idx);
-
-        if (id != LLAMA_TOKEN_NULL) {
-            LOG_DBG("%s: Backend sampler selected token: '%d'. Will not run any CPU samplers\n", __func__, id);
-
-            GGML_ASSERT(!gsmpl->grmr    && "using grammar in combination with backend sampling is not supported");
-            GGML_ASSERT(!gsmpl->rbudget && "using reasoning budget in combination with backend sampling is not supported");
-
-            for (size_t i = 0; i < cur_p.size; ++i) {
-                if (cur_p.data[i].id == id) {
-                    cur_p.selected = i;
-                    break;
-                }
-            }
-
+        const bool has_scores = batch_output ? (output.logits || output.probs)
+            : (llama_get_sampled_logits_ith(ctx, idx) || llama_get_sampled_probs_ith(ctx, idx));
+        if (!has_scores) {
+            // A token-only backend returned no distribution. Do not read stale
+            // raw logits or expose a previous step's candidates.
+            cur_p = { nullptr, 0, -1, true };
             return id;
         }
+
+        gsmpl->set_logits(ctx, idx, batch_output ? &output : nullptr);
+        for (size_t i = 0; i < cur_p.size; ++i) {
+            if (cur_p.data[i].id == id) {
+                cur_p.selected = i;
+                break;
+            }
+        }
+        return id;
     }
+
+    gsmpl->set_logits(ctx, idx, batch_output ? &output : nullptr);
 
     // apply reasoning budget first
     llama_sampler_apply(rbudget, &cur_p);
