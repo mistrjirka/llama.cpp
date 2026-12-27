@@ -2441,3 +2441,81 @@ Fermion reported a cold cache on both follow-ups, failing the replay check for t
 The starting usage was 358 MiB. GPU samples were about 145 ms apart and can miss shorter peaks. Fermion released 1540 MiB between peak and generation. Native retained its 1725.80 MiB compute allocation. At full capacity, expanding one layer of packed keys and values to FP16 takes 1256 MiB and the 512-row FP16 attention mask takes 314 MiB. Single-token decode reads packed keys and values directly. Reducing the reserved prompt buffers could improve generation memory, but shrinking and growing them on edits could cost latency.
 
 Prompt processing averaged 517 versus 637 tokens/s. Within the first and last 50k tokens, native prompt throughput fell from about 772 to 381 tokens/s. GPU activity stayed above 98% and the memory controller busy fraction rose from 37% to 62%. The next measurement should separate long attention from unpacking and mask preparation. These counters alone cannot attribute the 109 s difference. This was a single run per engine with GPU memory polling and CUDA allocation tracing on Fermion. It cannot resolve a small generation speed difference reliably.
+
+### Compute causal visibility from positions on the RTX 3060
+
+With `LLAMA_NEUTRINO_CAUSAL=1`, eligible global prompt layers use the existing
+list of key and query positions. Empty cells and cells owned by another
+sequence have position -1. A key contributes only if its position is nonnegative
+and no greater than the query position. This also handles holes and out-of-order
+physical slots after a restore. A complete tile can use the final relative-bias
+bin without individual comparisons only if it has no empty cells and all its
+keys are sufficiently far behind every query in that warp.
+
+This avoids allocating and transferring the dense global attention mask.
+The local window, cache representation and single-token generation path are
+unchanged. The optimization requires a single visible SM86 CUDA GPU, a
+single causal Neutrino-2 slot, KV4, compact relative positions, FlashAttention
+and no draft taps. The standard path remains available for other shapes,
+including batches below 64 queries. Leave the variable unset to compare.
+
+Build and run the standalone comparison on the supported device. It checks
+14 shapes and layouts against the explicit mask, including partial tiles,
+shuffled positions and missing cells. The outputs must be bitwise identical.
+
+```sh
+cmake --build build-neutrino --target test-neutrino-long-attn
+CUDA_VISIBLE_DEVICES=0 build-neutrino/bin/test-neutrino-long-attn --causal
+```
+
+To repeat the large-context measurement with a staged server, retain the
+host input embeddings and use the same test prompt and sampling as above.
+
+```sh
+CUDA_VISIBLE_DEVICES=0 LLAMA_NEUTRINO_CAUSAL=1 LLAMA_NEUTRINO_KV4=1 \
+LLAMA_NEUTRINO_DECODE=int8 LLAMA_NEUTRINO_FULL_RESERVE=1 \
+LLAMA_NEUTRINO_EXPERT_BATCH=2048 GGML_CUDA_PACK_KQ_MASK=1 GGML_CUDA_PDL=0 \
+llama-server -m "$MODEL" --alias neutrino-2 -ngl 99 -np 1 -c 321536 -b 1536 -ub 1536 \
+    --cache-ram 0 --no-checkpoint-recurrent-prev --backend-sampling \
+    --no-context-shift --timeout 2500 --jinja --fit off --no-warmup --no-ui
+python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --replay-length 300000 \
+    --cold-start --check-replay --sampling matched --seed 20261227 --max-tokens 64
+```
+
+The expert buffer accepts limits of 512, 1024 or 2048 tokens. The last
+option handles a 1536-token batch without splitting the work. Changing the
+batch can change the order of reductions, sampled text and checkpoint positions.
+
+**Measured on the RTX 3060 12 GB, 321536 positions.** The server used
+the staged SM86 libraries. Rates divide fresh prompt tokens by seconds
+to first content. Peak includes other GPU usage (358 MiB at startup).
+These are individual runs, with about 145 ms between GPU samples. The
+previous Fermion 0.3.29 comparison also had allocation tracing enabled.
+
+| Prompt configuration | 8k prompt (tokens/s) | 32k prompt (tokens/s) | 300k prompt (tokens/s) | Peak MiB in tested requests |
+|---|---:|---:|---:|---:|
+| Dense mask, 512 | 732 | 777 | 517 | 11536 |
+| Positions, 512 | 728 | untested | untested | 11238 |
+| Positions, 1024 | 933 | 1003 | untested | 11508 |
+| Positions, 1536 | 978 | 1073 | 704 | 11844 |
+| Fermion | 1149 | 1098 | 637 | 12018 |
+
+The shorter native prompts contained 7854 and 32163 input
+tokens. Fermion counted one fewer input token. The 512 and 1024 trials
+used batch 2048 and an expert limit equal to the microbatch size.
+
+At fixed microbatch 512, the GPU compute reservation fell from 1725.80 to
+1411.80 MiB. The 257- and 7854-token responses matched the reference
+byte for byte. The smaller mask alone did not improve the 8k timing.
+With microbatch 1536, the compute reservation was 1723.95 MiB, the local
+window grew from 240 to 400 MiB, and the expert buffers grew. The dense
+global mask would have occupied 942 MiB at that size.
+
+The 299867-token cold prompt took 425.95 seconds to first content
+(previously 579.65, Fermion 470.57). Generation reached 24.01 tokens/s
+and used 11830 MiB, versus 23.96 and 11528 before, and 24.37 and 10478
+for Fermion. The two follow-ups restored 299863 tokens and took 3.94
+and 1.06 seconds to first content. All three identifier checks passed.
+Returning to the original prompt reproduced its 64-token answer byte for
+byte. The explanations differed across batch sizes. This test covers one
+edit pattern and does not establish accuracy on arbitrary long prompts.

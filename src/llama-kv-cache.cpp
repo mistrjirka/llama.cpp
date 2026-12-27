@@ -2680,8 +2680,12 @@ void llama_kv_cache::set_input_relative_pos_compact(ggml_tensor * dst, const lla
         const auto & cells = v_cells.at(stream);
         GGML_ASSERT(nk <= cells.size());
         auto * row = data + s*dst->ne[0];
+        // A single sequence can still have stale rows from another owner
+        // in a unified cache. Exclude them from the causal position list.
+        const bool single = n_seq_max == 1 && ubatch->n_seqs_unq == 1 && !n_swa;
         for (int64_t k = 0; k < nk; ++k) {
-            row[k] = cells.is_empty(k) ? -1 : cells.pos_get(k);
+            row[k] = cells.is_empty(k) || (single && !cells.seq_has(k, ubatch->seq_id[first][0]))
+                    ? -1 : cells.pos_get(k);
         }
         for (int64_t j = 0; j < nq; ++j) {
             GGML_ASSERT(seq_to_stream.at(ubatch->seq_id[first+j][0]) == stream);

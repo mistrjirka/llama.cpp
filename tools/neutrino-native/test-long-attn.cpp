@@ -6,10 +6,11 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <vector>
 
-static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output, bool window = false, bool dense = false) {
+static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output, bool window = false, bool dense = false, bool causal = false) {
     auto * ctx = ggml_init({16u << 20, nullptr, true});
     constexpr int bins = 1025;
     auto * q = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 128, nq, 24);
@@ -23,13 +24,23 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
     ggml_flash_attn_ext_set_bias(dst, bias, idx);
     // Single-token server graphs use a precomputed distance row and sinks.
     ggml_tensor * sink = nullptr;
-    if (dense) {
-        GGML_ASSERT(nq == 1);
+    if (dense || causal) {
+        GGML_ASSERT(!dense || nq == 1);
         sink = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, 24);
         ggml_flash_attn_ext_set_sinks(dst, sink);
     }
     auto * gf = ggml_new_graph(ctx);
     ggml_build_forward_expand(gf, dst);
+    ggml_tensor * implicit = nullptr;
+    ggml_cgraph * comparison = nullptr;
+    if (causal) {
+        ggml_tensor * args[] = {q, dst->src[1], dst->src[2], bias, idx, sink};
+        implicit = ggml_custom_4d(ctx, GGML_TYPE_F32, 128, 24, nq, 1, args, 6, nullptr, 1,
+                const_cast<char *>("ggml_internal_n2kv_causal"));
+        implicit->op_params[GGML_INTERNAL_OP_PARAMS] = dst->op_params[0];
+        comparison = ggml_new_graph(ctx);
+        ggml_build_forward_expand(comparison, implicit);
+    }
     auto buf = ggml_backend_alloc_ctx_tensors(ctx, gpu);
     GGML_ASSERT(buf && ggml_backend_supports_op(gpu, dst));
     uint32_t state = 398;
@@ -47,6 +58,9 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
         ggml_backend_tensor_set(sink, sinks.data(), 0, sinks.size()*sizeof(float));
     }
     for (auto * t : {k, v, mask}) {
+        if (causal && t == mask) {
+            continue;
+        }
         std::vector<ggml_fp16_t> h(ggml_nelements(t));
         for (size_t i = 0; i < h.size(); i++) {
             h[i] = t == mask ? (i%nk > nk - nq + i/nk || i%157 == 11 ? 0xfc00 : 0)
@@ -69,6 +83,16 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
     for (int i = 0; i < nq; ++i) {
         pos[nk + i] = nk - nq + (shuffled ? (i*17)%nq : i);
     }
+    if (causal) {
+        GGML_ASSERT(ggml_backend_supports_op(gpu, implicit));
+        std::vector<ggml_fp16_t> h(size_t(nq)*nk);
+        for (int j = 0; j < nq; ++j) {
+            for (int i = 0; i < nk; ++i) {
+                h[size_t(j)*nk+i] = pos[i] < 0 || pos[i] > pos[nk+j] ? 0xfc00 : 0;
+            }
+        }
+        ggml_backend_tensor_set(mask, h.data(), 0, ggml_nbytes(mask));
+    }
     if (dense) {
         for (int i = 0; i < nk; ++i) {
             const int d = pos[nk] - pos[i];
@@ -86,13 +110,31 @@ static void run(ggml_backend_t gpu, int nk, int nq, bool shuffled, FILE * output
     std::vector<float> out(ggml_nelements(dst));
     ggml_backend_tensor_get(dst, out.data(), 0, ggml_nbytes(dst));
     for (float x : out) { GGML_ASSERT(std::isfinite(x)); }
-    GGML_ASSERT(fwrite(out.data(), sizeof(float), out.size(), output) == out.size());
+    if (causal) {
+        std::vector<float> other(out.size());
+        GGML_ASSERT(ggml_backend_graph_compute(gpu, comparison) == GGML_STATUS_SUCCESS);
+        ggml_backend_tensor_get(implicit, other.data(), 0, ggml_nbytes(implicit));
+        GGML_ASSERT(std::memcmp(out.data(), other.data(), ggml_nbytes(dst)) == 0);
+    } else {
+        GGML_ASSERT(fwrite(out.data(), sizeof(float), out.size(), output) == out.size());
+    }
     ggml_backend_buffer_free(buf);
     ggml_free(ctx);
 }
 
 int main(int argc, char ** argv) {
     if (argc != 2) { return 1; }
+    if (std::strcmp(argv[1], "--causal") == 0) {
+        auto gpu = ggml_backend_cuda_init(0);
+        GGML_ASSERT(gpu);
+        for (bool shuffled : {false, true}) {
+            for (int nq : {64, 65, 127, 512, 1024, 1536, 2044}) {
+                run(gpu, 8192, nq, shuffled, nullptr, false, false, true);
+            }
+        }
+        ggml_backend_free(gpu);
+        return 0;
+    }
     FILE * f = fopen(argv[1], "wb");
     GGML_ASSERT(f);
     auto gpu = ggml_backend_cuda_init(0);

@@ -3481,6 +3481,27 @@ ggml_tensor * llm_graph_context::build_attn_mha(
             v = ggml_cast(ctx0, v, GGML_TYPE_F16);
         }
 
+        // A single causal Neutrino stream already supplies the physical key
+        // positions and query positions. Let the backend compare them directly.
+        const char * causal = std::getenv("LLAMA_NEUTRINO_CAUSAL");
+        if (causal && std::strcmp(causal, "1") == 0 &&
+                model.arch == LLM_ARCH_INKLING2_LOOP && !hparams.is_swa(il) &&
+                cparams.n_seq_max == 1 && cparams.causal_attn && !cparams.training &&
+                n_stream == 1 && ubatch.n_seqs_unq == 1 && !kv_rows && !v_mla && !k_scale && !v_scale &&
+                !hparams.attn_soft_cap && hparams.f_max_alibi_bias == 0 && !model.neutrino_draft_taps &&
+                kq_mask && bias && sinks && bias_idxs && bias_idxs->ne[0] == k->ne[1] + q->ne[1] &&
+                q->ne[1] >= 64 && k->ne[1] >= 2048 && k->ne[1] % 256 == 0 &&
+                k->src[0] && k->src[0]->op == GGML_OP_CUSTOM && k->src[0]->src[0] &&
+                k->src[0]->src[0]->type == GGML_TYPE_I8) {
+            ggml_tensor * args[] = { q, k, v, bias, bias_idxs, sinks };
+            auto * out = ggml_custom_4d(ctx0, GGML_TYPE_F32, q->ne[0], q->ne[2], q->ne[1], 1,
+                    args, 6, nullptr, 1, const_cast<char *>("ggml_internal_n2kv_causal"));
+            std::memcpy(&out->op_params[GGML_INTERNAL_OP_PARAMS], &kq_scale, sizeof(kq_scale));
+            if (ggml_backend_dev_supports_op(model.dev_layer(il), out)) {
+                return ggml_reshape_2d(ctx0, out, out->ne[0]*out->ne[1], out->ne[2]);
+            }
+        }
+
         if (kv_rows) {
             cur = ggml_flash_attn_ext_rows(ctx0, q, k, v, kq_mask, kv_rows, kq_scale, hparams.f_max_alibi_bias,
                                            hparams.attn_soft_cap ? hparams.f_attn_logit_softcapping : 0.0f);

@@ -1265,9 +1265,9 @@ void launch_fattn(
         fattn_bias_indexed{bias_indexed ? (const float   *) bias->data : nullptr,
                            bias_indexed ? (const int32_t *) bias_idxs->data : nullptr,
                            bias_indexed ? bias->ne[0] : 0,
-                           bias_indexed ? mask->ne[0] : 0,
+                           bias_indexed ? n_kv_cols : 0,
                            bias_indexed ? bias->ne[0]*bias->ne[1] : 0,
-                           bias_indexed && bias_idxs->ne[0] != mask->ne[0] ? Q->ne[1] : 0,
+                           bias_indexed && bias_idxs->ne[0] != n_kv_cols ? Q->ne[1] : 0,
                            nullptr}
     );
     CUDA_CHECK(cudaGetLastError());

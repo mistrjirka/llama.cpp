@@ -1318,6 +1318,7 @@ static bool ggml_cuda_internal_top_k_rows_supported(const ggml_tensor * op) {
 
 #if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_USE_HGGC)
 #include "neutrino-kv4.cuh"
+#include "neutrino-causal.cuh"
 #define GGML_CUDA_N2KV4
 #endif
 
@@ -1330,6 +1331,7 @@ struct ggml_cuda_internal_op {
 static const ggml_cuda_internal_op ggml_cuda_internal_ops[] = {
 #ifdef GGML_CUDA_N2KV4
     { "ggml_internal_n2kv", n2kv::supported, n2kv::run },
+    { "ggml_internal_n2kv_causal", n2kv::causal_supported, n2kv::causal_run },
     { "ggml_internal_n2kv_attention", n2kv::direct_supported, n2kv::direct_run },
 #endif
     { "ggml_internal_saxpy",        ggml_cuda_internal_saxpy_supported,        ggml_cuda_internal_saxpy        },

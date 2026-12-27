@@ -717,7 +717,7 @@ static __device__ __forceinline__ float flash_attn_ext_f16_add_bias(
 }
 
 template<int DKQ, int DV, int ncols1, int ncols2, int nwarps, int nbatch_K2_override, bool forward_K,
-    bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool needs_fixup, bool is_fixup, bool last_iter, bool oob_check, bool int8_qk, bool bias_indexed, bool prefetch_indexed,
+    bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool needs_fixup, bool is_fixup, bool last_iter, bool oob_check, bool int8_qk, bool bias_indexed, bool prefetch_indexed, bool implicit_causal,
     typename T_A_KQ, typename T_B_KQ, typename T_C_KQ, typename T_A_VKQ, typename T_B_VKQ, typename T_C_VKQ, typename T_K, typename T_V>
 static __device__ __forceinline__ void flash_attn_ext_f16_iter(
         const float2 * const __restrict__ Q_f2,
@@ -1035,7 +1035,10 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
             if (tile_bias.query_pos && tile_bias.n_keys >= 2048 && (jt + 1)*ncols1 <= ne01.z) {
                 const int lane = threadIdx.x;
                 const int32_t * keys = tile_bias.bias_idxs + k_VKQ_0;
-                const int max_key = __reduce_max_sync(0xffffffffu, max(keys[lane], keys[lane + 32]));
+                // Empty cells have position -1 and must never take the all-visible path.
+                const int ka = keys[lane], kb = keys[lane + 32];
+                const int max_key = __reduce_max_sync(0xffffffffu,
+                        implicit_causal && min(ka, kb) < 0 ? INT_MAX : max(ka, kb));
                 const int min_query = __reduce_min_sync(0xffffffffu, tile_bias.query_pos[threadIdx.y*16 + lane%16]);
                 distant = int64_t(min_query) - max_key >= tile_bias.n_bins - 1;
             }
@@ -1048,13 +1051,33 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
 #pragma unroll
                 for (int k = 0; k < nbatch_fa; k += np*T_C_KQ::J) {
                     const int i = (k + T_C_KQ::get_j(l))/2;
-                    const float2 m = __half22float2(((const half2 *)tile_mask)[j*(nbatch_fa/2 + 4) + i]);
+                    const float2 m = implicit_causal ? make_float2(0.f, 0.f) :
+                            __half22float2(((const half2 *)tile_mask)[j*(nbatch_fa/2 + 4) + i]);
                     KQ_C[k/(np*T_C_KQ::J)].x[l + 0] += slope*(m.x + val);
                     KQ_C[k/(np*T_C_KQ::J)].x[l + 1] += slope*(m.y + val);
                 }
             }
         } else
 #endif
+        if constexpr (implicit_causal) {
+            static_assert(prefetch_indexed && bias_indexed && ncols2 == 1, "indexed prefill only");
+            // Compare logical positions, even for wrapped, restored or sparse slots.
+#pragma unroll
+            for (int i00 = 0; i00 < nbatch_fa; i00 += np*T_C_KQ::J) {
+#pragma unroll
+                for (int l = 0; l < T_C_KQ::ne; ++l) {
+                    const int j = (threadIdx.y / np)*cols_per_warp + T_C_KQ::get_i(l);
+                    const int key = k_VKQ_0 + i00 + (threadIdx.y % np)*T_C_KQ::J + T_C_KQ::get_j(l);
+                    float & score = KQ_C[i00/(np*T_C_KQ::J)].x[l];
+                    if (jt*ncols1 + j >= int(ne01.z) || key >= tile_bias.n_keys ||
+                            tile_bias.bias_idxs[key] < 0 || tile_bias.bias_idxs[key] > tile_bias.query_pos[j]) {
+                        score = -INFINITY;
+                    } else {
+                        score += slope*tile_bias.add(0.f, j, key);
+                    }
+                }
+            }
+        } else
 #if defined(GGML_CUDA_INKLING_INDEXED_MMA_TUNING) && defined(VOLTA_MMA_AVAILABLE)
         if constexpr (bias_indexed) {
             static_assert(ncols1 == cols_per_warp && ncols2 == 1, "indexed MMA requires one query head per tile");
@@ -1621,7 +1644,7 @@ template<int DKQ, int ncols> struct mma_tile_sizes {
 #endif // defined(TURING_MMA_AVAILABLE)
 
 template<int DKQ, int DV, int ncols1, int ncols2, int nwarps, int nbatch_K2_override, int combine_scratch_override, bool forward_K,
-    bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool needs_fixup, bool is_fixup, bool int8_qk, bool bias_indexed, bool prefetch_indexed, typename T_K, typename T_V>
+    bool use_logit_softcap, bool V_is_K_view, bool use_sparse, bool needs_fixup, bool is_fixup, bool int8_qk, bool bias_indexed, bool prefetch_indexed, bool implicit_causal, typename T_K, typename T_V>
 static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
         const float2 * const __restrict__ Q_f2,
         const T_K    * const __restrict__ K_h2,
@@ -1908,7 +1931,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
             constexpr bool last_iter = false;
             constexpr int  k_VKQ_sup = nbatch_fa;
             flash_attn_ext_f16_iter
-                <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed,
+                <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed, implicit_causal,
                  T_A_KQ, T_B_KQ, T_C_KQ, T_A_VKQ, T_B_VKQ, T_C_VKQ, T_K, T_V>
                 (Q_f2, K_h2, V_h2, mask_h, indices, dstk, dstk_fixup, scale, slope, logit_softcap,
                  ne01, ne02, stride_K, stride_V, stride_mask, tile_Q, tile_K, tile_V, tile_mask, Q_B, Q_i8_A, Q_i8_scales, VKQ_C,
@@ -1918,7 +1941,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
         constexpr bool last_iter = true;
         constexpr int  k_VKQ_sup = nbatch_fa;
         flash_attn_ext_f16_iter
-            <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed,
+            <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed, implicit_causal,
              T_A_KQ, T_B_KQ, T_C_KQ, T_A_VKQ, T_B_VKQ, T_C_VKQ, T_K, T_V>
             (Q_f2, K_h2, V_h2, mask_h, indices, dstk, dstk_fixup, scale, slope, logit_softcap,
              ne01, ne02, stride_K, stride_V, stride_mask, tile_Q, tile_K, tile_V, tile_mask, Q_B, Q_i8_A, Q_i8_scales, VKQ_C,
@@ -1929,7 +1952,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
             constexpr bool last_iter = false;
             constexpr int  k_VKQ_sup = nbatch_fa;
             flash_attn_ext_f16_iter
-                <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed,
+                <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed, implicit_causal,
                  T_A_KQ, T_B_KQ, T_C_KQ, T_A_VKQ, T_B_VKQ, T_C_VKQ, T_K, T_V>
                 (Q_f2, K_h2, V_h2, mask_h, indices, dstk, dstk_fixup, scale, slope, logit_softcap,
                  ne01, ne02, stride_K, stride_V, stride_mask, tile_Q, tile_K, tile_V, tile_mask, Q_B, Q_i8_A, Q_i8_scales, VKQ_C,
@@ -1938,7 +1961,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
         constexpr bool last_iter = true;
         const     int  k_VKQ_sup = ne11 - kb0*nbatch_fa;
         flash_attn_ext_f16_iter
-            <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed,
+            <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed, implicit_causal,
               T_A_KQ, T_B_KQ, T_C_KQ, T_A_VKQ, T_B_VKQ, T_C_VKQ, T_K, T_V>
             (Q_f2, K_h2, V_h2, mask_h, indices, dstk, dstk_fixup, scale, slope, logit_softcap,
              ne01, ne02, stride_K, stride_V, stride_mask, tile_Q, tile_K, tile_V, tile_mask, Q_B, Q_i8_A, Q_i8_scales, VKQ_C,
@@ -1949,7 +1972,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
             constexpr bool last_iter = false;
             constexpr int  k_VKQ_sup = nbatch_fa;
             flash_attn_ext_f16_iter
-                <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed,
+                <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed, implicit_causal,
                  T_A_KQ, T_B_KQ, T_C_KQ, T_A_VKQ, T_B_VKQ, T_C_VKQ, T_K, T_V>
                 (Q_f2, K_h2, V_h2, mask_h, indices, dstk, dstk_fixup, scale, slope, logit_softcap,
                  ne01, ne02, stride_K, stride_V, stride_mask, tile_Q, tile_K, tile_V, tile_mask, Q_B, Q_i8_A, Q_i8_scales, VKQ_C,
@@ -1958,7 +1981,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
         constexpr bool last_iter = true;
         constexpr int  k_VKQ_sup = nbatch_fa;
         flash_attn_ext_f16_iter
-            <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed,
+            <DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, last_iter, oob_check, int8_qk, bias_indexed, prefetch_indexed, implicit_causal,
              T_A_KQ, T_B_KQ, T_C_KQ, T_A_VKQ, T_B_VKQ, T_C_VKQ, T_K, T_V>
             (Q_f2, K_h2, V_h2, mask_h, indices, dstk, dstk_fixup, scale, slope, logit_softcap,
              ne01, ne02, stride_K, stride_V, stride_mask, tile_Q, tile_K, tile_V, tile_mask, Q_B, Q_i8_A, Q_i8_scales, VKQ_C,
@@ -2448,7 +2471,7 @@ static constexpr __host__ __device__ bool ggml_cuda_flash_attn_ext_mma_f16_may_u
 }
 
 template<int DKQ, int DV, int ncols1, int ncols2, bool use_logit_softcap, bool V_is_K_view, bool use_sparse, ggml_type type_K, ggml_type type_V,
-    bool int8_qk = false, int nbatch_K2_override = -1, int combine_scratch_override = -1, bool forward_K = false, bool bias_indexed = false, bool prefetch_indexed = false>
+    bool int8_qk = false, int nbatch_K2_override = -1, int combine_scratch_override = -1, bool forward_K = false, bool bias_indexed = false, bool prefetch_indexed = false, bool implicit_causal = false>
 __launch_bounds__(ggml_cuda_fattn_mma_get_nthreads(DKQ, DV, ncols1*ncols2), ggml_cuda_fattn_mma_get_occupancy(DKQ, DV, ncols1*ncols2))
 static __global__ void flash_attn_ext_f16(
         const float2 * Q_ptr,
@@ -2495,7 +2518,7 @@ static __global__ void flash_attn_ext_f16(
     const float2 * GGML_CUDA_RESTRICT Q              = Q_ptr;
     const T_K    * GGML_CUDA_RESTRICT K              = (const T_K *) K_ptr;
     const T_V    * GGML_CUDA_RESTRICT V              = (const T_V *) V_ptr;
-    const half   * GGML_CUDA_RESTRICT mask           = mask_ptr;
+    const half   * GGML_CUDA_RESTRICT mask           = implicit_causal ? nullptr : mask_ptr;
     const float  * GGML_CUDA_RESTRICT sinks          = sinks_ptr;
     // sparse: one index list per (sequence, query tile), the live count of each list follows the lists
     const int  * GGML_CUDA_RESTRICT sparse_indices = use_sparse ? KV_max_ptr : nullptr;
@@ -2631,12 +2654,12 @@ static __global__ void flash_attn_ext_f16(
         constexpr bool is_fixup = false; // All but (potentially) the last iterations write their data to dst rather than the fixup buffer.
         if (kb0_start == 0) {
             constexpr bool needs_fixup = false; // CUDA block is working on an entire tile.
-            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, combine_scratch_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, int8_qk, bias_indexed, prefetch_indexed, T_K, T_V>
+            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, combine_scratch_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, int8_qk, bias_indexed, prefetch_indexed, implicit_causal, T_K, T_V>
                 (Q_f2, K_h2, V_h2, mask_h, indices, sinks_f, dstk, dst_meta, scale, slope, logit_softcap,
                  ne01, ne02, gqa_ratio, ne11, s01, s02, s11, stride_V, s31, head_bias, jt, zt_gqa, kb0_rot, kb0_rot + kb0_stop - kb0_start, kb0_max, tile_bias);
         } else {
             constexpr bool needs_fixup = true; // CUDA block is missing the beginning of a tile.
-            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, combine_scratch_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, int8_qk, bias_indexed, prefetch_indexed, T_K, T_V>
+            flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, combine_scratch_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, int8_qk, bias_indexed, prefetch_indexed, implicit_causal, T_K, T_V>
                 (Q_f2, K_h2, V_h2, mask_h, indices, sinks_f, dstk, dst_meta, scale, slope, logit_softcap,
                  ne01, ne02, gqa_ratio, ne11, s01, s02, s11, stride_V, s31, head_bias, jt, zt_gqa, kb0_rot, kb0_rot + kb0_stop - kb0_start, kb0_max, tile_bias);
         }
@@ -2686,7 +2709,7 @@ static __global__ void flash_attn_ext_f16(
 
     constexpr bool is_fixup = true; // Last index writes its data to fixup buffer to avoid data races with other blocks.
     constexpr bool needs_fixup = false;
-    flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, combine_scratch_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, int8_qk, bias_indexed, prefetch_indexed, T_K, T_V>
+    flash_attn_ext_f16_process_tile<DKQ, DV, ncols1, ncols2, nwarps, nbatch_K2_override, combine_scratch_override, forward_K, use_logit_softcap, V_is_K_view, use_sparse, needs_fixup, is_fixup, int8_qk, bias_indexed, prefetch_indexed, implicit_causal, T_K, T_V>
         (Q_f2, K_h2, V_h2, mask_h, indices, sinks_f, dstk, dst_meta, scale, slope, logit_softcap,
          ne01, ne02, gqa_ratio, ne11, s01, s02, s11, stride_V, s31, head_bias, jt, zt_gqa, kb0_rot, kb0_rot + kb0_stop - kb0_start, kb0_max, tile_bias);
     }
