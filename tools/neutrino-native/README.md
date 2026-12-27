@@ -1,5 +1,9 @@
 # Neutrino-2 original format (experimental)
 
+**[RTX 3060 quick start](../../README.md#neutrino-2-on-the-rtx-3060-12-gb)** covers the build, model download, local preparation and 321,536-token server.
+
+Powered by Neutrino, Fermion Research.
+
 The independent loader reads the unchanged FERMV510 checkpoint, verifies its
 payload SHA-256 checksums, maps exact decoded backbone tensors into llama.cpp's
 Inkling2 graph, and evaluates the original expert banks without requantization.
@@ -22,9 +26,14 @@ for BF16 decode rounding. The loader independently verifies decoded reference
 hashes. These model-derived numerical data are subject to the original model
 license; neither sidecar is executable or contains proprietary runtime code.
 
-Artifact-generation and validation scripts are retained in the companion
-`neutrino2-gguf-conversion` experiment repository. They use exposed official
-model-data interfaces as a one-time numeric oracle, not as an inference runtime.
+Run [prepare-model.sh](prepare-model.sh) as shown in the quick start. It uses
+the CPU reference loader once to produce both companion files and verifies
+all three inputs against [SHA256SUMS](SHA256SUMS). If any digest differs,
+check the pinned package versions and the input files before starting the server.
+The scripts use the chat template corresponding to Fermion 0.3.29.
+The reproduction test used Python 3.12.16, zlib 1.3.2, NumPy 2.5.5 and
+the CPU build of PyTorch 2.7.1 on Linux x86-64. The final hashes cover
+compressed bytes, so a change in compression can also affect the check.
 
 ## Build and run
 
@@ -47,8 +56,9 @@ sibling sidecars, and exposes the usual OpenAI-compatible routes. No dense or
 requantized GGUF is loaded. Use `-ngl 0` for the CPU path. Partial GPU offload,
 multiple GPUs and the original proprietary Fermion-KV/draft head are not
 implemented. The existing F16 KV cache is the validated default; longer-context
-quantized KV options are separate experiments. The test target is 131,072
-context tokens, not the longer context allocation offered by Fermion's runtime.
+quantized KV options are separate experiments. The baseline above uses
+131,072 tokens. The [long-context preset](#compute-causal-visibility-from-positions-on-the-rtx-3060)
+uses a 4-bit global cache and one slot with 321,536 positions.
 
 Standalone diagnostic tool:
 

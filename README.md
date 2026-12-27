@@ -18,6 +18,8 @@ I highly recommend bit better project for most people the https://github.com/poi
 
 # llama.cpp for NVIDIA SM70 and SM75 GPUs
 
+**RTX 3060 12 GB** · [Download and serve Neutrino-2 with a 321,536-token context](#neutrino-2-on-the-rtx-3060-12-gb).
+
 This repository is a fork of [llama.cpp](https://github.com/ggml-org/llama.cpp), a C/C++ project for running language models locally from **GGUF** model files. It includes the normal llama.cpp command-line tools and OpenAI-compatible HTTP server; this is a complete llama.cpp source tree, not an extension that must be installed on top of another copy.
 
 The `v100-optimized` branch focuses on NVIDIA **compute capability 7.0 (SM70 / Volta)** and **7.5 (SM75 / Turing)**. The main tested cards are a Tesla V100 32 GB and an RTX 2080 Ti with 22 GB, separately and together. Other SM70/SM75 GPUs can use the same architecture builds, but model/context presets depend on VRAM and were not measured on every card.
@@ -30,6 +32,7 @@ Start here. **The first build choice is the GPU architecture, not the model.**
 
 | Hardware in the machine | Examples | Build guide |
 |---|---|---|
+| **SM86, Neutrino-2** | RTX 3060 12 GB | [Build and run Neutrino-2](#neutrino-2-on-the-rtx-3060-12-gb) |
 | **SM70 only** | Tesla V100, Titan V | [Build for SM70](docs/build-sm70.md) |
 | **SM75 only** | RTX 20-series, T4, Titan RTX | [Build for SM75](docs/build-sm75.md) |
 | **SM70 + SM75 together** | V100 + RTX 2080 Ti | [Build for both architectures](docs/build-sm70-sm75.md) |
@@ -50,6 +53,7 @@ After building for the hardware, use the guide for the model family. This is whe
 
 | Model family | What matters here | Guide |
 |---|---|---|
+| **Neutrino-2** | Original weights, one SM86 GPU, 4-bit global attention cache | [Download and serve](#neutrino-2-on-the-rtx-3060-12-gb) |
 | **Qwen3.8-27B** | Dense model; simple single-GPU presets and an advanced mixed-GPU long-context preset | [Qwen3.8-27B](docs/qwen38-27b.md) |
 | **Qwen3.8-Flash-Next** | Very large MoE; experimental expert streaming from system RAM (tested on a 256 GB host); model-defined sparse attention | [Qwen3.8-Flash-Next](docs/moe-prefill.md) |
 | **Ornith 1.5 35B-A3B** | MoE; selective MMQ, mixed-GPU placement, optional MTP and multi-slot serving | [Ornith](docs/gpu-tuning.md) |
@@ -57,6 +61,75 @@ After building for the hardware, use the guide for the model family. This is whe
 | **Other GGUF models** | Start with normal llama.cpp options; compatible fork kernels/fusions are selected automatically | [Upstream model documentation](docs/models.md) |
 
 A flag used for one row in the benchmark graph is **not** necessarily a good global setting. In particular, globally forcing MMQ helps some measured MoE configurations but hurts dense Qwen3.8.
+
+## Neutrino-2 on the RTX 3060 12 GB
+
+**Powered by Neutrino, Fermion Research.** This preset runs the [original Neutrino-2 checkpoint](https://huggingface.co/FermionResearch/Neutrino-2) on one SM86 GPU. It gives one request **321,536 tokens shared between the prompt and the reply**. Leave room for chat formatting and the reply. The model metadata specifies a training context of 131,072 tokens. Retrieval tests beyond that length do not establish general accuracy.
+
+### Get the source and build the server
+
+Use x86-64 Linux, an AVX2 CPU with FMA, F16C and BMI2, CMake, Ninja, CUDA, OpenMP and the development packages for OpenSSL and zlib. The tested build used CUDA 12.9 and GCC 14. Adjust the compiler names if needed.
+
+```bash
+git clone --branch v100-optimized --single-branch https://github.com/mistrjirka/llama.cpp.git
+cd llama.cpp
+cmake -S . -B build-neutrino -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+  -DCMAKE_CUDA_HOST_COMPILER="$(command -v g++-14)" \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=86 \
+  -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
+  -DLLAMA_BUILD_UI=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON
+cmake --build build-neutrino --target llama-server test-neutrino-long-attn -j 4
+CUDA_VISIBLE_DEVICES=0 GGML_CUDA_PDL=0 build-neutrino/bin/test-neutrino-long-attn --causal
+```
+
+### Download and prepare the model once
+
+Review the [Fermion Community License](https://huggingface.co/FermionResearch/Neutrino-2/blob/1c3d929300a9c4629a469b33ca6c247f81939990/LICENSE.md) and the [Fermion package terms](https://pypi.org/project/fermion-research/0.3.29/) before proceeding. The model and the two files derived from it retain the model license.
+
+Run these commands from the repository root with `uv`, `curl` and GNU coreutils. The helper downloads the 4.80 GB weights, tokenizer, chat template and notices from pinned revisions. It uses the official loader on CPU to generate two small files locally. Allow at least 14 GiB of **free system RAM** for preparation. You can do this on a larger CPU machine and copy the resulting directory to the GPU machine. Both machines need the same source revision.
+
+```bash
+MODEL_DIR="$HOME/models/neutrino-2"
+uv venv --python 3.12 .venv-neutrino
+source .venv-neutrino/bin/activate
+uv pip install --index https://download.pytorch.org/whl/cpu \
+  'torch==2.7.1+cpu' 'numpy==2.5.5' pyyaml tqdm requests
+uv pip install --no-deps 'fermion-research==0.3.29'
+CXX=g++-14 tools/neutrino-native/prepare-model.sh "$MODEL_DIR"
+deactivate
+```
+
+If you already have `neutrino-2-server.weights`, put it in `$MODEL_DIR` before running the helper. It checks existing files and resumes partial downloads. Keep `neutrino2-compact.meta.gguf` (tokenizer and tensor shapes) and `native-numeric-data.pack` (decode coefficients and rounding corrections) beside the weights. The GGUF alone cannot run the model. The server needs neither Python nor the Fermion package.
+
+### Start the OpenAI-compatible API
+
+Use a free 12 GB card. The server stores global attention keys and values in four bits and calculates which earlier tokens each query can read from their positions. The preset uses a batch of 1,536 tokens with drafting and context shifting disabled.
+
+```bash
+MODEL_DIR="$HOME/models/neutrino-2"
+CHECKSUMS="$PWD/tools/neutrino-native/SHA256SUMS"
+(cd "$MODEL_DIR" && sha256sum -c "$CHECKSUMS") &&
+CUDA_VISIBLE_DEVICES=0 OMP_NUM_THREADS=4 GGML_CUDA_PACK_KQ_MASK=1 GGML_CUDA_PDL=0 \
+LLAMA_NEUTRINO_DECODE=int8 LLAMA_NEUTRINO_EXPERT_BATCH=2048 \
+LLAMA_NEUTRINO_CAUSAL=1 LLAMA_NEUTRINO_KV4=1 LLAMA_NEUTRINO_FULL_RESERVE=1 \
+build-neutrino/bin/llama-server -m "$MODEL_DIR/neutrino-2-server.weights" \
+  --alias neutrino-2 -ngl 99 -np 1 -c 321536 -b 1536 -ub 1536 \
+  --no-checkpoint-recurrent-prev --backend-sampling --cache-ram 0 \
+  --no-context-shift --timeout 2500 --jinja --fit off --no-warmup \
+  --samplers 'temperature;top_p' --temp 0.6 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 \
+  --no-ui --no-slots --host 127.0.0.1 --port 8080
+```
+
+Wait for `n_ctx_slot = 321536` and `model loaded` in the log. From another terminal, try a short request.
+
+```bash
+curl -fsS http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"neutrino-2","messages":[{"role":"user","content":"Reply with exactly READY"}],"max_tokens":20,"chat_template_kwargs":{"enable_thinking":false}}'
+```
+
+If GPU memory runs out, close other GPU applications or reduce `-c`. Keep `-np 1`. See the [long-context measurements and replay test](tools/neutrino-native/README.md#compute-causal-visibility-from-positions-on-the-rtx-3060) for prompt speeds, peak VRAM and test limits.
 
 ## Performance
 
