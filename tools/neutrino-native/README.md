@@ -1811,7 +1811,7 @@ for the complete long request. Peak sampled GPU use remained
 
 ### Fresh request latency against Fermion on the RTX 3060
 
-Use `bench_long.py URL --fresh-only 8000` for one fresh request. The other targets are 256, 2000 and 100000. The client asks the server to disable prompt reuse and checks the reported cache count. Two repeated 8k Fermion requests reused all 8,065 input tokens even with `cache_prompt=false`. Both are excluded. The default extension and return sequence still requests normal cache behavior.
+Use `bench_long.py URL --fresh-only 8000` for one fresh request. Use --help for the other lengths and sampler options. The client asks the server to disable prompt reuse and checks the reported cache count. Two repeated 8k Fermion requests reused all 8,065 input tokens even with `cache_prompt=false`. Both are excluded. The default extension and return sequence still requests normal cache behavior.
 
 The table uses the native modules at 1815cf4, one slot, a 101,376-token capacity in both servers, compact 4-bit global KV and no drafting. Native used integer expert decoding, GPU embeddings, 2,048-token batches, backend sampling, in-slot checkpoints and no separate host prompt store. All fresh requests returned the requested identifier and 128 tokens. Native tokenization counted one extra prompt token. At 8k the native numbers are medians of three fresh requests. The other figures are single measurements. The first short request includes first-use setup.
 
@@ -2205,6 +2205,8 @@ B saved 1, 58, 77 and 47 microseconds per token in the four paired comparisons. 
 
 ### Matched Fermion traces on the RTX 3060
 
+These historical runs requested temperature zero. For normal sampling see [Fermion server defaults](#fermion-server-defaults).
+
 **Scope.** Both servers used one slot, capacity 101376, 4-bit global KV, a fresh inventory prompt, temperature zero and no drafting. Native used the staged SM86 libraries with the output kernel from `757f3f7`, 2048-token batches, backend sampling, packed masks and in-slot checkpoints. The separate host prompt cache was off. No checkpoint format or sampling defaults changed. The tokenizer or template produced one additional native input token. Both engines returned the requested identifier, but their generated text differed. This affects expert selection. These results do not describe the V100.
 
 **Client timing without tracing.** The 7854-token native test ran the default sampler, temperature alone twice, then the default again after one warmup. All four responses matched byte for byte and reported zero cached tokens. Fermion is the earlier single 7853-token request at the same capacity. Use the first 509 intervals common to all runs. Power is the mean sampled board power from 1.04 seconds after first content until 80 ms before last content.
@@ -2245,3 +2247,43 @@ The profiled GPU totals differ by only 7 and 76 microseconds. Tracing changed th
 **Power.** At 8k the grouped input products took 5.697 ms per token in both engines. Native used 8600 blocks of 256 threads for a local layer. Fermion used 2150 blocks of 128. Vocabulary projection likewise took 2.705 and 2.706 ms with 200058 by 256 and 50015 by 128 respectively. That gives native about eight times as many launched threads for similar work. It does not imply eight times the memory traffic. The earlier one-warp control reduced power at a small speed cost. These traces cannot attribute the full 27 W board difference to a kernel.
 
 **Prompt processing.** At 32k the traced time to first content was 28.339 s native versus 29.346 s Fermion. Native expert products took 12.08 versus 13.74 s. Native issued 5984 F32 to BF16 conversions totaling 496 ms. The model feeds the same input to the query, relative feature, sink and gate projections. Test retaining one BF16 conversion through those reads. The trace cannot identify how many conversions have identical inputs. Explicit host uploads were 79.58 MiB in 107 ms versus 0.245 MiB in 0.024 ms. Native ran 32 mask expansions, and the 32 largest uploads totaled 77.90 MiB. Test generating regular causal masks on device with a fallback for irregular rows. During generation the default native trace instead showed three four-byte result copies and no explicit upload. Fermion had one four-byte upload and one four-byte result. Kernel arguments and embedded transfers are outside those copy counts.
+
+### Fermion server defaults
+
+Fermion Neutrino-2 0.3.29 uses temperature 0.6 and top-p 0.95 when the request omits both fields. The running server confirmed 0.6 and drafting off. At zero temperature its generation loop can use the best token directly. At positive temperature it requests scores. Its Python sampler can take a shortlist and filters scores below the maximum minus 18 times temperature before applying top-p. At 0.6 that cutoff is 10.8. The runtime can also accept a token sampled upstream. The untraced tests do not establish which path each step used.
+
+The benchmark leaves sampling up to the server by default. For a comparison use an empty slot on each server and the following options. Native means the llama-server filter order with explicit temperature and top-p. Matched means temperature followed by top-p, with no top-k cap or minimum probability filter. It approximates the Fermion policy. The cutoff, random generators and results can differ. The exact replay check still requests greedy sampling. Use `--sampling greedy` only to reproduce older timings.
+
+```sh
+python3 tools/neutrino-native/bench_long.py "$FERMION_URL" --fresh-only 7800 --max-tokens 512 --seed 20261227 --intervals
+python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --fresh-only 7800 --max-tokens 512 --seed 20261227 --intervals --sampling native
+python3 tools/neutrino-native/bench_long.py "$NATIVE_URL" --fresh-only 7800 --max-tokens 512 --seed 20261227 --intervals --sampling matched
+```
+
+**Untraced RTX 3060.** The same capacities, staged modules, in-slot checkpoints and 4-bit global cache as above were used. All prompts were fresh and all retrieved the identifier. Generation uses all 511 or 255 intervals. Usage counts matched nonempty stream event counts. Each 8k row averages seeds 20261227 and 20261228. The second prompt changes a number in the introductory line to prevent reuse. Within native, order was usual, matched, matched, usual. The single 32k runs used the first seed. No runs used a draft.
+
+| Input + output | Sampler | Prompt tokens/s | Generated tokens/s | GPU W | J/generated token | Request s |
+|---|---|---:|---:|---:|---:|---:|
+| 7853 + 512 | Fermion defaults | 1152.1 | 47.92 | 133.6 | 2.79 | 17.480 |
+| 7854 + 512 | Native usual filters at 0.6 | 1153.8 | 48.85 | 164.4 | 3.37 | 17.267 |
+| 7854 + 512 | Native matched | 1155.0 | 38.94 | 146.4 | 3.76 | 19.922 |
+| 32162 + 256 | Fermion defaults | 1098.8 | 44.39 | 138.0 | 3.11 | 35.014 |
+| 32163 + 256 | Native matched | 1136.9 | 36.43 | 152.3 | 4.18 | 35.291 |
+
+On the 509 intervals common to the historical zero-temperature comparison, Fermion went from 20.299 to 20.868 ms. Native with its usual filters went from 20.429 to 20.469 ms. The two temperatures were measured in different processes. At 0.6 the usual native filters keep at most 40 entries before top-p, apply min-p 0.05 and apply temperature last. The uncapped native comparison took 25.678 ms. At 32k the 0.979 s advantage to first content was smaller than the additional time spent generating 256 tokens.
+
+**Why uncapped sampling slows down.** A separate native CUDA trace used 8066 input tokens and 128 outputs with seed 20261227. The table gives mean milliseconds for the 126 complete intervals from the end of one vocabulary projection to the end of the next. The result copy span includes gaps between copies. The next input is the first GPU input preparation kernel. The last column covers the remaining model work through the next vocabulary projection.
+
+| Filters at 0.6 | GPU sampling before copies | Result copy span | Until next input | Model |
+|---|---:|---:|---:|---:|
+| Usual | 0.110 | 0.011 | 0.303 | 20.486 |
+| Temperature then top-p | 2.143 | 2.934 | 0.669 | 20.488 |
+| Keep 40 first, temperature then top-p | 0.102 | 0.011 | 0.306 | 20.436 |
+| Keep 1024 first, temperature then top-p | 0.163 | 0.020 | 0.317 | 20.464 |
+
+All four produced identical text on this prompt. A fixed cap can change the probability distribution on other prompts. The uncapped trace added 5.325 ms per step versus usual filters. The separate untraced 512-token difference was 5.209 ms. Two operations deserve attention before further layer fusion.
+
+* The GPU chooses a token, then `copy_tensor_async_rows` copies the ID and three arrays to the host. Each of the 200058 candidates has a score, probability and token ID. That is 2400700 bytes per step including the chosen token, versus 484 bytes with 40 candidates. The three large transfers took 2.916 ms combined over PCIe Gen3 x1. The host also builds candidate records in `common_sampler::set_logits` before checking the GPU token. Test returning only the chosen token when callers do not require candidates, logits or probabilities. Preserve full output for consumers that need those arrays.
+* To put scores in sorted order, the top-p sampler reshapes a vector into rows of width one. The general CUDA gather launched 200058 blocks of 256 threads. Only one thread per block writes a value. The gather took 1.966 ms. The four main radix sorting passes took 0.061 ms together. A standalone experiment on the same GPU compared the existing F32 kernel with 782 blocks assigning one thread per value. Shuffled indices took 1.88 to 1.97 ms versus 0.0114 to 0.0117 ms across two runs with two timing windows each. Ordered, shuffled and repeated indices matched the CPU reference byte for byte. The prototype used 10 registers versus 40 with no spills in either build. This test isolated contiguous single-value rows. The server still uses the original kernel.
+
+These are native costs. Fermion's positive-temperature run was untraced. Its exact GPU and host sampling times remain unmeasured.

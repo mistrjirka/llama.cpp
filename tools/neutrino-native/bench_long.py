@@ -7,7 +7,8 @@ import time
 import urllib.request
 
 
-LENGTHS = {256: (6, 21938), 2000: (73, 74921), 8000: (296, 51863), 8100: (300, 19297), 100000: (3700, 82749)}
+LENGTHS = {256: (6, 21938), 2000: (73, 74921), 7800: (288, 48731), 8000: (296, 51863),
+           8100: (300, 19297), 32000: (1190, 30794), 100000: (3700, 82749)}
 
 
 def inventory(target=100000):
@@ -28,8 +29,8 @@ def inventory(target=100000):
         + "\nWhat is the exact access identifier of the BIRCH research cabinet? Start with the exact identifier "
         "on its own line. Then write at least 500 words explaining how a digital camera works. Begin with the lens.\n"
     )
-    if target == 8100:
-        # Put the 8192 boundary early in generation so the following capture is visible.
+    if target in (7800, 8100):
+        # Cross 8192 early at 8100, or cross both 7936 and 8192 with 512 outputs at 7800.
         original = f"Inventory {code}. " + original
     yield "fresh", original, f"BIRCH-{code}"
     if target != 100000:
@@ -50,13 +51,28 @@ def cached_tokens(stats, usage):
     return max((n for n in counts if isinstance(n, int) and n >= 0), default=None)
 
 
-def run(url, model, prompt, expected, fresh_only=False, intervals=False):
+def sampling_options(mode, seed):
+    options = {} if seed is None else {"seed": seed}
+    if mode == "greedy":
+        options["temperature"] = 0
+    elif mode in ("native", "matched"):
+        options.update(temperature=0.6, top_p=0.95)
+        if mode == "matched":
+            options.update(samplers=["temperature", "top_p"], top_k=0, min_p=0.0, repeat_penalty=1.0)
+    elif mode != "server":
+        raise ValueError(f"Unknown sampling mode: {mode}")
+    return options
+
+
+def run(url, model, prompt, expected, fresh_only=False, intervals=False, *,
+        sampling="server", seed=None, max_tokens=128):
+    options = sampling_options(sampling, seed)
     request = urllib.request.Request(
         url + "/v1/chat/completions",
         headers={"Content-Type": "application/json"},
         data=json.dumps({
             "model": model, "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": 128, "temperature": 0, "stream": True,
+            "max_tokens": max_tokens, "stream": True, **options,
             **({"cache_prompt": False} if fresh_only else {}),
             "stream_options": {"include_usage": True},
             "chat_template_kwargs": {"enable_thinking": False},
@@ -64,6 +80,7 @@ def run(url, model, prompt, expected, fresh_only=False, intervals=False):
     )
     start = time.monotonic()
     first = last = None
+    events = 0
     gaps_ms = []
     answer = ""
     stats = {}
@@ -83,6 +100,7 @@ def run(url, model, prompt, expected, fresh_only=False, intervals=False):
                 delta = event["choices"][0].get("delta", {})
                 content = delta.get("content") or ""
                 if content or delta.get("reasoning_content"):
+                    events += 1
                     first = now if first is None else first
                     if intervals and last is not None:
                         gaps_ms.append((now - last) * 1000)
@@ -95,6 +113,9 @@ def run(url, model, prompt, expected, fresh_only=False, intervals=False):
     prompt_tokens = usage.get("prompt_tokens")
     return {
         **({"content_intervals_ms": gaps_ms} if intervals else {}),
+        "sampling_mode": sampling, "sampling_request": options, "requested_tokens": max_tokens,
+        "content_events": events,
+        "stream_events_s": (events - 1)/(last - first) if last > first else None,
         "cached_tokens": cached,
         "fresh_prompt_tokens_s": prompt_tokens/(first - start) if cached == 0 and prompt_tokens and first > start else None,
         "stream_s": last - first, "tail_s": end - last, "wall_s": end - start,
@@ -110,12 +131,23 @@ def main():
     parser.add_argument("--model", help="Default is the first model listed by the server")
     parser.add_argument("--intervals", action="store_true",
                         help="Include milliseconds between consecutive content events. One event can contain several tokens.")
+    parser.add_argument("--sampling", choices=("server", "native", "matched", "greedy"),
+                        help="Default server leaves sampling unspecified. Native requests 0.6 and top-p 0.95. "
+                             "Matched also selects temperature then top-p only on llama-server. "
+                             "Greedy requests zero temperature for historical tests.")
+    parser.add_argument("--seed", type=int, help="Optional server sampling seed")
+    parser.add_argument("--max-tokens", type=int, default=128, help="Requested output length (default 128)")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fresh-only", type=int, choices=LENGTHS,
                       help="Run one uncached inventory at the approximate length and require zero reported cached tokens")
     mode.add_argument("--check-replay", action="store_true",
-                      help="Require a cache hit on both follow-ups and an identical 128-token return")
+                      help="Require a cache hit on both follow-ups and an identical greedy return")
     args = parser.parse_args()
+    if args.max_tokens < 1:
+        parser.error("--max-tokens must be positive")
+    if args.check_replay and args.sampling not in (None, "greedy"):
+        parser.error("--check-replay requires greedy sampling for the exact text comparison")
+    sampling = args.sampling or ("greedy" if args.check_replay else "server")
     url = args.url.rstrip("/")
     model = args.model
     if not model:
@@ -124,12 +156,13 @@ def main():
     failures = []
     fresh = None
     for case, prompt, expected in inventory(args.fresh_only or 100000):
-        result = run(url, model, prompt, expected, fresh_only=args.fresh_only is not None, intervals=args.intervals)
+        result = run(url, model, prompt, expected, fresh_only=args.fresh_only is not None, intervals=args.intervals,
+                     sampling=sampling, seed=args.seed, max_tokens=args.max_tokens)
         print(json.dumps({"case": case, **result}), flush=True)
         if not result["match"]:
             failures.append(f"{case} identifier retrieval failed")
-        if (args.check_replay or args.fresh_only) and result["usage"].get("completion_tokens") != 128:
-            failures.append(f"{case} did not generate 128 tokens")
+        if (args.check_replay or args.fresh_only) and result["usage"].get("completion_tokens") != args.max_tokens:
+            failures.append(f"{case} did not generate {args.max_tokens} tokens")
         if args.fresh_only:
             if result["cached_tokens"] != 0:
                 failures.append(f"expected zero cached tokens, got {result['cached_tokens']}")
