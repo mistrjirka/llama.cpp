@@ -4,6 +4,8 @@
 #include "fit.h"
 #include "log.h"
 #include "reasoning-budget.h"
+#include "neutrino-reasoning.h"
+#include "unicode.h"
 
 #include "ggml.h"
 
@@ -124,9 +126,11 @@ struct common_sampler {
 
     // for rejection sampling; independent of the draft, or the target distribution is not preserved
     std::mt19937 rng;
+    neutrino_reasoning_guard guard;
 
     void reset() {
         prev.clear();
+        guard.reset();
 
         llama_sampler_reset(chain);
     }
@@ -186,6 +190,33 @@ std::string common_params_sampling::print() const {
             mirostat, mirostat_eta, mirostat_tau, adaptive_target, adaptive_decay);
 
     return std::string(result);
+}
+
+static neutrino_reasoning_guard neutrino_guard_init(const llama_model * model, const common_params_sampling & p) {
+    if (p.reasoning_budget_start.size() != 1 || p.reasoning_budget_end.size() != 1 ||
+            p.reasoning_budget_end.front().size() != 1 || p.grammar_lazy ||
+            (!p.grammar.empty() && p.grammar.type != COMMON_GRAMMAR_TYPE_TOOL_CALLS)) {
+        return {};
+    }
+    const char * tmpl = llama_model_chat_template(model, nullptr);
+    if (!tmpl || !std::strstr(tmpl, "You are Neutrino-2,")) {
+        return {};
+    }
+    const llama_vocab * vocab = llama_model_get_vocab(model);
+    auto special = [&](const char * name) {
+        const auto ids = common_tokenize(vocab, name, false, true);
+        return ids.size() == 1 ? ids.front() : LLAMA_TOKEN_NULL;
+    };
+    neutrino_reasoning_guard guard;
+    guard.think = special("<|content_thinking|>");
+    guard.end   = special("<|end_message|>");
+    guard.model = special("<|message_model|>");
+    guard.text  = special("<|content_text|>");
+    if (guard.think != p.reasoning_budget_start.front() || guard.end != p.reasoning_budget_end.front().front() ||
+            guard.model == LLAMA_TOKEN_NULL || guard.text == LLAMA_TOKEN_NULL) {
+        return {};
+    }
+    return guard;
 }
 
 struct common_sampler * common_sampler_init(
@@ -449,6 +480,7 @@ struct common_sampler * common_sampler_init(
         /* .cur_p   = */ {},
         // mix it, the chain and the draft are seeded from this one too
         /* .rng     = */ std::mt19937(llama_sampler_get_seed(chain) ^ 0x9e3779b9u),
+        /* .guard   = */ neutrino_guard_init(model, params),
     };
 
     return result;
@@ -512,6 +544,9 @@ void common_sampler_accept(struct common_sampler * gsmpl, llama_token token, boo
 
     llama_sampler_accept(gsmpl->chain, token);
 
+    if (is_generated) {
+        gsmpl->guard.accept(token);
+    }
     gsmpl->prev.push_back(token);
 }
 
@@ -533,6 +568,7 @@ struct common_sampler * common_sampler_clone(common_sampler * gsmpl) {
         /* .cur     = */ gsmpl->cur,
         /* .cur_p   = */ gsmpl->cur_p,
         /* .rng     = */ gsmpl->rng,
+        /* .guard   = */ gsmpl->guard,
     };
 }
 
@@ -554,6 +590,7 @@ void common_sampler_copy(const common_sampler * src, common_sampler * dst) {
     dst->cur_p      = src->cur_p;
     dst->cur_p.data = src->cur_p.data ? dst->cur.data() : nullptr; // re-point to dst's buffer
     dst->rng        = src->rng;
+    dst->guard      = src->guard;
     dst->t_total_us = src->t_total_us;
 }
 
@@ -634,6 +671,36 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
     auto & chain = gsmpl->chain;
     auto & cur_p = gsmpl->cur_p; // initialized by set_logits
 
+    auto & guard = gsmpl->guard;
+    const bool budget_forcing = rbudget && common_reasoning_budget_get_state(rbudget) == REASONING_BUDGET_FORCING;
+    const llama_token forced = guard.forced(grmr != nullptr);
+    if (forced != LLAMA_TOKEN_NULL && !budget_forcing) {
+        // Finish the reasoning message at a UTF-8 boundary. Keep the tool grammar
+        // active and expose a point distribution to logprobs and draft verification.
+        bool complete = true;
+        if (forced == guard.end) {
+            const auto * vocab = llama_model_get_vocab(llama_get_model(ctx));
+            std::string tail;
+            for (size_t i = std::min<size_t>(4, gsmpl->prev.size()); i > 0; --i) {
+                tail += common_token_to_piece(vocab, gsmpl->prev.rat(i - 1), false);
+            }
+            complete = common_utf8_is_complete(tail);
+        }
+        if (complete) {
+            gsmpl->cur.assign(1, { forced, 0.0f, 1.0f });
+            cur_p = { gsmpl->cur.data(), 1, 0, true };
+            if (grammar_should_apply(gsmpl)) {
+                llama_sampler_apply(grmr, &cur_p);
+            }
+            if (std::isfinite(cur_p.data[0].logit)) {
+                if (forced == guard.end) {
+                    LOG_INF("%s: closed repeating Neutrino-2 reasoning block\n", __func__);
+                }
+                return forced;
+            }
+        }
+    }
+
     id = batch_output ? output.token : llama_get_sampled_token_ith(ctx, idx);
     if (id != LLAMA_TOKEN_NULL) {
         LOG_DBG("%s: Backend sampler selected token: '%d'. Will not run any CPU samplers\n", __func__, id);
@@ -660,6 +727,20 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
     }
 
     gsmpl->set_logits(ctx, idx, batch_output ? &output : nullptr);
+
+    // After a loop, leave the choice of tool or answer to the model. Do not
+    // let the next message immediately open the same reasoning block again.
+    auto suppress_reopening = [&]() {
+        if (guard.state == neutrino_reasoning_guard::choose && grmr) {
+            for (size_t i = 0; i < cur_p.size; ++i) {
+                if (cur_p.data[i].id == guard.think) {
+                    cur_p.data[i].logit = -INFINITY;
+                    break;
+                }
+            }
+        }
+    };
+    suppress_reopening();
 
     // apply reasoning budget first
     llama_sampler_apply(rbudget, &cur_p);
@@ -693,6 +774,7 @@ llama_token common_sampler_sample(struct common_sampler * gsmpl, struct llama_co
     // if the token is not valid, sample again, but first apply the grammar sampler and then the sampling chain
     gsmpl->set_logits(ctx, idx);
 
+    suppress_reopening();
     llama_sampler_apply(rbudget,  &cur_p);
 
     if (grammar_should_apply(gsmpl)) {

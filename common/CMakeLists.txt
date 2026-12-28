@@ -107,6 +107,7 @@ add_library(${TARGET}
     preset.h
     reasoning-budget.cpp
     reasoning-budget.h
+    neutrino-reasoning.h
     sampling.cpp
     sampling.h
     speculative.cpp

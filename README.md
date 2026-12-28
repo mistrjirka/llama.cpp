@@ -120,6 +120,8 @@ build-neutrino/bin/llama-server -m "$MODEL_DIR/neutrino-2-server.weights" \
   --no-ui --no-slots --host 127.0.0.1 --port 8080
 ```
 
+Neutrino-2 chat requests automatically check for repeated passages inside generated reasoning. If the check detects a loop, the server closes that reasoning block and lets the model answer or choose an allowed tool. This needs no extra flags. It leaves normal reasoning length, visible answers and tool arguments alone. Highly repetitive reasoning can trigger an early exit.
+
 Wait for `n_ctx_slot = 321536` and `model loaded` in the log. From another terminal, try a short request.
 
 ```bash

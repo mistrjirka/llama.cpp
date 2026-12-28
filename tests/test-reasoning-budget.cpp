@@ -1,3 +1,4 @@
+#include "neutrino-reasoning.h"
 #include "reasoning-budget.h"
 #include "unicode.h"
 
@@ -375,7 +376,66 @@ static void test_utf8_boundary_detection() {
     GGML_ASSERT(common_utf8_is_complete(std::string("hello\xC3\xA9", 7)));    // ASCII + complete 2-byte
 }
 
+static void test_neutrino_reasoning_guard() {
+    constexpr llama_token think = 10, end = 11, model = 12, text = 13;
+    neutrino_reasoning_guard guard;
+    guard.think = think;
+    guard.end   = end;
+    guard.model = model;
+    guard.text  = text;
+    auto passage = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            guard.accept(100 + i);
+        }
+    };
+    // Repetition outside of reasoning, including tool arguments, is untouched.
+    for (int i = 0; i < 10; ++i) {
+        passage(32);
+    }
+    GGML_ASSERT(guard.state == neutrino_reasoning_guard::idle && guard.history.empty());
+
+    guard.accept(think);
+    passage(10000);
+    GGML_ASSERT(guard.state == neutrino_reasoning_guard::reasoning && guard.history.size() <= 4096);
+    guard.accept(end);
+    GGML_ASSERT(guard.forced(true) == LLAMA_TOKEN_NULL && guard.history.empty());
+
+    guard.accept(think);
+    for (int i = 0; i < 3; ++i) {
+        passage(12);
+    }
+    GGML_ASSERT(guard.forced(true) == LLAMA_TOKEN_NULL);
+    auto before = guard;
+    passage(12);
+    GGML_ASSERT(guard.forced(true) == end);
+    guard.accept(end);
+    GGML_ASSERT(guard.forced(true) == model);
+    guard.accept(model);
+    GGML_ASSERT(guard.forced(true) == LLAMA_TOKEN_NULL && guard.forced(false) == text);
+    guard.accept(text);
+    GGML_ASSERT(guard.state == neutrino_reasoning_guard::idle);
+    GGML_ASSERT(before.state == neutrino_reasoning_guard::reasoning);
+    before.accept(end);
+    GGML_ASSERT(before.state == neutrino_reasoning_guard::idle);
+
+    guard.accept(think);
+    for (int i = 0; i < 3; ++i) {
+        passage(160);
+    }
+    GGML_ASSERT(guard.forced(true) == end);
+    guard.reset();
+    GGML_ASSERT(guard.state == neutrino_reasoning_guard::idle && guard.history.empty());
+
+    guard.accept(think);
+    for (int i = 0; i < 8; ++i) {
+        passage(63);
+        guard.accept(900 + i);
+    }
+    GGML_ASSERT(guard.forced(true) == end);
+}
+
 int main(void) {
+    test_neutrino_reasoning_guard();
     // Reasoning budget sampler tests
     printf("Testing reasoning budget sampler... ");
 
