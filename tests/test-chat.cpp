@@ -1172,6 +1172,7 @@ struct peg_test_case {
     bool                         is_partial            = false;
     bool                         expect_reconstruction = false;
     bool                         expect_grammar        = false;
+    bool                         expect_rejection      = false;
     std::vector<std::string>     expect_rules;
 };
 
@@ -1255,6 +1256,19 @@ static void test_peg_parser(common_chat_templates *                      tmpls,
 
     if (tc.expect_grammar && session.grammar().empty()) {
         throw std::runtime_error("expected a grammar constraining the tool calls, but none was produced");
+    }
+
+    if (tc.expect_rejection) {
+        auto grammar = build_grammar(session.grammar());
+        if (!grammar || sampling.grammar_lazy) {
+            throw std::runtime_error("expected an active grammar");
+        }
+        const auto tokens = fake_tokenize(specials, sampling.generation_prompt + tc.input);
+        const auto result = match_string_detailed(tokens, grammar.get());
+        if (result.success || result.incomplete) {
+            throw std::runtime_error("grammar did not reject: " + tc.input);
+        }
+        return;
     }
 
     common_chat_msg msg_accum;
@@ -1716,6 +1730,12 @@ class peg_test_builder {
 
     peg_test_builder & expect_grammar() {
         tc_.expect_grammar = true;
+        return *this;
+    }
+
+    peg_test_builder & expect_grammar_rejection() {
+        tc_.expect_grammar = true;
+        tc_.expect_rejection = true;
         return *this;
     }
 
@@ -6165,13 +6185,35 @@ static void test_template_output_peg_parsers(bool detailed_debug) {
                 .run();
         }
 
-        // A tool that is not in the list, with spaces in the JSON
-        tst.test(P + "unknown_tool<|content_invoke_tool_json|>{\"name\": \"unknown_tool\", \"args\": {\"arg1\": 1}}" + E)
+        // A valid header cannot authorize an unknown JSON name, even in a later parallel call.
+        const std::string unknown = R"(<|content_invoke_tool_json|>{"name": "unknown_tool", "args": {"arg1": 1}})" + E;
+        tst.test(P + "special_function" + unknown)
             .tools({ special_function_tool })
-            .expect_tool_calls({
-                { "unknown_tool", R"({"arg1": 1})", "" },
-            })
+            .expect_grammar_rejection()
             .run();
+        tst.test(P + CALL + H + unknown)
+            .parallel_tool_calls(true)
+            .tools({ special_function_tool })
+            .expect_grammar_rejection()
+            .run();
+
+        // A request can further restrict the tools listed in the prompt.
+        const common_chat_tool read_text{ "mcp.stealth.browser_read_text", "Read text", special_function_tool.parameters };
+        for (const auto mode : { COMMON_CHAT_TOOL_CHOICE_AUTO, COMMON_CHAT_TOOL_CHOICE_REQUIRED }) {
+            common_chat_tool_choice choice(mode);
+            choice.allowed = { read_text.name };
+            tst.test(P + CALL)
+                .tool_choice(choice)
+                .tools({ special_function_tool, read_text })
+                .expect_grammar_rejection()
+                .run();
+            tst.test(P + R"(<|content_invoke_tool_json|>{"name": "mcp.stealth.browser_read_text", "args": {"arg1": 1}})" + E)
+                .tool_choice(choice)
+                .tools({ special_function_tool, read_text })
+                .expect_tool_calls({ { read_text.name, R"({"arg1": 1})", "" } })
+                .expect_grammar()
+                .run();
+        }
 
         // The call takes the name in the JSON, not the one before the tool token
         tst.test(P + "special<|content_invoke_tool_json|>{\"name\":\"special_function\",\"args\":{\"arg1\":1}}" + E)

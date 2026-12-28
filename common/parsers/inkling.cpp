@@ -158,29 +158,33 @@ common_chat_params inkling_dialect::init(
 
         // the call takes the name in the JSON
         auto tool_json = p.token(TOOL_JSON);
-        auto tool_body = [&](const common_peg_parser & json_name) {
-            return p.tool_open(p.literal("{")) << p.json_member("name", p.literal("\"") + p.tool_name(json_name) + p.literal("\"")) << p.literal(",")
+        auto tool_body = [&](const common_peg_parser & quoted_name) {
+            return p.tool_open(p.literal("{")) << p.json_member("name", quoted_name) << p.literal(",")
                                                << p.json_member("args", p.tool_args(p.json())) << p.tool_close(p.literal("}")) + end;
         };
 
-        if (inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED) {
-            auto tool_choice = p.choice();
-            foreach_function(inputs.tools, [&](size_t tool_index, const json & tool) {
-                const auto & function = tool.at("function");
-                std::string  name     = function.at("name");
-                std::string  quoted   = json(name).dump();
+        const bool required = inputs.tool_choice.is_required();
+        auto choices = p.choice();
+        common_chat_foreach_tool(inputs.tools, inputs.tool_choice, [&](size_t tool_index, const json & tool) {
+            const std::string name   = tool.at("function").at("name");
+            const std::string quoted = json(name).dump();
+            // Match the closing quote before committing to a name that may prefix another.
+            auto json_name = p.atomic(p.literal("\"") + p.tool_name(p.literal(quoted.substr(1, quoted.size() - 2))) + p.literal("\""));
+            if (required) {
+                // Some models omit the name before the tool call token.
+                choices |= p.rule("tool-" + std::to_string(tool_index), p.tool(p.optional(p.literal(name)) + tool_json + tool_body(json_name)));
+            } else {
+                choices |= json_name;
+            }
+        });
 
-                // The research model does not generate a tool name before the tool call token
-                auto json_name = p.literal(quoted.substr(1, quoted.size() - 2));
-                tool_choice |= p.rule("tool-" + std::to_string(tool_index), p.tool(p.optional(p.literal(name)) + tool_json + tool_body(json_name)));
-            });
-
-            auto calls = inputs.parallel_tool_calls ? tool_choice + p.zero_or_more(header + tool_choice) : tool_choice;
+        if (required) {
+            auto calls = inputs.parallel_tool_calls ? choices + p.zero_or_more(header + choices) : choices;
             return blocks + header + calls;
         }
 
         auto name  = p.until(tool_json);
-        auto body  = tool_body(p.string_content('"'));
+        auto body  = tool_body(choices);
         auto next  = p.rule("tool-call", header + p.tool(name + tool_json + body));
         auto more  = inputs.parallel_tool_calls ? p.zero_or_more(next) : p.eps();
         auto calls = header + name + p.trigger_rule("tool-calls", tool_json, body + more);
