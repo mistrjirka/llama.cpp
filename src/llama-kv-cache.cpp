@@ -370,6 +370,29 @@ llama_kv_cache::llama_kv_cache(
 
     const bool is_mla = hparams.is_mla();
 
+    // Allow selected Nanbeige layers to keep higher precision in an otherwise Q4 cache.
+    std::vector<bool> q8_layers;
+    if (model.arch == LLM_ARCH_NANBEIGE && type_k == GGML_TYPE_Q4_0 && type_v == GGML_TYPE_Q4_0) {
+        const char * list = std::getenv("LLAMA_NANBEIGE_Q8_LAYERS");
+        if (list && *list) {
+            q8_layers.resize(n_layer, false);
+            const char * cur = list;
+            while (true) {
+                char * end = nullptr;
+                const unsigned long il = std::strtoul(cur, &end, 10);
+                if (*cur < '0' || *cur > '9' || il >= n_layer || (*end && *end != ',')) {
+                    throw std::runtime_error("LLAMA_NANBEIGE_Q8_LAYERS expects comma-separated layer indices");
+                }
+                q8_layers[il] = true;
+                if (!*end) {
+                    break;
+                }
+                cur = end + 1;
+            }
+            LLAMA_LOG_INFO("%s: Nanbeige Q8_0 KV layers: %s (remaining layers Q4_0)\n", __func__, list);
+        }
+    }
+
     // keep the K/V of the sparse attention layers in a file in mmap_dir, mapped to host memory
     // a no-alloc load picks the same layers, so --fit sees them in host memory and reserves the same graphs
     const char * file_dir = (other || mmap_dir == nullptr || mmap_dir[0] == '\0') ? nullptr : mmap_dir;
@@ -467,8 +490,9 @@ llama_kv_cache::llama_kv_cache(
         const bool has_k = true;
         const bool has_v = !is_mla;
 
-        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, type_k, n_embd_k_gqa, kv_size, n_stream) : nullptr;
-        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
+        const bool q8 = !q8_layers.empty() && q8_layers[il];
+        ggml_tensor * k = has_k ? ggml_new_tensor_3d(ctx, q8 ? GGML_TYPE_Q8_0 : type_k, n_embd_k_gqa, kv_size, n_stream) : nullptr;
+        ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, q8 ? GGML_TYPE_Q8_0 : type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
 
         has_k && ggml_format_name(k, "cache_%sk_l%d", name_tag, il);
         has_v && ggml_format_name(v, "cache_%sv_l%d", name_tag, il);
