@@ -2552,7 +2552,9 @@ static __global__ void flash_attn_ext_f16(
 #endif // VOLTA_MMA_AVAILABLE
 
 #if __CUDA_ARCH__ == GGML_CUDA_CC_TURING
-    if (ncols1*ncols2 > 32) {
+    constexpr bool wide_gqa16 = DKQ == 128 && DV == 128 && ncols1 == 8 && ncols2 == 8 &&
+                                type_K == GGML_TYPE_F16 && type_V == GGML_TYPE_F16;
+    if (ncols1*ncols2 > 32 && !wide_gqa16) {
         NO_DEVICE_CODE;
         return;
     }
