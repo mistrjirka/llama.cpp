@@ -97,6 +97,9 @@ void common_speculative_begin(common_speculative * spec, llama_seq_id seq_id, co
 // process the batch and update the internal state of the speculative context
 bool common_speculative_process(common_speculative * spec, const common_batch & batch);
 
+// A single MTP or DFlash2 drafter already has the state needed for the next round.
+bool common_speculative_can_skip_prompt_copy(const common_speculative * spec);
+
 // Split-phase MTP latency path used by the server to move prompt catch-up off
 // the first-token critical path.
 bool common_speculative_can_defer_prompt(const common_speculative * spec);

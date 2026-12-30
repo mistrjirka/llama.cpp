@@ -4644,10 +4644,8 @@ private:
                             if (!value) value = std::getenv("LLAMA_EXPERIMENT_MTP_SKIP_PROMPT_COPY");
                             return !value || std::strcmp(value, "1") == 0;
                         }();
-                        if (skip_prompt_copy && common_speculative_can_defer_prompt(spec.get())) {
-                            // A sole MTP implementation consumes the next token,
-                            // target-hidden carry and existing KV, not this vector.
-                            // Keep a valid empty object for generic diagnostic code.
+                        if (skip_prompt_copy && common_speculative_can_skip_prompt_copy(spec.get())) {
+                            // Diagnostics still expect a valid vector, even when the drafter does not read it.
                             slot.spec_prompt.clear();
                         } else {
                             slot.spec_prompt = slot.prompt.tokens.get_text_tokens();

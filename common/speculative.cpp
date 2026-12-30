@@ -3795,6 +3795,14 @@ bool common_speculative_process(common_speculative * spec, const common_batch & 
     return result;
 }
 
+bool common_speculative_can_skip_prompt_copy(const common_speculative * spec) {
+    if (!spec || spec->impls.size() != 1) {
+        return false;
+    }
+    const auto type = spec->impls.front()->type;
+    return type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP || type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2;
+}
+
 bool common_speculative_can_defer_prompt(const common_speculative * spec) {
     return spec != nullptr && spec->impls.size() == 1 &&
            spec->impls.front()->type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP;
