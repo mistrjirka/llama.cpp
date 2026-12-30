@@ -492,7 +492,7 @@ static void dequantize_row_q4_1_cuda(const void * vx, dst_t * y, const int64_t k
     dequantize_block_q4_1<<<nb, 32, 0, stream>>>(vx, y, nb32);
 }
 
-// Volta Q4_K packed path retains FP32 dequantization arithmetic and FP16 rounding.
+// Volta and Turing Q4_K packed path retains FP32 dequantization arithmetic and FP16 rounding.
 static __global__ void dequantize_block_q4_K_packed(const void * __restrict__ vx,
         half * __restrict__ yy, const int nb) {
     const int ib = (blockIdx.x * blockDim.x + threadIdx.x) / WARP_SIZE;
@@ -591,12 +591,16 @@ template<typename dst_t>
 static void dequantize_row_q4_K_cuda(const void * vx, dst_t * y, const int64_t k, cudaStream_t stream) {
     const int nb = k / QK_K;
     if constexpr (std::is_same_v<dst_t, half>) {
-        static const int packed = [] {
+        const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+        static const int volta_packed = [] {
             const char * v = std::getenv("GGML_CUDA_VOLTA_Q4K_PACKED");
             return v ? std::atoi(v) : 2;
         }();
+        // On Turing one warp per block is faster for large projections.
+        const int packed = cc == GGML_CUDA_CC_TURING ? (nb >= 32768 ? 1 : 2) :
+                           cc == GGML_CUDA_CC_VOLTA  ? volta_packed : 0;
         if (nb >= VOLTA_KQUANT_MIN_BLOCKS && packed >= 1 && packed <= 3 &&
-                ggml_cuda_info().devices[ggml_cuda_get_device()].cc == GGML_CUDA_CC_VOLTA) {
+                uintptr_t(y) % alignof(uint2) == 0 && uintptr_t(vx) % alignof(uint32_t) == 0) {
             const int threads = packed == 1 ? 32 : packed == 2 ? 128 : 256;
             dequantize_block_q4_K_packed<<<(nb + threads / 32 - 1) / (threads / 32), threads, 0, stream>>>(vx, y, nb);
             return;

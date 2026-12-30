@@ -1057,6 +1057,11 @@ static const ggml_type other_types[] = {
 #endif
 
 void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
+    // Q4_K to FP16 conversion at the packed-load and Turing block-size boundaries.
+    for (int m : {511, 512, 513, 32767, 32768, 32769}) {
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, m, 256, 256, {1, 1}, {1, 1}));
+    }
+
     // V100 T=4 decode hot paths.
     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q5_K, GGML_TYPE_F32, 17408, 4,  5120, {1,1}, {1,1}));
     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32,  5120, 4, 17408, {1,1}, {1,1}));
