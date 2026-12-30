@@ -2500,6 +2500,13 @@ static __global__ void flash_attn_ext_f16(
         const fattn_bias_indexed bias) {
     ggml_cuda_pdl_sync(); // TODO optimize placement
 #if defined(FLASH_ATTN_AVAILABLE) && (defined(VOLTA_MMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE) || defined(AMD_MFMA_AVAILABLE))
+#if __CUDA_ARCH__ != GGML_CUDA_CC_VOLTA && __CUDA_ARCH__ != GGML_CUDA_CC_TURING
+    if constexpr (DKQ == 128 && DV == 128 && ncols1 == 4 && ncols2 == 8 &&
+                  type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0) {
+        NO_DEVICE_CODE;
+        return;
+    } else
+#endif
 #if !defined(CP_ASYNC_AVAILABLE)
     if constexpr (prefetch_indexed) {
         NO_DEVICE_CODE;
@@ -2887,6 +2894,38 @@ static void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context
 #endif // defined(GGML_USE_HIP)
     fattn_kernel_t fattn_kernel;
     bool use_sparse = false;
+
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+    // Four queries share a tile. Convert Q8 rows on load instead of widening the entire prefix.
+    if constexpr (DKQ == 128 && DV == 128 && ncols1 == 4 && ncols2 == 8 && !bias_indexed) {
+        const ggml_tensor * Q = dst->src[0];
+        const ggml_tensor * K = dst->src[1];
+        const ggml_tensor * V = dst->src[2];
+        const ggml_tensor * mask = dst->src[3];
+        if ((cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) && ggml_cuda_highest_compiled_arch(cc) == cc &&
+                Q->ne[1] == 4 && Q->ne[2] == 16 && Q->ne[3] == 1 &&
+                K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0 &&
+                K->ne[2] == 1 && V->ne[2] == 1 && K->ne[3] == 1 && V->ne[3] == 1 &&
+                K->ne[1] == V->ne[1] && K->ne[1] >= 65536 && K->ne[1] % FATTN_KQ_STRIDE == 0 &&
+                K->nb[1] == 4*sizeof(block_q8_0) && V->nb[1] == 4*sizeof(block_q8_0) &&
+                K->nb[2] % sizeof(block_q8_0) == 0 && V->nb[2] % sizeof(block_q8_0) == 0 &&
+                K->nb[3] % sizeof(block_q8_0) == 0 && V->nb[3] % sizeof(block_q8_0) == 0 &&
+                mask && mask->type == GGML_TYPE_F16 && mask->ne[2] == 1 && mask->ne[3] == 1 &&
+                !dst->src[4] && !dst->src[5] && !ggml_flash_attn_ext_has_bias(dst) &&
+                ggml_get_op_params_f32(dst, 1) == 0.0f && logit_softcap == 0.0f) {
+            fattn_kernel = flash_attn_ext_f16<DKQ, DV, ncols1, ncols2, false, false, false, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>;
+            static bool raised[GGML_CUDA_MAX_DEVICES] = {};
+            if (!raised[id]) {
+                CUDA_CHECK(cudaFuncSetAttribute(reinterpret_cast<fattn_kernel_ptr_t>(fattn_kernel),
+                    cudaFuncAttributeMaxDynamicSharedMemorySize, nbytes_shared_total));
+                raised[id] = true;
+            }
+            launch_fattn<DV, ncols1, ncols2, block_q8_0, block_q8_0>
+                (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total, nbatch_fa, false, false, true, false, warp_size_host);
+            return;
+        }
+    }
+#endif
 
     // D256 long-Q8 INT8 QK. Qwen3.8 uses 16x2 (GQA6); Ornith/Qwen3.5-MoE
     // naturally uses 4x8 (GQA8). Both flatten to the same 32-column MMA geometry.

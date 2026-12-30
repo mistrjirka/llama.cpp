@@ -1333,6 +1333,12 @@ void add_eval_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cas
         }
     }
 
+    // Four-token checks on one Q8 KV head, below and above the direct-load threshold.
+    for (int kv : {65280, 65536, 200192, 300032}) {
+        test_cases.emplace_back(new test_flash_attn_ext(128, 128, 1, {16, 1}, kv, 4, true, false, 0, 0,
+                                                        GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
+    }
+
     // MiniCPM5 one-token decode. Cover the dispatch boundary and a partial last wave of tiles.
     for (int kv : {7936, 8192, 8448, 33024, 110080}) {
         test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {16, 1}, kv, 1, true, false, 0, 0,

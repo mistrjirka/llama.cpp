@@ -43,3 +43,21 @@ The new attention path uses an 8 by 8 tile on Turing for long batches with 16 qu
 Use `scripts/bench-muse-sync.py` for the shorter single-seed test with code, image recognition, tool use and recall. Its default sampling temperature is zero. Pass `--temperature 1` for this configuration.
 
 The 32,768-token launcher test used the vision projector and seed 42. The single V100 reached 733.2 prompt and 51.19 decode tokens/s. The dual setup reached 1,346.6 and 72.38. Both answered the code question, identified the two colored shapes, selected the requested tool with the correct city and recalled both markers.
+
+## Cached code requests at 200k and 300k
+
+These runs loaded the projector and used the command above with text inputs. We appended 1,024 tokens to a cached C++ prefix and generated 256 tokens for each request. Each row combines a C++ and a Python task with seeds 42, 43 and 44. Time per round is estimated from the generated count minus accepted draft tokens. Seconds per request includes the append and generation over local HTTP.
+
+| Cached tokens | Verification | Append tok/s | Decode tok/s | ms/round | Seconds/request |
+|---:|---|---:|---:|---:|---:|
+| 200k | V100 only, microbatch 512 | 422.1 | 45.21 | 60.65 | 8.236 |
+| 200k | Dual, original | 613.7 | 60.83 | 43.59 | 6.018 |
+| 200k | Dual, direct Q8 | 614.7 | 65.20 | 40.67 | 5.730 |
+| 300k | Dual, original | 492.9 | 56.09 | 48.02 | 6.824 |
+| 300k | Dual, direct Q8 prototype | 482.4 | 60.39 | 44.60 | 6.546 |
+
+On SM70 and SM75, four-query verification now reads Q8 keys and values directly into attention tiles. This avoids converting the full prefix on every round. The change applies to dense, masked attention with one local KV head of width 128, 16 query heads and at least 65,536 keys. Other shapes use the existing paths. No extra flags are needed.
+
+The 300k run extended the cached 200k prompt. It measured an isolated version of the same approach while a CPU build was running. The 200k repeat used the integrated build after compilation. The prototype and the integrated code use different implementations of the Turing tile load. The single V100 also used the projector and the same nine 200k requests, with a microbatch of 512. The 200k initial load on this card partly overlapped a CPU build. Timings include run-to-run variation.
+
+The two dual-GPU runs at each length produced the same six code completions token for token. Both test markers at positions 50k and 150k were retrieved in each run. This checks two locations and these particular completions only.
