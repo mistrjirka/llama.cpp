@@ -2731,8 +2731,9 @@ private:
     void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false) {
         auto res = std::make_unique<server_task_result_cmpl_partial>();
 
-        res->id    = slot.task->id;
-        res->index = slot.task->index;
+        res->id      = slot.task->id;
+        res->index   = slot.task->index;
+        res->id_slot = slot.id;
 
         if (is_progress) {
             res->is_progress        = true;
