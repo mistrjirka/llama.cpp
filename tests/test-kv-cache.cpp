@@ -1,4 +1,5 @@
 #include "llama-kv-cache.h"
+#include "llama-io.h"
 #include "llama-model.h"
 
 #include <algorithm>
@@ -18,6 +19,19 @@ static void init_model(llama_model & model, uint32_t n_layer) {
 }
 
 int main() {
+    // The Q8_0 row for two 128-wide KV heads does not divide 4 MiB.
+    {
+        constexpr size_t limit = 4 * 1024 * 1024;
+        const size_t row = ggml_row_size(GGML_TYPE_Q8_0, 256);
+        const size_t aligned = limit / row * row;
+        GGML_ASSERT(llama_state_stream_chunk_size(aligned, row) == aligned);
+        GGML_ASSERT(llama_state_stream_chunk_size(aligned + row, row) == aligned);
+        GGML_ASSERT(llama_state_stream_chunk_size(3 * aligned + row, row) == aligned);
+        GGML_ASSERT(llama_state_stream_chunk_size(limit * 2, 512) == limit);
+        GGML_ASSERT(llama_state_stream_chunk_size(limit + 1, row) == limit);
+        GGML_ASSERT(llama_state_stream_chunk_size(2 * (limit + 1), limit + 1) == limit + 1);
+    }
+
     for (int bit = 0; bit < 64; ++bit) {
         GGML_ASSERT(ctz64(uint64_t{1} << bit) == bit);
         GGML_ASSERT(ctz64(UINT64_MAX << bit) == bit);

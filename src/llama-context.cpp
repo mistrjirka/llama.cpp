@@ -5052,10 +5052,6 @@ size_t llama_context::state_set_data(const uint8_t * src, size_t size) {
 
 static constexpr uint32_t io_magic = 0xaf143cd8;
 
-// Limit staging independently of the logical sequence size. Tensor boundaries
-// are explicit so storage backends can deduplicate matching rows across states.
-static constexpr size_t state_stream_buffer_size = 4 * 1024 * 1024;
-
 class llama_io_write_stream final : public llama_io_write_i {
 public:
     llama_io_write_stream(llama_state_stream_write_cb cb, void * user) : cb(cb), user(user) {}
@@ -5065,7 +5061,7 @@ public:
     }
     void write_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
         if (!size) { return; }
-        scratch.resize(std::min(size, state_stream_buffer_size));
+        scratch.resize(llama_state_stream_chunk_size(size, tensor->nb[1]));
         bool first = true;
         while (size) {
             const size_t n = std::min(size, scratch.size());
@@ -5103,7 +5099,7 @@ public:
     }
     void read_tensor(ggml_tensor * tensor, size_t offset, size_t size) override {
         if (!size) { return; }
-        scratch.resize(std::min(size, state_stream_buffer_size));
+        scratch.resize(llama_state_stream_chunk_size(size, tensor->nb[1]));
         while (size) {
             const size_t n = std::min(size, scratch.size());
             read(scratch.data(), n);

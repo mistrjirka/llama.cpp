@@ -6,6 +6,18 @@
 
 struct ggml_tensor;
 
+// Split KV tensors must be transferred in whole rows, including at stream boundaries.
+inline size_t llama_state_stream_chunk_size(size_t size, size_t row_size) {
+    constexpr size_t limit = 4 * 1024 * 1024;
+    if (size <= limit) {
+        return size;
+    }
+    if (row_size == 0 || size % row_size != 0) {
+        return limit; // partial rows, e.g. transposed values
+    }
+    return row_size > limit ? row_size : limit - limit % row_size;
+}
+
 class llama_io_write_i {
 public:
     llama_io_write_i() = default;
