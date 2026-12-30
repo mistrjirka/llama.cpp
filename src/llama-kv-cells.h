@@ -611,7 +611,7 @@ public:
                               uint32_t rows, T keep, T drop) const {
         assert(n <= pos.size());
         const uint32_t count = get_used();
-        if (rows == 0 || seq_n_cells(seq_id) != count || used_max_p1() != count) {
+        if (rows == 0) {
             return false;
         }
 
@@ -628,13 +628,37 @@ public:
             }
         }
 
+        const bool dense = seq_n_cells(seq_id) == count && used_max_p1() == count;
         const uint32_t valid = std::min(n, count);
-        for (uint32_t i = 0; i < rows; ++i) {
+
+        // A unified cache may also contain other slots, shared keys and holes.
+        // Expand the existing membership bitmap once, before masking future keys.
+        if (!dense) {
+            const auto & bits = seq_bits[seq_id];
+            for (uint32_t j = 0; j < n; ) {
+                const uint32_t len = std::min<uint32_t>(64, n - j);
+                const uint64_t word = bits.empty() ? 0 : bits[j / 64];
+                if (word == 0 || word == UINT64_MAX) {
+                    std::fill_n(dst + j, len, word ? keep : drop);
+                } else {
+                    for (uint32_t k = 0; k < len; ++k) {
+                        dst[j + k] = (word >> k) & 1 ? keep : drop;
+                    }
+                }
+                j += len;
+            }
+        }
+        // Visit the first row last so that the template remains unmodified.
+        for (uint32_t i = rows; i-- > 0; ) {
             T * row = dst + size_t(i)*n;
-            std::fill_n(row, valid, keep);
-            std::fill(row + valid, row + n, drop);
+            if (dense) {
+                std::fill_n(row, valid, keep);
+                std::fill(row + valid, row + n, drop);
+            } else if (i != 0) {
+                std::copy_n(dst, n, row);
+            }
             for (auto it = index.rbegin(); it != stop && it->first > queries[i]; ++it) {
-                if (it->second < valid) {
+                if (it->second < n) {
                     row[it->second] = drop;
                 }
             }

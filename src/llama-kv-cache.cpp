@@ -2221,13 +2221,21 @@ static void set_input_attn_mask_impl(const args_set_input_attn_mask & args, T * 
 
     if constexpr (causal && !swa && !is_2d && !alibi) {
         if (ubatch->n_tokens > 1 && ubatch->n_tokens <= 8 && n_stream == 1 && !rows_all && !args.block_uniform) {
-            const llama_seq_id seq_id = ubatch->seq_id[0][0];
-            bool same_seq = true;
-            for (uint32_t i = 1; i < ubatch->n_tokens; ++i) {
-                same_seq &= ubatch->seq_id[i][0] == seq_id;
+            uint32_t first = 0;
+            while (first < ubatch->n_tokens) {
+                const llama_seq_id seq_id = ubatch->seq_id[first][0];
+                uint32_t end = first + 1;
+                while (end < ubatch->n_tokens && ubatch->seq_id[end][0] == seq_id) {
+                    ++end;
+                }
+                const auto & cells = v_cells.at(seq_to_stream[seq_id]);
+                if (!cells.try_fill_causal_rows(data + first*n_kv, n_kv, seq_id, ubatch->pos + first,
+                                                end - first, mask_keep, mask_drop)) {
+                    break; // the regular path below rewrites the entire mask
+                }
+                first = end;
             }
-            const auto & cells = v_cells.at(seq_to_stream[seq_id]);
-            if (same_seq && cells.try_fill_causal_rows(data, n_kv, seq_id, ubatch->pos, ubatch->n_tokens, mask_keep, mask_drop)) {
+            if (first == ubatch->n_tokens) {
                 return;
             }
         }

@@ -60,15 +60,15 @@ static void check_masks() {
 template<typename T>
 static void check_verification_masks(T keep, T drop) {
     llama_kv_cells cells;
-    cells.resize(64);
-    auto verify = [&](uint32_t n, std::vector<llama_pos> queries, bool expected) {
+    cells.resize(259);
+    auto verify = [&](uint32_t n, std::vector<llama_pos> queries, bool expected, llama_seq_id id = 0) {
         std::vector<T> mask(n * queries.size() + 1, T(42));
-        const bool ok = cells.try_fill_causal_rows(mask.data(), n, 0, queries.data(), queries.size(), keep, drop);
+        const bool ok = cells.try_fill_causal_rows(mask.data(), n, id, queries.data(), queries.size(), keep, drop);
         check(ok == expected);
         check(mask.back() == T(42));
         for (size_t r = 0; r < queries.size(); ++r) {
             for (uint32_t j = 0; j < n; ++j) {
-                const bool visible = !cells.is_empty(j) && cells.seq_has(j, 0) && cells.pos_get(j) <= queries[r];
+                const bool visible = !cells.is_empty(j) && cells.seq_has(j, id) && cells.pos_get(j) <= queries[r];
                 check(mask[r*n + j] == (ok ? (visible ? keep : drop) : T(42)));
             }
         }
@@ -88,10 +88,24 @@ static void check_verification_masks(T keep, T drop) {
     verify(64, {0, 1, 2, 3}, false);
     verify(64, {22, -1}, false);
     cells.rm(22);
-    verify(64, {22, 23}, false);
+    verify(64, {22, 23}, true);
     cells.pos_set(22, 24);
     cells.seq_add(22, 1);
-    verify(64, {23, 24}, false);
+    verify(64, {23, 24}, true);
+    // Mixed, empty, all-set, and partial final words. Include a shared key
+    // and a hole in the previous slot to rule out accidental cross-slot reuse.
+    for (uint32_t j = 128; j < 259; ++j) {
+        cells.pos_set(j, j - 128);
+        cells.seq_add(j, 1);
+    }
+    cells.seq_add(200, 0);
+    verify(259, {127, 128, 129, 130}, true, 1);
+    verify(253, {130, 128, 129, 127}, true, 1);
+    verify(259, {23, 24, 72}, true);
+    verify(259, {0, 1}, true, 2);
+    cells.rm(191);
+    verify(259, {127, 129, 130}, true, 1);
+    verify(259, {1, 2}, false, 1);
 }
 
 int main(){try{
