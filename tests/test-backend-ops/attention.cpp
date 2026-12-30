@@ -1325,6 +1325,14 @@ struct test_flash_attn_ext_bias_compact : public test_flash_attn_ext_bias_indexe
 };
 
 void add_eval_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cases) {
+    // Glimmer tensor parallelism: each device sees 16 queries per KV head.
+    for (int nq : {4, 257}) {
+        for (auto type : {GGML_TYPE_F16, GGML_TYPE_Q8_0}) {
+            test_cases.emplace_back(new test_flash_attn_ext(128, 128, 1, {16, 1}, 2304, nq, true, false, 0, 0,
+                                                            GGML_PREC_F32, type, type, {0, 2, 1, 3}, false));
+        }
+    }
+
     // MiniCPM5 one-token decode. Cover the dispatch boundary and a partial last wave of tiles.
     for (int kv : {7936, 8192, 8448, 33024, 110080}) {
         test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {16, 1}, kv, 1, true, false, 0, 0,

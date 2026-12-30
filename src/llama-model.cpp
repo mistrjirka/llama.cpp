@@ -1112,15 +1112,19 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
         std::regex_match(tensor_name, pattern_attn_out_weight) ||
         std::regex_match(tensor_name, pattern_attn_gate_weight);
 
-    if (qwen35_gqa6_regular_attention && regular_attention_tensor) {
+    // Glimmer has two KV heads. Rounding the smaller share first can put
+    // both heads on one device every other layer, including the KV cache.
+    const bool glimmer_two_heads =
+        ud->n_devices == 2 && ud->model->arch == LLM_ARCH_MUSE_GLIMMER && hparams.n_head_kv(tc.il) == 2;
+
+    if ((qwen35_gqa6_regular_attention || glimmer_two_heads) && regular_attention_tensor) {
         const float * tensor_split = ud->model->tensor_split();
         if (tensor_split != nullptr && tensor_split[0] > 0.0f && tensor_split[1] > 0.0f && tensor_split[0] != tensor_split[1]) {
             const float split_sum = tensor_split[0] + tensor_split[1];
             const float larger_share = std::max(tensor_split[0], tensor_split[1]) / split_sum;
 
-            // For four one-head-granularity KV groups, a first-device share in [0.5, 0.75)
-            // rounds to exactly two heads. More extreme splits intentionally retain the normal
-            // per-layer rotation instead of silently moving a large amount of attention state.
+            // A first-device share in [0.5, 0.75) rounds down to half of either
+            // two or four heads. Preserve normal rotation for more extreme splits.
             if (larger_share < 0.75f) {
                 tc.rotation = tensor_split[1] > tensor_split[0] ? 1 : 0;
             }
