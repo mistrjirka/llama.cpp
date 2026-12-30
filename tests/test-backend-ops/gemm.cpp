@@ -1062,7 +1062,8 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
         test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, m, 256, 256, {1, 1}, {1, 1}));
     }
 
-    // V100 T=4 decode hot paths.
+    // T=4 Q4_K verification uses four rows per block on Turing when m is a multiple of four.
+    test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 2048, 4, 6656, {1, 1}, {1, 1}));
     // A final incomplete block must use valid weight rows for all lanes.
     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q5_K, GGML_TYPE_F32, 2049, 4, 5120, {1, 1}, {1, 1}));
     for (int k : {1792, 2048, 6656, 9984}) {

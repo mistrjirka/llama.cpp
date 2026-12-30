@@ -53,11 +53,32 @@ These runs loaded the projector and used the command above with text inputs. We 
 | 200k | V100 only, microbatch 512 | 422.1 | 45.21 | 60.65 | 8.236 |
 | 200k | Dual, original | 613.7 | 60.83 | 43.59 | 6.018 |
 | 200k | Dual, direct Q8 | 614.7 | 65.20 | 40.67 | 5.730 |
+| 200k | Dual, direct Q8 replay | 615.7 | 64.25 | 41.27 | 5.786 |
+| 200k | Dual, direct Q8 and packed Q4_K scales | 627.4 | 69.54 | 38.13 | 5.452 |
 | 300k | Dual, original | 492.9 | 56.09 | 48.02 | 6.824 |
 | 300k | Dual, direct Q8 prototype | 482.4 | 60.39 | 44.60 | 6.546 |
+| 300k | Dual, direct Q8 replay | 496.1 | 61.94 | 43.49 | 6.379 |
+| 300k | Dual, direct Q8 and packed Q4_K scales | 502.2 | 64.87 | 41.52 | 6.168 |
 
 On SM70 and SM75, four-query verification now reads Q8 keys and values directly into attention tiles. This avoids converting the full prefix on every round. The change applies to dense, masked attention with one local KV head of width 128, 16 query heads and at least 65,536 keys. Other shapes use the existing paths. No extra flags are needed.
 
-The 300k run extended the cached 200k prompt. It measured an isolated version of the same approach while a CPU build was running. The 200k repeat used the integrated build after compilation. The prototype and the integrated code use different implementations of the Turing tile load. The single V100 also used the projector and the same nine 200k requests, with a microbatch of 512. The 200k initial load on this card partly overlapped a CPU build. Timings include run-to-run variation.
+The 300k runs extended the cached 200k prompt. The direct Q8 prototype ran alongside a CPU build. The 200k repeat used the integrated build after compilation. The prototype and the integrated code use different implementations of the Turing tile load. The single V100 also used the projector and the same nine 200k requests, with a microbatch of 512. The 200k initial load on this card partly overlapped a CPU build. Timings include run-to-run variation.
 
-The two dual-GPU runs at each length produced the same six code completions token for token. Both test markers at positions 50k and 150k were retrieved in each run. This checks two locations and these particular completions only.
+The dual-GPU runs at each length produced the same six code completions token for token. Both test markers at positions 50k and 150k were retrieved in each run. This checks two locations and these particular completions only.
+
+### Four-column Q4_K verification
+
+The SM70 and SM75 kernels read an aligned 16-byte Q4_K header once per weight fragment. Two byte permutations select two adjacent scales and two minima. All four columns reuse the result. This supports nonuniform scales and preserves the arithmetic order and GGUF layout. Unaligned inputs, routed experts and fused operations retain the previous path.
+
+Compare the packed rows with the direct Q8 replay. The replay used the CUDA library from `daebd1463` with the same server and input files. Each build ran the 200k and 300k workloads in sequence with no concurrent compilation. The packed run went first. GPU clock speeds varied, so the end-to-end difference includes any changes in boost clocks. All 17 responses matched token for token, including the two recall tests.
+
+A separate test alternated the original and packed kernels on the same randomly generated Q4_K blocks. Each of 30 pairs timed 20 launches per kernel, reversing the order on alternate pairs. All outputs matched byte for byte. The table shows median times in microseconds. The small 2048 by 6656 case on Volta showed no gain.
+
+| Input width | Output rows | V100 original | V100 packed | RTX original | RTX packed |
+|---:|---:|---:|---:|---:|---:|
+| 6656 | 9984 | 88.83 | 83.35 | 108.95 | 103.28 |
+| 9984 | 6656 | 84.99 | 79.51 | 97.33 | 90.26 |
+| 6656 | 2048 | 25.09 | 24.12 | 23.77 | 22.14 |
+| 2048 | 6656 | 23.71 | 23.76 | 23.87 | 23.36 |
+| 6656 | 19968 | 176.64 | 164.92 | 189.08 | 178.62 |
+| 6656 | 101024 | 863.10 | 801.64 | 924.49 | 875.06 |

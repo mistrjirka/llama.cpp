@@ -59,6 +59,46 @@ static constexpr __device__ int ggml_cuda_mmvq_get_mmid_max_batch(ggml_type type
     return 0;
 }
 
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+// The first 16 bytes contain dm and all eight pairs of 6-bit scales.
+// Select two adjacent scales and two minima together, then reuse the
+// decoded bytes across the four columns. The caller checks alignment.
+static __device__ __forceinline__ void vec_dot_q4_K_q8_1_x4(
+        const void * vx, const block_q8_1 * y, uint32_t stride_y, int kbx, int iqs, float (&out)[4]) {
+    const block_q4_K * x = (const block_q4_K *) vx + kbx;
+    static_assert(sizeof(block_q4_K) % sizeof(uint4) == 0, "Q4_K block alignment");
+    const uint4 header = *(const uint4 *) x;
+    const int pair = iqs / 8;
+    const int j = (iqs / 2) % 4;
+    const int * q = (const int *) x->qs + 8*pair + j;
+    const int v[2] = { q[0], q[4] };
+
+    // Pairs 0,1 use the low six bits. Pairs 2,3 combine the top two
+    // bits of those bytes with the nibbles in the final word.
+    const uint32_t select = (pair & 1) ? 0x7632 : 0x5410;
+    const uint32_t sm = __byte_perm(header.y, header.z, select);
+    const uint32_t lo = __byte_perm(header.w, header.w >> 4, select);
+    const uint32_t packed = pair < 2 ? sm & 0x3f3f3f3f : ((sm & 0xc0c0c0c0) >> 2) | (lo & 0x0f0f0f0f);
+    const uint8_t * sc = (const uint8_t *) &packed;
+    const half2 dm = *(const half2 *) &header.x;
+
+#pragma unroll
+    for (int col = 0; col < 4; ++col) {
+        float d8[QR4_K];
+        int u[2*QR4_K];
+#pragma unroll
+        for (int i = 0; i < QR4_K; ++i) {
+            const block_q8_1 * a = y + col*stride_y + 2*pair + i;
+            const int * q8 = (const int *) a->qs + j;
+            d8[i] = __low2float(a->ds);
+            u[2*i] = q8[0];
+            u[2*i + 1] = q8[4];
+        }
+        out[col] = vec_dot_q4_K_q8_1_impl_vmmq(v, u, sc, sc + 2, dm, d8);
+    }
+}
+#endif
+
 // Volta T=4 Q5_K path: decode each weight fragment once and reuse it across
 // all four q8_1 activation columns. The persistent Q5_K layout and dot-product
 // arithmetic are unchanged; this only removes repeated weight metadata/payload decode.
@@ -125,7 +165,7 @@ static __device__ __forceinline__ const ggml_cuda_mmvq_group_args & ggml_cuda_mm
 
 // The type of dst is a runtime value: as a template parameter it would double the number of compiled kernels.
 // For a group launch, group holds the ggml_cuda_mmvq_group_args (one weight type, 2D src1, F32 dst, no fusion, ids, channels or samples), otherwise it is empty.
-template <ggml_type type, int ncols_dst, bool has_fusion, ggml_cuda_mmvq_k_mode k_mode = GGML_CUDA_MMVQ_K_DEFAULT, bool q5_x4 = false, int rows_per_block_override = 0, typename... group_t>
+template <ggml_type type, int ncols_dst, bool has_fusion, ggml_cuda_mmvq_k_mode k_mode = GGML_CUDA_MMVQ_K_DEFAULT, bool reuse_x4 = false, int rows_per_block_override = 0, typename... group_t>
 __launch_bounds__(ggml_cuda_mmvq_get_nthreads(type, ncols_dst, k_mode), ggml_cuda_mmvq_get_occupancy(type, ncols_dst, k_mode))
 static __global__ void ggml_cuda_mmvq_kernel(
         const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion, void * dst_ptr,
@@ -366,12 +406,18 @@ static __global__ void ggml_cuda_mmvq_kernel(
         }
         (void) 0; // Workaround for nvcc <= 12.6 bug: a discarded if constexpr branch drops a #pragma unroll immediately afterwards.
 
-        if constexpr (type == GGML_TYPE_Q5_K && ncols_dst == 4 && !has_fusion && q5_x4 && !is_group) {
+        if constexpr (ncols_dst == 4 && !has_fusion && reuse_x4 && !is_group) {
 #pragma unroll
             for (int i = 0; i < rows_per_cuda_block; ++i) {
                 float vals[4];
-                vec_dot_q5_K_q8_1_x4(
-                    vx, &y[kby], stride_col_y, row_offset[i] + kbx, kqs, vals);
+                if constexpr (type == GGML_TYPE_Q5_K) {
+                    vec_dot_q5_K_q8_1_x4(vx, &y[kby], stride_col_y, row_offset[i] + kbx, kqs, vals);
+                }
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+                if constexpr (type == GGML_TYPE_Q4_K) {
+                    vec_dot_q4_K_q8_1_x4(vx, &y[kby], stride_col_y, row_offset[i] + kbx, kqs, vals);
+                }
+#endif
 #pragma unroll
                 for (int j = 0; j < 4; ++j) {
                     tmp[j][i] += vals[j];
@@ -1042,6 +1088,19 @@ static void ggml_cuda_mmvq_switch_ncols_dst(
     const auto launch_batch = [&](auto j_tag) {
         constexpr int J = decltype(j_tag)::value;
         if constexpr (ggml_cuda_mmvq_has_config(type, J, GGML_CUDA_MMVQ_K_DEFAULT)) {
+#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            if constexpr (J == 4 && type == GGML_TYPE_Q4_K) {
+                if ((cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) &&
+                        !has_ids && !has_fusion && !fusion.shared_up && (uintptr_t) vx % alignof(uint4) == 0) {
+                    if (four_rows) {
+                        launch(ggml_cuda_mmvq_kernel<type, J, false, GGML_CUDA_MMVQ_K_DEFAULT, true, 4>);
+                    } else {
+                        launch(ggml_cuda_mmvq_kernel<type, J, false, GGML_CUDA_MMVQ_K_DEFAULT, true>);
+                    }
+                    return;
+                }
+            }
+#endif
             if constexpr (J == 4 && (type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q6_K)) {
                 if (four_rows) {
                     launch(ggml_cuda_mmvq_kernel<type, J, false, GGML_CUDA_MMVQ_K_DEFAULT, false, 4>);
