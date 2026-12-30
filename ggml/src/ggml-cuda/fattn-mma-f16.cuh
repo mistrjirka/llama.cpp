@@ -2501,7 +2501,7 @@ static __global__ void flash_attn_ext_f16(
     ggml_cuda_pdl_sync(); // TODO optimize placement
 #if defined(FLASH_ATTN_AVAILABLE) && (defined(VOLTA_MMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE) || defined(AMD_MFMA_AVAILABLE))
 #if __CUDA_ARCH__ != GGML_CUDA_CC_VOLTA && __CUDA_ARCH__ != GGML_CUDA_CC_TURING
-    if constexpr (DKQ == 128 && DV == 128 && ncols1 == 4 && ncols2 == 8 &&
+    if constexpr (DKQ == 128 && DV == 128 && (ncols1 == 4 || ncols1 == 8) && ncols2 == 8 &&
                   type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0) {
         NO_DEVICE_CODE;
         return;
@@ -2896,14 +2896,16 @@ static void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context
     bool use_sparse = false;
 
 #if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
-    // Four queries share a tile. Convert Q8 rows on load instead of widening the entire prefix.
-    if constexpr (DKQ == 128 && DV == 128 && ncols1 == 4 && ncols2 == 8 && !bias_indexed) {
+    // Convert Q8 rows on load for short verification batches. Preserve the
+    // regular tile width (four on Turing, four or eight on Volta).
+    if constexpr (DKQ == 128 && DV == 128 && (ncols1 == 4 || ncols1 == 8) && ncols2 == 8 && !bias_indexed) {
         const ggml_tensor * Q = dst->src[0];
         const ggml_tensor * K = dst->src[1];
         const ggml_tensor * V = dst->src[2];
         const ggml_tensor * mask = dst->src[3];
-        if ((cc == GGML_CUDA_CC_VOLTA || cc == GGML_CUDA_CC_TURING) && ggml_cuda_highest_compiled_arch(cc) == cc &&
-                Q->ne[1] == 4 && Q->ne[2] == 16 && Q->ne[3] == 1 &&
+        const bool supported_tile = cc == GGML_CUDA_CC_VOLTA || (cc == GGML_CUDA_CC_TURING && ncols1 == 4);
+        if (supported_tile && ggml_cuda_highest_compiled_arch(cc) == cc &&
+                Q->ne[1] >= 4 && Q->ne[1] <= 16 && Q->ne[2] == 16 && Q->ne[3] == 1 &&
                 K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0 &&
                 K->ne[2] == 1 && V->ne[2] == 1 && K->ne[3] == 1 && V->ne[3] == 1 &&
                 K->ne[1] == V->ne[1] && K->ne[1] >= 65536 && K->ne[1] % FATTN_KQ_STRIDE == 0 &&

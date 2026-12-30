@@ -1339,6 +1339,13 @@ void add_eval_cases_attention(std::vector<std::unique_ptr<test_case>> & test_cas
                                                         GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
     }
 
+    // Two or three Glimmer slots can verify four rows each. Include partial
+    // tiles and the fallback immediately beyond the direct Q8 range.
+    for (int nq : {5, 8, 9, 12, 16, 17}) {
+        test_cases.emplace_back(new test_flash_attn_ext(128, 128, 1, {16, 1}, 65536, nq, true, false, 0, 0,
+                                                        GGML_PREC_F32, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, {0, 2, 1, 3}, false));
+    }
+
     // MiniCPM5 one-token decode. Cover the dispatch boundary and a partial last wave of tiles.
     for (int kv : {7936, 8192, 8448, 33024, 110080}) {
         test_cases.emplace_back(new test_flash_attn_ext(128, 128, 2, {16, 1}, kv, 1, true, false, 0, 0,

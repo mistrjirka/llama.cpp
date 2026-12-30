@@ -162,3 +162,37 @@ The mixed trial used a cold 6,144-token input alongside 96 output tokens. The tw
 The startup probe disabled Flash Attention over selected K/V rows for both target and draft. The CUDA dispatch in `ggml/src/ggml-cuda/fattn.cu` requires Turing or later for that route. The V100 is Volta. In the two-generator trace, each dense mask spanned about 66,000 columns for two independent 32k histories. Equal-length query groups could use separate lists of roughly 33,000 keys each. This would reduce the mask width, but the timing benefit is unknown. A masked GPU kernel may already skip some blocks.
 
 The smallest next experiment is to time just the dense attention layers at four and eight query rows with one versus two disjoint histories. Compare the current mask with exact per-slot key lists, holding visible keys and generated logits fixed. Measure gather and communication cost as well as the attention call. Unequal prompt and generation groups require separate handling. Simply forcing the unsupported kernel is unsafe.
+
+## Direct Q8 attention for parallel generation
+
+A four-row verification used a fast kernel that converted cached keys and values as it read each tile. Adding a second four-row decoder sent the eight-row batch down a path that converted the whole prefix to FP16 first. The revised dispatch in `ggml/src/ggml-cuda/fattn-mma-f16.cuh` keeps the fast path for 4 through 16 rows. It retains the existing four-row tile on Turing and four- or eight-row tile on Volta. Using four-row tiles on Volta for eight queries changed the numerical results, so that variant was rejected.
+
+The new cases require CUDA sm70 or sm75 with matching compiled code, 128-wide keys and values, 16 local query heads per single K/V head, the existing Q8 layout, at least 65,536 aligned cached positions, and the original mask and bias restrictions. No additional setting is required. The scheduler budget described above is independent. Large prompt batches and four-row decoding retain their prior dispatch.
+
+### Operation timings
+
+Median microseconds per attention call on a single tensor-parallel shard with 200,192 cache positions. Each four-query group could read its own contiguous range. The two GPU timings overlap and should not be added.
+
+| Queries | V100 original | V100 revised | 2080 Ti original | 2080 Ti revised |
+|---:|---:|---:|---:|---:|
+| 4 | 250.00 | 250.07 | 229.55 | 229.82 |
+| 8 | 541.30 | 372.27 | 708.99 | 437.79 |
+| 12 | 828.93 | 688.07 | 879.58 | 660.59 |
+| 16 | 831.72 | 689.00 | 1,045.06 | 870.28 |
+
+The isolated comparison checked 3 through 17 queries, 65,280, 65,536 and 200,192 cache positions, and three mask layouts on each GPU. All 270 outputs were byte-identical to the previous implementation. The layouts covered dense causal prefixes, separate ranges and interleaved chunks. The growth in repeated conversions per tile made larger batches slower in a separate sweep, so the change stops at 16 rows.
+
+### Two simultaneous responses
+
+The benchmark used two distinct synthetic code prefixes and 256 output tokens per slot. The comparison used the same loaded server, temperature 1, seed 42, and three runs per variant in order A B B A B A. A diagnostic switch chose the original or revised attention dispatch between requests. The server had three available slots and two were active. The reported medians cover aggregate output within the overlapping interval after trimming 200 ms at each end. Burst gaps exclude intervals under 5 ms within a burst. Wall time includes admission and both full responses.
+
+| Cached context per slot | Original tok/s | Revised tok/s | Gain | Median burst gap, ms | Wall time, s |
+|---:|---:|---:|---:|---:|---:|
+| 32,768 | 119.79 | 122.04 | 1.9% | 66.69 → 65.61 | 4.668 → 4.595 |
+| 100,000 | 106.72 | 112.22 | 5.1% | 73.90 → 70.56 | 5.242 → 5.005 |
+
+This is a two-decoder measurement. A 100k prefix in each slot means about 200k positions in the combined cache. It does not measure two 200k requests or a simultaneous long prompt and decoder. Only the 13 full-attention layers in this model cross the cache threshold. The 39 sliding-window layers use a smaller cache. The test code produces high draft acceptance. Other inputs can change absolute throughput.
+
+All six trials at each length returned identical output tokens for each slot, including 191 accepted draft tokens per response. One revised 100k trial reprocessed one extra input token before overlap began. Synthetic fixtures were used throughout. The end-to-end runs used a switchable test build. The separate byte comparisons used the release dispatch without that switch.
+
+Seven targeted backend tests per GPU passed, including partial tiles and the 17-row fallback. A separate prototype checked entire mask tiles before loading keys. At 200,192 positions with 512 prompt rows split evenly between two histories, the isolated attention time fell about 41% on the V100 and 39% on the 2080 Ti. Dense prompts regressed by up to 19% across the sweep, so the prototype is excluded. A future implementation could use slot information to decide when to do that extra work.
