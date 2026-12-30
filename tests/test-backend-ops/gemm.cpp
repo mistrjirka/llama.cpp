@@ -1063,6 +1063,11 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
     }
 
     // V100 T=4 decode hot paths.
+    // A final incomplete block must use valid weight rows for all lanes.
+    test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q5_K, GGML_TYPE_F32, 2049, 4, 5120, {1, 1}, {1, 1}));
+    for (int k : {1792, 2048, 6656, 9984}) {
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 2049, 4, k, {1, 1}, {1, 1}));
+    }
     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q5_K, GGML_TYPE_F32, 17408, 4,  5120, {1,1}, {1,1}));
     test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q6_K, GGML_TYPE_F32,  5120, 4, 17408, {1,1}, {1,1}));
 

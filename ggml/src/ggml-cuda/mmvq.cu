@@ -332,7 +332,15 @@ static __global__ void ggml_cuda_mmvq_kernel(
     float tmp_gate[ncols_dst][rows_per_cuda_block] = {{0.0f}};
 
     const block_q8_1 * y = ((const block_q8_1 *) vy) + sample_y*stride_sample_y + channel_y*stride_channel_y;
-    const int kbx_offset = sample_x*stride_sample_x + channel_x*stride_channel_x + row0*stride_row_x;
+    if constexpr (!is_group) {
+        // A partial block still computes all rows before the guarded write.
+        // Reuse its first row for lanes beyond the last valid weight row.
+        const int base = sample_x*stride_sample_x + channel_x*stride_channel_x + row0*stride_row_x;
+#pragma unroll
+        for (int i = 0; i < rows_per_cuda_block; ++i) {
+            row_offset[i] = base + (i == 0 || uint32_t(row0 + i) < nrows_dst ? i*stride_row_x : 0);
+        }
+    }
 
     for (int kbx = tid / (qi/vdr); kbx < blocks_per_row_x; kbx += blocks_per_iter) {
         const int kby = kbx * (qk/QK8_1); // y block index that aligns with kbx
@@ -346,7 +354,7 @@ static __global__ void ggml_cuda_mmvq_kernel(
             if (kbx_pf < blocks_per_row_x) {
 #pragma unroll
                 for (int i = 0; i < rows_per_cuda_block; ++i) {
-                    const size_t off = (size_t)((is_group ? row_offset[i] : kbx_offset + i*stride_row_x) + kbx_pf) * ggml_cuda_type_traits<type>::bs;
+                    const size_t off = (size_t)(row_offset[i] + kbx_pf) * ggml_cuda_type_traits<type>::bs;
                     ggml_cuda_prefetch_l2((const char *) vx + off);
                     if constexpr (has_fusion && !small_k) {
                         if (use_gate) {
@@ -363,7 +371,7 @@ static __global__ void ggml_cuda_mmvq_kernel(
             for (int i = 0; i < rows_per_cuda_block; ++i) {
                 float vals[4];
                 vec_dot_q5_K_q8_1_x4(
-                    vx, &y[kby], stride_col_y, kbx_offset + i*stride_row_x + kbx, kqs, vals);
+                    vx, &y[kby], stride_col_y, row_offset[i] + kbx, kqs, vals);
 #pragma unroll
                 for (int j = 0; j < 4; ++j) {
                     tmp[j][i] += vals[j];
@@ -375,12 +383,12 @@ static __global__ void ggml_cuda_mmvq_kernel(
 #pragma unroll
                 for (int i = 0; i < rows_per_cuda_block; ++i) {
                     tmp[j][i] += vec_dot_q_cuda(
-                        vx, &y[j*stride_col_y + kby], (is_group ? row_offset[i] : kbx_offset + i*stride_row_x) + kbx, kqs);
+                        vx, &y[j*stride_col_y + kby], row_offset[i] + kbx, kqs);
                     // The small-K path accumulates the gate in its own loop below.
                     if constexpr (has_fusion && !small_k) {
                         if (use_gate) {
                             tmp_gate[j][i] += vec_dot_q_cuda(
-                                vgate, &y[j*stride_col_y + kby], kbx_offset + i*stride_row_x + kbx, kqs);
+                                vgate, &y[j*stride_col_y + kby], row_offset[i] + kbx, kqs);
                         }
                     }
                 }
@@ -402,7 +410,7 @@ static __global__ void ggml_cuda_mmvq_kernel(
 #pragma unroll
                     for (int i = 0; i < rows_per_cuda_block; ++i) {
                         tmp_gate[j][i] += vec_dot_q_cuda(
-                            vgate, &y[j*stride_col_y + kby], kbx_offset + i*stride_row_x + kbx, kqs);
+                            vgate, &y[j*stride_col_y + kby], row_offset[i] + kbx, kqs);
                     }
                 }
                 if constexpr (single_iter) {
