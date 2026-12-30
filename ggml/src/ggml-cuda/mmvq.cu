@@ -22,6 +22,10 @@
 // Per-architecture maximum batch size for which MMVQ should be used for MUL_MAT_ID.
 // Check https://github.com/ggml-org/llama.cpp/pull/20905#issuecomment-4145835627 for details
 int ggml_cuda_mmvq_get_mmid_max_batch(ggml_type type, int cc) {
+    // PXQ uses dedicated kernels outside the per-architecture MMVQ tables.
+    if (ggml_cuda_is_pxq_type(type)) {
+        return ggml_cuda_should_use_mmvq(type, cc, MMVQ_MAX_BATCH_SIZE) ? MMVQ_MAX_BATCH_SIZE : 0;
+    }
     for (int J = MMVQ_MAX_BATCH_SIZE; J >= 1; --J) {
         if (ggml_cuda_mmvq_get_config_moe(type, J, GGML_CUDA_MMVQ_K_DEFAULT, cc).type != GGML_TYPE_COUNT) {
             return J;
