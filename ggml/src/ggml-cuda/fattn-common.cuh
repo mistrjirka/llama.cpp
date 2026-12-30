@@ -10,6 +10,8 @@
 #include "mma.cuh"
 
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 
 #define FATTN_KQ_STRIDE       256
 #define HALF_MAX_HALF         __float2half(65504.0f/2) // Use neg. of this instead of -INFINITY to initialize KQ max vals to avoid NaN upon subtraction.
@@ -1184,6 +1186,21 @@ void launch_fattn(
                 : nblocks_stream_k_raw;
 
             blocks_num.x = nblocks_stream_k;
+        }
+
+        // A single FP16 accumulator loses small contributions over long sequences.
+        // Reduce shorter ranges using the existing uniform Stream-K fixup.
+        if constexpr (DV == 128 && ncols1 == 32 && ncols2 == 2) {
+            static const char * split = std::getenv("GGML_CUDA_GQA6_SPLIT_K");
+            if (split && std::strcmp(split, "1") == 0 && cc == GGML_CUDA_CC_AMPERE_GA10X &&
+                    async_kv_preload && !use_sparse && !bias_indexed && !kv_rows && !sinks &&
+                    Q->ne[0] == 128 && Q->ne[2] == 48 && K->ne[2] == 8 && Q->ne[3] == 1 &&
+                    Q->ne[1] >= 128 && Q->ne[1] <= 1024 && n_kv_cols >= 32768 && n_kv_cols <= 102400 &&
+                    K->type == V->type && (K->type == GGML_TYPE_Q4_0 || K->type == GGML_TYPE_Q8_0)) {
+                // Interleaved masks also need short sums. Keep each below roughly 4500 keys.
+                const int parts = n_kv_cols <= 32768 ? 8 : n_kv_cols <= 71680 ? 16 : 32;
+                blocks_num.x = parts*ntiles_dst;
+            }
         }
 
         if (ntiles_dst % blocks_num.x != 0) { // Fixup is only needed if the SMs work on fractional tiles.
