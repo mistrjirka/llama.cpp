@@ -13,6 +13,7 @@
 #include "server-slot-sched.h"
 #include "server-stream.h"
 #include "server-request-prefill.h"
+#include "server-prefill-plan.h"
 
 #include "build-info.h"
 #include "common.h"
@@ -4494,6 +4495,46 @@ private:
         });
     }
 
+    int32_t prompt_cursor = 0;
+
+    // Opt in per process. Zero preserves the existing admission order and limits.
+    const int32_t mixed_prefill_budget = []() -> int32_t {
+        const char * value = std::getenv("LLAMA_SERVER_PREFILL_BUDGET");
+        if (!value) {
+            return 0;
+        }
+        char * end = nullptr;
+        const long rows = std::strtol(value, &end, 10);
+        return *end == 0 && rows > 0 && rows <= INT32_MAX ? rows : 0;
+    }();
+
+    // Quotas apply only to independent causal completions. A special request
+    // keeps the entire group on the existing packing and dependency rules.
+    server_prefill_plan plan_prefill(int32_t n_batch, int32_t budget) {
+        if (budget <= 0 || full_request_prefill || batch.size() >= n_batch || !llama_get_causal_attn(ctx_tgt)) {
+            return {};
+        }
+        int32_t count = 0;
+        bool urgent = false;
+        server_slot * group = batch.slot_batched;
+        for (auto & slot : slots) {
+            if (!slot.is_processing() || slot.state == SLOT_STATE_GENERATING) {
+                continue;
+            }
+            if ((slot.state != SLOT_STATE_STARTED && slot.state != SLOT_STATE_PROCESSING_PROMPT) ||
+                slot.task->type != SERVER_TASK_TYPE_COMPLETION || !slot.can_split() ||
+                slot.task->is_parent() || slot.task->is_child() || slot.task->tokens.has_media() ||
+                !slot.task->params.lora.empty() || (group && !group->can_batch_with(slot))) {
+                return {};
+            }
+            group = &slot;
+            ++count;
+            // A new request may be almost entirely cached.
+            urgent |= slot.state == SLOT_STATE_STARTED || slot.task->n_tokens() - slot.prompt.n_tokens() <= n_batch / 2;
+        }
+        return server_prefill_plan::make(n_batch, batch.size(), budget, count, urgent, prompt_cursor);
+    }
+
     void pre_decode() {
         start_waiting_slots();
         // the recomputed tokens of a paused request are decoded by now, it goes on where it was
@@ -4741,6 +4782,7 @@ private:
 
         // next, batch any pending prompts without exceeding n_batch
         if (params_base.cont_batching || batch.size() == 0) {
+            auto plan = plan_prefill(n_batch, mixed_prefill_budget);
             bool add_ok = true; // false means the batch is full, skip remaining slots
 
             iterate(slots, [&](server_slot & slot) {
@@ -4792,6 +4834,10 @@ private:
 
                 // this slot still has a prompt to be processed
                 if (slot.state == SLOT_STATE_PROCESSING_PROMPT || slot.state == SLOT_STATE_STARTED) {
+                    const int32_t share = plan.next_share(n_batch);
+                    if (share == 0) {
+                        return;
+                    }
                     const auto & input_tokens = slot.task->tokens;
 
                     // used to determine the number of tokens added to the batch for the current slot
@@ -5252,8 +5298,12 @@ private:
 
                     const int32_t n_decision_first = slot.task->type == SERVER_TASK_TYPE_DECISION ? slot.task->decision.pos_first() : -1;
 
-                    // add prompt tokens for processing in the current batch
-                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < n_batch) {
+                    // Resolve cache hits before deciding whether this is a long
+                    // competitor to a new request or a short checkpoint tail.
+                    const int32_t remaining = slot.task->n_tokens() - slot.prompt.n_tokens();
+                    const int32_t quota = remaining > n_batch / 2 ? std::min(share, plan.long_limit) : share;
+                    const int32_t text_end = batch.size() + std::min(quota, n_batch - batch.size());
+                    while (slot.prompt.n_tokens() < slot.task->n_tokens() && batch.size() < text_end) {
                         // get next token to process
                         llama_token cur_tok = input_tokens[slot.prompt.n_tokens()];
                         if (cur_tok == LLAMA_TOKEN_NULL) {

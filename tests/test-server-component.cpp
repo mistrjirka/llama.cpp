@@ -7,6 +7,7 @@
 #include "../tools/server/server-realtime.h"
 #include "../tools/server/server-schema.h"
 #include "../tools/server/server-slot-sched.h"
+#include "../tools/server/server-prefill-plan.h"
 #include "../tools/server/server-task.h"
 
 #include <algorithm>
@@ -832,6 +833,42 @@ static void test_server_slot_sched_save(testing & t) {
     prompt.tokens = make_tokens(1000, 1000, 0);
     prompt.last_user_end = -1;
     t.assert_true("no message spans", !is_saved(600, 900));
+}
+
+static void test_prefill_plan(testing & t) {
+    int32_t cursor = 0;
+    auto solo = server_prefill_plan::make(2048, 0, 128, 1, true, cursor);
+    t.assert_equal("single prefill keeps full batch", 2048, solo.next_share(2048));
+    auto pair = server_prefill_plan::make(2048, 0, 128, 2, true, cursor);
+    t.assert_equal("short suffix may use its full share", 1024, pair.next_share(2048));
+    t.assert_equal("long competitor yields to suffix", 128, pair.long_limit);
+    auto mixed = server_prefill_plan::make(2048, 4, 128, 2, false, cursor);
+    t.assert_equal("mixed budget is shared", 64, mixed.next_share(2048));
+    t.assert_equal("second prompt gets a share", 64, mixed.next_share(2048));
+    auto full = server_prefill_plan::make(2048, 2047, 128, 2, false, cursor);
+    const int32_t first = full.next_share(2048);
+    t.assert_equal("reserve actual decoder rows", 1, first + full.next_share(2048));
+
+    // Across a full rotation each request gets the same service, even
+    // when the budget is smaller than the number of pending requests.
+    for (int32_t count = 1; count <= 8; ++count) {
+        for (int32_t budget = 1; budget <= 17; ++budget) {
+            std::vector<int32_t> totals(count);
+            for (int round = 0; round < count; ++round) {
+                auto plan = server_prefill_plan::make(2048, 4, budget, count, false, cursor);
+                int32_t used = 0;
+                for (auto & total : totals) {
+                    const int32_t share = plan.next_share(2048);
+                    total += share;
+                    used += share;
+                }
+                t.assert_equal("respect total budget", budget, used);
+            }
+            for (int32_t total : totals) {
+                t.assert_equal("equal progress over rotation", budget, total);
+            }
+        }
+    }
 }
 
 static void test_server_slot_sched(testing & t) {
@@ -2022,6 +2059,7 @@ int main(int argc, char ** argv) {
     }
 
     t.test("server_tokens",                   test_server_tokens);
+    t.test("prefill_plan",                    test_prefill_plan);
     t.test("server_slot_sched",               test_server_slot_sched);
     t.test("server_prompt_cache_disk",        test_server_prompt_cache_disk);
     t.test("utf8",                            test_utf8);
