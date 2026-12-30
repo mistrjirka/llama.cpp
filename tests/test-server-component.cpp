@@ -539,7 +539,7 @@ static void test_server_prompt_cache_disk(testing & t) {
         const auto   handler     = signal(SIGXFSZ, SIG_IGN);
         setrlimit(RLIMIT_FSIZE, &limit_small);
         const bool saved_small = disk.save(state);
-        const bool saved_large = disk.save(make_cache_state(n_tok, 1, 100000));
+        const bool saved_large = disk.save(make_cache_state(pool, n_tok, 1, 100000));
         setrlimit(RLIMIT_FSIZE, &limit);
         signal(SIGXFSZ, handler);
         t.assert_true("write failed, not saved", !saved_small && !saved_large);
