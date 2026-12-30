@@ -2,6 +2,12 @@
 #include "ggml-backend.h"
 #include "../llama-memory-hybrid-iswa.h"
 
+// BF16 activations: the residual stream, the depth mixes, the loop controls, the MoE and the attention output run in the activation type
+// Q, K, V, R, the relative bias, the attention, the output and the ubatches of up to 8 tokens run in F32
+static ggml_tensor * inkling2_to_type(ggml_context * ctx, ggml_tensor * x, ggml_type type) {
+    return x->type == type ? x : ggml_cast(ctx, x, type);
+}
+
 void llama_model_inkling2::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
     ml.get_key(LLM_KV_ATTENTION_QK_CLIP,           hparams.f_qk_clip);
@@ -229,11 +235,15 @@ ggml_tensor * llama_model_inkling2::graph::mix(const std::vector<ggml_tensor *> 
     ggml_tensor * queries = n_tokens == 1 ? query :
         ggml_repeat(ctx0, query, ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, n_embd, query->ne[1], n_tokens));
 
+    // the softmax reads F32 scores
+    const ggml_type act_type = ggml_get_compute_type(ctx0);
+    ggml_set_compute_type(ctx0, GGML_TYPE_F32);
     ggml_tensor * scores = ggml_mul_mat(ctx0, states, queries);
+    ggml_set_compute_type(ctx0, act_type);
     scores = ggml_soft_max_ext(ctx0, scores, nullptr, 1.0f/sqrtf(n_embd), 0.0f);
 
-    // without OUT_PROD, the weighted sum is a mul_mat over a transposed copy of states
-    if (!cparams.fused_out_prod) {
+    // without OUT_PROD, or with BF16 states (OUT_PROD reads F32), the weighted sum is a mul_mat over a transposed copy of states
+    if (!cparams.fused_out_prod || states->type != GGML_TYPE_F32) {
         return ggml_mul_mat(ctx0, ggml_cont(ctx0, ggml_transpose(ctx0, states)), scores);
     }
 
@@ -270,6 +280,8 @@ ggml_tensor * llama_model_inkling2::graph::convolve(
     }
 
     ggml_tensor * past = ggml_view_3d(ctx0, history, n_conv - 1, n_channels, n_seqs, history->nb[1], history->nb[2], offset*history->nb[1]);
+    // a BF16 input reads a BF16 copy of the F32 conv state
+    past = inkling2_to_type(ctx0, past, cur->type);
 
     ggml_tensor * x = ggml_transpose(ctx0, ggml_reshape_3d(ctx0, cur, n_channels, n_seq_tokens, n_seqs));
     x = ggml_concat(ctx0, past, x, 0);
@@ -328,7 +340,7 @@ ggml_tensor * llama_model_inkling2::graph::control(ggml_tensor * cur, ggml_tenso
     ggml_tensor * gain   = ggml_tanh(ctx0, build_lora_mm(loop.ctrl_gain[ctrl],   gate));
     ggml_tensor * forget = ggml_tanh(ctx0, build_lora_mm(loop.ctrl_forget[ctrl], gate));
 
-    return ggml_add(ctx0, ggml_sub(ctx0, cur, ggml_mul(ctx0, forget, cur)), ggml_mul(ctx0, gain, message));
+    return ggml_add(ctx0, ggml_sub(ctx0, cur, build_mul_act(forget, cur)), build_mul_act(gain, message));
 }
 
 ggml_tensor * llama_model_inkling2::graph::build_inputs() {
@@ -340,11 +352,18 @@ ggml_tensor * llama_model_inkling2::graph::build_inputs() {
 
     ggml_tensor * cur = build_inp_embd(model.tok_embd);
 
+    // decode and draft checks: BF16 saves little there, and the fused loop controller and short conv kernels read F32
+    if (n_tokens <= 8) {
+        ggml_set_compute_type(ctx0, GGML_TYPE_F32);
+    }
+
     // important: do not normalize raw embeddings input (i.e. encoded image embeddings)
     if (ubatch.token) {
         cur = n2_bf16(build_norm(cur, model.tok_norm, nullptr, LLM_NORM_RMS, -1),1);
         n2_trace(cur, "n2_embedding_norm", -1);
     }
+
+    cur = inkling2_to_type(ctx0, cur, ggml_get_compute_type(ctx0));
 
     // log-scaled positions: 1 + alpha*log(max(1, (pos + 1)/floor)), multiplies q and r of the full-attention layers
     tau = ggml_scale_bias(ctx0, ggml_cast(ctx0, inp_pos, GGML_TYPE_F32), 1.0f, 1.0f);
@@ -411,15 +430,18 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     n2_trace(inputs[0], "n2_q_input", il);
     n2_trace(inputs[1], "n2_k_input", il);
     n2_trace(inputs[2], "n2_v_input", il);
-    // self-attention
+    // Keep the gate in the activation type. The other projections and attention use F32.
     {
+        const ggml_type act_type = ggml_get_compute_type(ctx0);
+        ggml_tensor * gate = n2_bf16(build_lora_mm(layer.wqkv_gate, inputs[0]),8);
+        ggml_set_compute_type(ctx0, GGML_TYPE_F32);
+
         ggml_tensor * Qcur = n2_bf16(build_lora_mm(layer.wq, inputs[0]),2);
         n2_trace(Qcur, "n2_q_proj", il);
         ggml_tensor * k_proj = n2_bf16(build_lora_mm(layer.wk, inputs[1]),2);
         ggml_tensor * v_proj = n2_bf16(build_lora_mm(layer.wv, inputs[2]),2);
         ggml_tensor * Rcur = n2_bf16(build_lora_mm(layer.attn_rel, inputs[0]),2);
         ggml_tensor * sink_proj = build_lora_mm(layer.attn_sink_proj, inputs[0]);
-        ggml_tensor * gate = n2_bf16(build_lora_mm(layer.wqkv_gate, inputs[0]),8);
 
         ggml_tensor * k_conv = is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_k_conv_proj, inputs[1]),4);
         ggml_tensor * v_conv = is_swa ? nullptr : n2_bf16(build_lora_mm(layer.attn_v_conv_proj, inputs[2]),4);
@@ -480,7 +502,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
                 nullptr, nullptr,
                 Qcur, Kcur, Vcur, bias, sinks, 1.0f/sqrtf(n_embd_head), il);
 
-        cur = n2_bf16(ggml_mul(ctx0, n2_bf16(cur,8), n2_bf16(ggml_sigmoid(ctx0, gate),8)),8);
+        ggml_set_compute_type(ctx0, act_type);
+
+        cur = n2_bf16(build_mul_act(n2_bf16(cur,8), n2_bf16(ggml_sigmoid(ctx0, gate),8)),8);
         n2_trace(cur, "n2_o_input", il);
         cur = n2_bf16(convolve(n2_bf16(build_lora_mm(layer.wo, cur),8), layer.attn_post_conv, nullptr, state, history, recr, 2*n_embd_k_gqa),4);
         cb(cur, "attn_out", il);
@@ -489,6 +513,8 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
     // the first layer of each block starts a new residual stream, the earlier one joins the mixed blocks
     if (ip % hparams.attn_res_block_size == 0) {
         blocks.push_back(inpSA);
+        // wo with F16 or F32 weights writes F32, and the blocks of the stack must have one type
+        cur = inkling2_to_type(ctx0, cur, inpSA->type);
     } else {
         cur = n2_bf16(ggml_add(ctx0, inpSA, cur),16);
         ggml_build_forward_expand(gf, cur); // right after the conv, so backends can fuse the add into it
@@ -571,6 +597,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
 }
 
 void llama_model_inkling2::graph::build_output(ggml_tensor * cur, const std::vector<ggml_tensor *> & blocks) {
+    // the output mix, the norm and the LM head write F32
+    ggml_set_compute_type(ctx0, GGML_TYPE_F32);
+
     cur = mix_query(mix(blocks, cur, model.output_res_query, -1), 0);
     cur = n2_bf16(build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1), 32);
 
