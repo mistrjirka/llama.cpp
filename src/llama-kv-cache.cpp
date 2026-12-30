@@ -2219,6 +2219,20 @@ static void set_input_attn_mask_impl(const args_set_input_attn_mask & args, T * 
         }
     }
 
+    if constexpr (causal && !swa && !is_2d && !alibi) {
+        if (ubatch->n_tokens > 1 && ubatch->n_tokens <= 8 && n_stream == 1 && !rows_all && !args.block_uniform) {
+            const llama_seq_id seq_id = ubatch->seq_id[0][0];
+            bool same_seq = true;
+            for (uint32_t i = 1; i < ubatch->n_tokens; ++i) {
+                same_seq &= ubatch->seq_id[i][0] == seq_id;
+            }
+            const auto & cells = v_cells.at(seq_to_stream[seq_id]);
+            if (same_seq && cells.try_fill_causal_rows(data, n_kv, seq_id, ubatch->pos, ubatch->n_tokens, mask_keep, mask_drop)) {
+                return;
+            }
+        }
+    }
+
     // the min position in the batch for each sequence
     llama_pos seq_pos_min[LLAMA_MAX_SEQ];
     std::fill(seq_pos_min, seq_pos_min + LLAMA_MAX_SEQ, INT32_MAX);

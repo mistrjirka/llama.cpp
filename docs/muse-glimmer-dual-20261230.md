@@ -82,3 +82,18 @@ A separate test alternated the original and packed kernels on the same randomly 
 | 2048 | 6656 | 23.71 | 23.76 | 23.87 | 23.36 |
 | 6656 | 19968 | 176.64 | 164.92 | 189.08 | 178.62 |
 | 6656 | 101024 | 863.10 | 801.64 | 924.49 | 875.06 |
+
+### Preparing masks for speculative decoding
+
+For two to eight queries from one sequence, a dense causal prefix can be filled as visible before masking later keys from the existing position index. This avoids scanning every key for sequence membership. The scan remains available for gaps, mixed sequences, indirect rows, sliding windows and other unsupported cases. The server also skips copying the sampler when it cannot need checkpoint replay.
+
+The following test alternated both paths on the same loaded model. It used the same six code requests per length, with 1,020 prompt tokens processed and 256 generated. Four tokens of the suffix were already cached in both versions. The first C++ request after each fill initially had only the base prefix cached. We repeated that pair after priming both versions with the same shared prefix. All 12 matched pairs produced identical tokens and draft acceptance counts. Times include diagnostic instrumentation in both paths and GPU boost varies.
+
+| Prefix | Path | Decode tok/s | ms/round | Seconds/request | Median mask time per four queries |
+|---:|:---|---:|---:|---:|---:|
+| 200k | Scan | 67.14 | 40.26 | 5.638 | 613 µs |
+| 200k | Indexed | 68.36 | 39.54 | 5.578 | 97 µs |
+| 300k | Scan | 63.25 | 42.59 | 6.321 | 934 µs |
+| 300k | Indexed | 64.72 | 41.62 | 6.217 | 143 µs |
+
+Separately, the uninstrumented server completed the original 17-request replay at 68.96 and 65.51 decode tokens/s for 200k and 300k respectively. All outputs matched the packed Q4_K run, including both recall tests.

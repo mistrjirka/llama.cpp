@@ -57,8 +57,47 @@ static void check_masks() {
     verify(64, 41, 48, true);
 }
 
+template<typename T>
+static void check_verification_masks(T keep, T drop) {
+    llama_kv_cells cells;
+    cells.resize(64);
+    auto verify = [&](uint32_t n, std::vector<llama_pos> queries, bool expected) {
+        std::vector<T> mask(n * queries.size() + 1, T(42));
+        const bool ok = cells.try_fill_causal_rows(mask.data(), n, 0, queries.data(), queries.size(), keep, drop);
+        check(ok == expected);
+        check(mask.back() == T(42));
+        for (size_t r = 0; r < queries.size(); ++r) {
+            for (uint32_t j = 0; j < n; ++j) {
+                const bool visible = !cells.is_empty(j) && cells.seq_has(j, 0) && cells.pos_get(j) <= queries[r];
+                check(mask[r*n + j] == (ok ? (visible ? keep : drop) : T(42)));
+            }
+        }
+    };
+    verify(64, {0, 1}, true);
+    for (uint32_t i = 0; i < 48; ++i) {
+        // Reorder physical cells and repeat positions to cover nontrivial layouts.
+        cells.pos_set(i, ((i*11) % 48) / 2);
+        cells.seq_add(i, 0);
+        if (i < 16) {
+            cells.seq_add(i, 1);
+        }
+    }
+    verify(64, {21, 22, 23, 24}, true);
+    verify(16, {23, 22, 21, 22}, true);
+    verify(48, {20, 23, 21, 23, 20, 22, 21, 24}, true);
+    verify(64, {0, 1, 2, 3}, false);
+    verify(64, {22, -1}, false);
+    cells.rm(22);
+    verify(64, {22, 23}, false);
+    cells.pos_set(22, 24);
+    cells.seq_add(22, 1);
+    verify(64, {23, 24}, false);
+}
+
 int main(){try{
  check_masks();
+ check_verification_masks<uint16_t>(0, 0xfc00);
+ check_verification_masks<float>(0, -std::numeric_limits<float>::infinity());
  std::mt19937 rng(617314);uint64_t removes=0;
  for(int trial=0;trial<100;++trial){llama_kv_cells a,b;const unsigned N=32+rng()%225;a.resize(N);b.resize(N);
  for(int step=0;step<1000;++step){unsigned i=rng()%N;int s=rng()%8;unsigned op=rng()%8;

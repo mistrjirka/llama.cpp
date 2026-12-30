@@ -604,6 +604,44 @@ public:
         return true;
     }
 
+    // A verification batch usually sees the entire dense prefix except for
+    // a few later keys. Walk those keys in position order, not storage order.
+    template<typename T>
+    bool try_fill_causal_rows(T * dst, uint32_t n, llama_seq_id seq_id, const llama_pos * queries,
+                              uint32_t rows, T keep, T drop) const {
+        assert(n <= pos.size());
+        const uint32_t count = get_used();
+        if (rows == 0 || seq_n_cells(seq_id) != count || used_max_p1() != count) {
+            return false;
+        }
+
+        const llama_pos first = *std::min_element(queries, queries + rows);
+        if (first < 0) {
+            return false;
+        }
+        const auto & index = seq_pos_get(seq_id);
+        auto stop = index.rbegin();
+        // Keep the walk bounded for edits deep in a previously cached sequence.
+        for (uint32_t i = 0; stop != index.rend() && stop->first > first; ++i, ++stop) {
+            if (i == rows) {
+                return false;
+            }
+        }
+
+        const uint32_t valid = std::min(n, count);
+        for (uint32_t i = 0; i < rows; ++i) {
+            T * row = dst + size_t(i)*n;
+            std::fill_n(row, valid, keep);
+            std::fill(row + valid, row + n, drop);
+            for (auto it = index.rbegin(); it != stop && it->first > queries[i]; ++it) {
+                if (it->second < valid) {
+                    row[it->second] = drop;
+                }
+            }
+        }
+        return true;
+    }
+
     // Fill a contiguous row of clipped relative distances. For a nonnegative
     // query and cell position, unsigned subtraction maps future cells above
     // INT32_MAX. This avoids signed overflow and permits 32-bit SIMD.
