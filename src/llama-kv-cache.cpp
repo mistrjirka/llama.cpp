@@ -2452,6 +2452,23 @@ void llama_kv_cache::set_input_attn_mask(const llm_attn_mask & attn_mask, const 
         const int64_t n_kv     = dst->ne[0];
         const int64_t n_stream = dst->ne[3]; // num streams in the current ubatch
 
+        if (attn_mask.positions) {
+            GGML_ASSERT(!rows && n_stream == 1 && ubatch->n_seqs_unq == 1 && causal_attn &&
+                    !ubatch->is_pos_2d() && !hparams.use_alibi && swa_type == LLAMA_SWA_TYPE_NONE);
+            GGML_ASSERT(ggml_backend_buffer_is_host(attn_mask.positions->buffer));
+            GGML_ASSERT(ggml_nelements(attn_mask.positions) == n_kv + n_tokens);
+            auto * pos = (int32_t *) attn_mask.positions->data;
+            const auto seq = ubatch->seq_id[0][0];
+            const auto & cells = v_cells.at(seq_to_stream[seq]);
+            for (int64_t j = 0; j < n_kv; ++j) {
+                pos[j] = !cells.is_empty(j) && cells.seq_has(j, seq) ? cells.pos_get(j) : -1;
+            }
+            for (uint32_t i = 0; i < n_tokens; ++i) {
+                pos[n_kv + i] = ubatch->pos[attn_mask.block_uniform ? 0 : i];
+            }
+            return;
+        }
+
         GGML_ASSERT(ggml_backend_buffer_is_host(dst->buffer));
 
         if (rows) {

@@ -1328,7 +1328,30 @@ struct ggml_cuda_internal_op {
     void (*forward)(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 };
 
+static bool causal_mask_supported(const ggml_tensor * op) {
+    return op->src[0] && op->src[0]->type == GGML_TYPE_I32 && ggml_is_contiguous(op->src[0]) &&
+        op->type == GGML_TYPE_F16 && ggml_is_contiguous(op) && op->ne[2] == 1 && op->ne[3] == 1 &&
+        op->ne[0] > 0 && op->ne[0] <= INT_MAX && op->ne[1] > 0 && op->ne[1] <= 65535 &&
+        ggml_nelements(op->src[0]) == op->ne[0] + op->ne[1];
+}
+
+// Exclude padding and cells belonging to another sequence, even for shifted or fragmented caches.
+static __global__ void causal_mask_f16(const int32_t * pos, uint16_t * mask, int64_t keys) {
+    const int64_t j = int64_t(blockIdx.x)*blockDim.x + threadIdx.x;
+    if (j < keys) {
+        const int32_t k = pos[j];
+        mask[blockIdx.y*keys + j] = k >= 0 && k <= pos[keys + blockIdx.y] ? 0 : 0xfc00;
+    }
+}
+
+static void causal_mask_run(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+    const dim3 grid((dst->ne[0] + 255)/256, dst->ne[1]);
+    causal_mask_f16<<<grid, 256, 0, ctx.stream()>>>((const int32_t *) dst->src[0]->data,
+            (uint16_t *) dst->data, dst->ne[0]);
+}
+
 static const ggml_cuda_internal_op ggml_cuda_internal_ops[] = {
+    { "ggml_internal_causal_mask", causal_mask_supported, causal_mask_run },
 #ifdef GGML_CUDA_N2KV4
     { "ggml_internal_n2kv", n2kv::supported, n2kv::run },
     { "ggml_internal_n2kv_causal", n2kv::causal_supported, n2kv::causal_run },

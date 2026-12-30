@@ -784,6 +784,9 @@ bool llm_graph_input_attn_kv::can_reuse(const llm_graph_params & params) {
 
     if (self_attn_mask.raw) {
         res &= can_reuse_attn_mask(self_attn_mask, mctx, params.ubatch, params.cparams);
+        if (self_attn_mask.positions) {
+            res &= params.ubatch.n_seqs_unq == 1 && !params.ubatch.is_pos_2d() && params.cparams.causal_attn;
+        }
     }
 
     return res;
@@ -3847,6 +3850,23 @@ llm_graph_input_attn_kv * llm_graph_context::build_attn_inp_kv(bool store_only) 
     const auto * mctx_cur = static_cast<const llama_kv_cache_context *>(mctx);
 
     auto inp = build_attn_inp_kv_impl(ctx0, ubatch, hparams, cparams, mctx_cur, store_only);
+
+    auto & mask = inp->self_attn_mask;
+    const char * gpu_mask = std::getenv("LLAMA_GPU_CAUSAL_MASK");
+    if (gpu_mask && std::strcmp(gpu_mask, "1") == 0 && model.arch == LLM_ARCH_NANBEIGE &&
+            mask.raw && !mask.rows && mask.raw->type == GGML_TYPE_F16 && mask.raw->ne[3] == 1 &&
+            ubatch.n_seqs_unq == 1 && !ubatch.is_pos_2d() && ubatch.n_tokens >= 64 &&
+            cparams.causal_attn && !cparams.training && !hparams.use_alibi && mask.n_kv > 0) {
+        auto * positions = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, mask.raw->ne[0] + mask.raw->ne[1]);
+        ggml_set_input(positions);
+        ggml_set_name(positions, "attn_kq_positions");
+        auto * out = ggml_custom_4d(ctx0, GGML_TYPE_F16, mask.raw->ne[0], mask.raw->ne[1], 1, 1,
+                &positions, 1, nullptr, 1, const_cast<char *>("ggml_internal_causal_mask"));
+        if (ggml_backend_dev_supports_op(model.dev_layer(0), out)) {
+            mask.positions = positions;
+            mask.raw = ggml_set_name(out, "attn_gpu_causal_mask");
+        }
+    }
 
     return (llm_graph_input_attn_kv *) res->add_input(std::move(inp));
 }
