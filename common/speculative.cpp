@@ -3800,7 +3800,9 @@ bool common_speculative_can_skip_prompt_copy(const common_speculative * spec) {
         return false;
     }
     const auto type = spec->impls.front()->type;
-    return type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP || type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2;
+    return type == COMMON_SPECULATIVE_TYPE_DRAFT_MTP ||
+           type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
+           type == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK;
 }
 
 bool common_speculative_can_defer_prompt(const common_speculative * spec) {

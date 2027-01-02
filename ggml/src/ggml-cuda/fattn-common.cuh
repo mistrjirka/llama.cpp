@@ -1188,6 +1188,14 @@ void launch_fattn(
             blocks_num.x = nblocks_stream_k;
         }
 
+        // Bound the FP16 sum in each partial result for long Q8 verification.
+        if constexpr (DV == 256 && ncols1 == 8 && ncols2 == 4 && std::is_same_v<T_K_stride, block_q8_0>) {
+            if (cc == GGML_CUDA_CC_AMPERE_GA10X && n_kv_cols >= 8192 && Q->ne[1] <= 8) {
+                const int parts = std::min(ntiles_KV, 128);
+                blocks_num.x = parts*ntiles_dst;
+            }
+        }
+
         // A single FP16 accumulator loses small contributions over long sequences.
         // Reduce shorter ranges using the existing uniform Stream-K fixup.
         if constexpr (DV == 128 && ncols1 == 32 && ncols2 == 2) {

@@ -1058,6 +1058,7 @@ enum best_fattn_kernel {
     BEST_FATTN_KERNEL_MMA_F16 = 400,
     BEST_FATTN_KERNEL_Q8_GQA16 = 490,
     BEST_FATTN_KERNEL_GQA6_VERIFY = 491,
+    BEST_FATTN_KERNEL_SPARK_Q8 = 492,
     BEST_FATTN_KERNEL_VOLTA_Q8_W4 = 500,
 };
 
@@ -1263,6 +1264,29 @@ static best_fattn_kernel ggml_cuda_get_best_fattn_kernel(const int device, const
                 ggml_cuda_flash_attn_ext_mma_f16_may_use_sparse(K->ne[0], V->ne[0], 1, 8) &&
                 ggml_cuda_flash_attn_ext_mma_f16_shall_use_sparse(cc, dst, 1, 8);
 #if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            // Spark verification on GA10x. Consume quantized rows directly instead of
+            // expanding the entire prefix into two temporary FP16 buffers per layer.
+            if (cc == GGML_CUDA_CC_AMPERE_GA10X && ggml_cuda_highest_compiled_arch(cc) == cc &&
+                gqa_opt_applies && !kv_rows && !dst->src[4] && !dst->op_params[2] && !dst->op_params[5] &&
+                !ggml_flash_attn_ext_has_bias(dst) && !V_is_K_view && n_kv >= 8192 && n_kv <= 143360 &&
+                Q->ne[0] == 256 && Q->ne[1] >= 2 && Q->ne[1] <= 8 && Q->ne[2] == 16 && Q->ne[3] <= 2 &&
+                Q->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32 && ggml_is_contiguous(dst) &&
+                Q->nb[0] == sizeof(float) && Q->nb[1] <= 1048576 && Q->nb[2] <= 1048576 &&
+                K->ne[0] == 256 && V->ne[0] == 256 && K->ne[2] == 4 && V->ne[2] == 4 &&
+                K->ne[3] == Q->ne[3] && V->ne[3] == Q->ne[3] && V->ne[1] == n_kv &&
+                mask->type == GGML_TYPE_F16 && mask->nb[0] == sizeof(half) && mask->ne[0] >= n_kv &&
+                mask->ne[1] >= Q->ne[1] && mask->ne[3] == Q->ne[3] && mask->nb[1] <= 2097152 &&
+                K->type == GGML_TYPE_Q8_0 && V->type == GGML_TYPE_Q8_0 &&
+                K->nb[0] == sizeof(block_q8_0) && V->nb[0] == K->nb[0] &&
+                K->nb[1] == 32*K->nb[0] && V->nb[1] == K->nb[1] &&
+                K->nb[2] == 8*K->nb[0] && V->nb[2] == K->nb[2] &&
+                K->nb[3] % sizeof(block_q8_0) == 0 && V->nb[3] % sizeof(block_q8_0) == 0) {
+                static const char * mode = std::getenv("GGML_CUDA_SPARK_Q8");
+                if (mode && mode[0] == '1') {
+                    return BEST_FATTN_KERNEL_SPARK_Q8;
+                }
+            }
+
             // Eight-token verification shares Q4_0 rows across 48 queries per KV head.
             // Keep Q8_0 on the generic path: direct unpacking did not consistently beat it.
             if (cc == GGML_CUDA_CC_AMPERE_GA10X && ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_AMPERE &&
@@ -1489,6 +1513,8 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
             need_f16_K = K->type == GGML_TYPE_F32 || f16_fallback;
             need_f16_V = V->type == GGML_TYPE_F32 || f16_fallback;
         } break;
+        case BEST_FATTN_KERNEL_SPARK_Q8:
+            return ggml_nbytes(dst);
         case BEST_FATTN_KERNEL_GQA6_VERIFY:
 #if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
             return ggml_q8_gqa16::verify_alloc_size(dst);
@@ -1576,6 +1602,13 @@ void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst
 #endif
             ggml_cuda_flash_attn_ext_mma_f16(ctx, dst);
             break;
+        case BEST_FATTN_KERNEL_SPARK_Q8:
+#if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
+            ggml_cuda_flash_attn_ext_mma_f16_case<256, 256, 8, 4, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0>(ctx, dst);
+            break;
+#else
+            GGML_ABORT("unreachable");
+#endif
         case BEST_FATTN_KERNEL_GQA6_VERIFY:
 #if defined(__CUDACC__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
             ggml_q8_gqa16::launch_verify(ctx, dst);

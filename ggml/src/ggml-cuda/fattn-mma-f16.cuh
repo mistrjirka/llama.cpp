@@ -440,9 +440,14 @@ static __host__ int ggml_cuda_fattn_mma_get_nstages(const int DKQ, const int DV,
     return cp_async_available(cc) && ncols2 >= 2 ? ggml_cuda_fattn_mma_get_nstages_target(DKQ, DV, ncols1*ncols2, cc) : 0;
 }
 
+template <typename T_K>
 static constexpr __device__ int ggml_cuda_fattn_mma_get_nstages(
         const int DKQ, const int DV, const int ncols1, const int ncols2, const bool use_sparse) {
 #ifdef CP_ASYNC_AVAILABLE
+    // cp.async can copy FP16 directly. Q8 blocks must first be widened by the tile loader.
+    if constexpr (std::is_same_v<T_K, block_q8_0>) {
+        return 0;
+    }
     const int nstages_target = ncols2 >= 2 ? ggml_cuda_fattn_mma_get_nstages_target(DKQ, DV, ncols1*ncols2) : 0;
     // sparse gather is not implemented for multi-stage loading
     return use_sparse && nstages_target > 1 ? 1 : nstages_target;
@@ -762,7 +767,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_iter(
     constexpr int  nbatch_K2        = nbatch_K2_override > 0 ? nbatch_K2_override : nbatch_K2_config;
     constexpr int  nbatch_V2       = ggml_cuda_fattn_mma_get_nbatch_V2(DKQ, DV, ncols);
     constexpr bool Q_in_reg        = ggml_cuda_fattn_mma_get_Q_in_reg (DKQ, DV, ncols);
-    constexpr int  nstages         = prefetch_indexed ? 2 : ggml_cuda_fattn_mma_get_nstages  (DKQ, DV, ncols1, ncols2, use_sparse);
+    constexpr int  nstages         = prefetch_indexed ? 2 : ggml_cuda_fattn_mma_get_nstages<T_K>(DKQ, DV, ncols1, ncols2, use_sparse);
 
     // FIXME this is causing performance regressions on AMD/V100.
 #ifdef TURING_MMA_AVAILABLE
@@ -1696,7 +1701,7 @@ static __device__ __forceinline__ void flash_attn_ext_f16_process_tile(
     constexpr int  nbatch_V2       = ggml_cuda_fattn_mma_get_nbatch_V2     (DKQ, DV, ncols);
     constexpr int  nbatch_combine  = ggml_cuda_fattn_mma_get_nbatch_combine(DKQ, DV, ncols);
     constexpr bool Q_in_reg        = ggml_cuda_fattn_mma_get_Q_in_reg      (DKQ, DV, ncols);
-    constexpr int  nstages         = prefetch_indexed ? 2 : ggml_cuda_fattn_mma_get_nstages       (DKQ, DV, ncols1, ncols2, use_sparse);
+    constexpr int  nstages         = prefetch_indexed ? 2 : ggml_cuda_fattn_mma_get_nstages<T_K>(DKQ, DV, ncols1, ncols2, use_sparse);
 
     constexpr int DKQp = GGML_PAD(DKQ, 16);
     constexpr int DVp  = GGML_PAD(DV, 16);
@@ -2501,6 +2506,13 @@ static __global__ void flash_attn_ext_f16(
         const fattn_bias_indexed bias) {
     ggml_cuda_pdl_sync(); // TODO optimize placement
 #if defined(FLASH_ATTN_AVAILABLE) && (defined(VOLTA_MMA_AVAILABLE) || defined(TURING_MMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE) || defined(AMD_MFMA_AVAILABLE))
+#if __CUDA_ARCH__ != GGML_CUDA_CC_AMPERE_GA10X
+    if constexpr (DKQ == 256 && DV == 256 && ncols1 == 8 && ncols2 == 4 &&
+                  type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0) {
+        NO_DEVICE_CODE;
+        return;
+    } else
+#endif
 #if __CUDA_ARCH__ != GGML_CUDA_CC_VOLTA && __CUDA_ARCH__ != GGML_CUDA_CC_TURING
     if constexpr (DKQ == 128 && DV == 128 && (ncols1 == 4 || ncols1 == 8) && ncols2 == 8 &&
                   type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0) {
@@ -2631,7 +2643,7 @@ static __global__ void flash_attn_ext_f16(
     // Rotate the K/V block order: kbc uses K/V block (kbc - kbc_tile) % iter_k instead of kbc % iter_k, kbc_tile is the start of the CUDA block that started the tile.
     // Then concurrent CUDA blocks use the same K/V blocks and can share them in L2. Only with multi-stage loading, else they all wait for the same K/V data.
     // Indexed prefetch preserves the baseline reduction order, including split tiles.
-    constexpr bool rotate = ggml_cuda_fattn_mma_get_nstages(DKQ, DV, ncols1, ncols2, use_sparse) > 1;
+    constexpr bool rotate = ggml_cuda_fattn_mma_get_nstages<T_K>(DKQ, DV, ncols1, ncols2, use_sparse) > 1;
     const int kbc0     = kbc;
     int       kbc_tile = kbc;
     if (rotate && kb0_start != 0) {
@@ -3040,9 +3052,11 @@ static void ggml_cuda_flash_attn_ext_mma_f16_case_impl(ggml_backend_cuda_context
         }
     }
 
-    const bool async_kv_preload = nstages == 2 && !use_sparse;
+    // Q8 tiles widen during the load. No full-size FP16 scratch or asynchronous copy.
+    constexpr bool native_q8 = type_K == GGML_TYPE_Q8_0 && type_V == GGML_TYPE_Q8_0;
+    const bool async_kv_preload = !native_q8 && nstages == 2 && !use_sparse;
     launch_fattn<DV, ncols1, ncols2, T_K, T_V>
-        (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total, nbatch_fa, true, true, true, use_sparse, warp_size_host, async_kv_preload);
+        (ctx, dst, fattn_kernel, nwarps, nbytes_shared_total, nbatch_fa, !native_q8, !native_q8, true, use_sparse, warp_size_host, async_kv_preload);
 }
 
 template <int DKQ, int DV, int ncols1, int ncols2, ggml_type type_K = GGML_TYPE_F16, ggml_type type_V = GGML_TYPE_F16>
